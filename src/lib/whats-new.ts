@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.42.0",
+    title: "Titer 2.42.0 \u2014 Scientific Workbench grows to 464 tools (Batches 124-127)",
+    items: [
+      "The Scientific Workbench hub of 464 tools adds 16 new calculators \u2014 point-biserial correlation, A260 purity ratios, QTc bands and qSOFA/SIRS/SOFA sepsis scores (Batch 124); eta/omega squared from F, PCR master-mix volumes, opioid MME bands and Charlson comorbidity (125); Cohen h for proportions, bacterial transformation efficiency, statin intensity and MMSE/MoCA/Mini-Cog bands (126); NNT from event rates, glucose-lactate flux, benzodiazepine equivalents and Barthel/Katz/Lawton ADL bands (127) \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 192 audit fixes ride along: an overflowing MAPE ratio no longer discards the whole prediction-error result, Seahorse spare capacity computes at extreme phase values and negative spare/maximal respiration now warns, cleanroom counts under the first tabulated limit read as that class or cleaner, and normalized mutual information is clamped to at most 1.",
+    ],
+  },
+  {
     version: "2.41.0",
     title: "Titer 2.41.0 \u2014 Scientific Workbench grows to 448 tools (Batches 120-123)",
     items: [

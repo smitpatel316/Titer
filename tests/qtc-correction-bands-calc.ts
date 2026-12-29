@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeQtcBand, computeQtcDelta, computeHeartRateFromRr } from "../src/lib/qtc-correction-bands-calc";
+const a = computeQtcBand({ qtcMs: 480 });
+assert.ok(a.ok && a.band.startsWith("prolonged"));
+const b = computeQtcDelta({ deltaMs: 70 });
+assert.ok(b.ok && b.band.includes(">60"));
+const c = computeHeartRateFromRr({ rrMs: 1000 });
+assert.ok(c.ok && c.value === 60);
+assert.ok(!computeQtcBand({ qtcMs: 100 }).ok);
+console.log("1/1 qtc-correction-bands-calc tests passed.");

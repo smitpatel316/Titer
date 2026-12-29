@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeQsofa, computeSirs, computeSofaTotal } from "../src/lib/qsofa-sirs-sepsis-calc";
+const a = computeQsofa({ score: 2 });
+assert.ok(a.ok && a.band.includes(">=2"));
+const b = computeSirs({ score: 1 });
+assert.ok(b.ok && b.band.includes("not met"));
+const c = computeSofaTotal({ score: 6 });
+assert.ok(c.ok && c.band.startsWith("high"));
+assert.ok(!computeQsofa({ score: 4 }).ok);
+console.log("1/1 qsofa-sirs-sepsis-calc tests passed.");

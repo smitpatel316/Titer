@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeAtorvastatinIntensity, computeRosuvastatinIntensity, computeSimvastatinIntensity } from "../src/lib/statin-intensity-bands-calc";
+const a = computeAtorvastatinIntensity({ mgPerDay: 40 });
+assert.ok(a.ok && a.band.startsWith("high"));
+const b = computeRosuvastatinIntensity({ mgPerDay: 10 });
+assert.ok(b.ok && b.band.startsWith("moderate"));
+const c = computeSimvastatinIntensity({ mgPerDay: 10 });
+assert.ok(c.ok && c.band.startsWith("low"));
+assert.ok(!computeAtorvastatinIntensity({ mgPerDay: -1 }).ok);
+console.log("1/1 statin-intensity-bands-calc tests passed.");

@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeMmeBand, computeOxycodoneMme, computeHydrocodoneMme } from "../src/lib/opioid-mme-bands-calc";
+const a = computeMmeBand({ mmePerDay: 60 });
+assert.ok(a.ok && a.band.startsWith("50-89"));
+const b = computeOxycodoneMme({ mgPerDay: 40 });
+assert.ok(b.ok && b.value === 60);
+const c = computeHydrocodoneMme({ mgPerDay: 30 });
+assert.ok(c.ok && c.value === 30);
+assert.ok(!computeMmeBand({ mmePerDay: -1 }).ok);
+console.log("1/1 opioid-mme-bands-calc tests passed.");

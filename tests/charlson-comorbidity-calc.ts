@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeCharlsonBand, computeCharlsonAgePoints, computeCharlsonSurvival } from "../src/lib/charlson-comorbidity-calc";
+const a = computeCharlsonBand({ score: 3 });
+assert.ok(a.ok && a.band.startsWith("moderate"));
+const b = computeCharlsonAgePoints({ ageYears: 72 });
+assert.ok(b.ok && b.value === 3);
+const c = computeCharlsonSurvival({ score: 0 });
+assert.ok(c.ok && c.value > 98 && c.value < 99);
+assert.ok(!computeCharlsonBand({ score: 41 }).ok);
+console.log("1/1 charlson-comorbidity-calc tests passed.");

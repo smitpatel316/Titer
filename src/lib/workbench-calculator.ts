@@ -479,6 +479,26 @@ import { computeAnnexinQuadrants } from "../stats/column/annexin-v-apoptosis-qua
 import { computeRumack4h, computeRumack8h, computeRumack12h } from "./acetaminophen-rumack-matthew-calc";
 import { computeAbcd2, computeHasBled, computeCaprini } from "./abcd2-hasbled-caprini-calc";
 
+import { computePointBiserial } from "../stats/grouped/point-biserial-correlation";
+import { computeA260Purity } from "../stats/column/a260-purity-ratios";
+import { computeQtcBand, computeQtcDelta, computeHeartRateFromRr } from "./qtc-correction-bands-calc";
+import { computeQsofa, computeSirs, computeSofaTotal } from "./qsofa-sirs-sepsis-calc";
+
+import { computeEtaOmega } from "../stats/grouped/eta-omega-squared";
+import { computePcrMasterMix } from "../stats/column/pcr-master-mix";
+import { computeMmeBand, computeOxycodoneMme, computeHydrocodoneMme } from "./opioid-mme-bands-calc";
+import { computeCharlsonBand, computeCharlsonAgePoints, computeCharlsonSurvival } from "./charlson-comorbidity-calc";
+
+import { computeCohenH } from "../stats/grouped/cohen-h-proportions";
+import { computeTransformationEfficiency } from "../stats/column/bacterial-transformation-efficiency";
+import { computeAtorvastatinIntensity, computeRosuvastatinIntensity, computeSimvastatinIntensity } from "./statin-intensity-bands-calc";
+import { computeMmse, computeMoca, computeMiniCog } from "./mmse-moca-cognitive-calc";
+
+import { computeNntArr } from "../stats/grouped/nnt-arr";
+import { computeGlucoseLactateFlux } from "../stats/column/glucose-lactate-flux";
+import { computeAlprazolamDiazepamEquiv, computeClonazepamDiazepamEquiv, computeLorazepamDiazepamEquiv } from "./benzodiazepine-equivalents-calc";
+import { computeBarthel, computeKatzAdl, computeLawtonIadl } from "./barthel-adl-bands-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1996,6 +2016,22 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "annexin-v-apoptosis-quadrants": { counts: [700, 150, 100, 50] },
   "acetaminophen-rumack-matthew": { mode: "4h", levelMcgMl: 200 },
   "abcd2-hasbled-caprini": { mode: "abcd2", score: 5 },
+  "point-biserial-correlation": { rows: [{ group: 0, value: 1 }, { group: 0, value: 2 }, { group: 1, value: 3 }, { group: 1, value: 4 }] },
+  "a260-purity-ratios": { samples: [{ a260: 0.9, a280: 0.5, a230: 0.45 }] },
+  "qtc-correction-bands": { mode: "band", qtcMs: 480 },
+  "qsofa-sirs-sepsis": { mode: "qsofa", score: 2 },
+  "eta-omega-squared": { fStat: 4, df1: 2, df2: 57 },
+  "pcr-master-mix": { reactions: 24, overagePct: 10, volumesUl: [12.5, 1, 1, 9.5] },
+  "opioid-mme-bands": { mode: "band", mmePerDay: 60 },
+  "charlson-comorbidity": { mode: "band", score: 3 },
+  "cohen-h-proportions": { p1: 0.5, p2: 0.3 },
+  "bacterial-transformation-efficiency": { rows: [{ colonies: 200, dnaUg: 0.0001, platedFraction: 0.1 }] },
+  "statin-intensity-bands": { mode: "atorvastatin", mgPerDay: 40 },
+  "mmse-moca-cognitive": { mode: "mmse", score: 22 },
+  "nnt-arr": { controlRate: 0.2, experimentalRate: 0.1 },
+  "glucose-lactate-flux": { rows: [{ glucoseConsumedMm: 5, lactateProducedMm: 8 }] },
+  "benzodiazepine-equivalents": { mode: "alprazolam", mgPerDay: 1 },
+  "barthel-adl-bands": { mode: "barthel", score: 60 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3530,6 +3566,62 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "has-bled") return computeHasBled(input as never);
         if (mode === "caprini") return computeCaprini(input as never);
         return computeAbcd2(input as never);
+      }
+      case "point-biserial-correlation": return computePointBiserial(input as never);
+      case "a260-purity-ratios": return computeA260Purity(input as never);
+      case "qtc-correction-bands": {
+        const mode = modeOf(input, ["band", "delta", "rr"], "band");
+        if (mode === "delta") return computeQtcDelta(input as never);
+        if (mode === "rr") return computeHeartRateFromRr(input as never);
+        return computeQtcBand(input as never);
+      }
+      case "qsofa-sirs-sepsis": {
+        const mode = modeOf(input, ["qsofa", "sirs", "sofa"], "qsofa");
+        if (mode === "sirs") return computeSirs(input as never);
+        if (mode === "sofa") return computeSofaTotal(input as never);
+        return computeQsofa(input as never);
+      }
+      case "eta-omega-squared": return computeEtaOmega(input as never);
+      case "pcr-master-mix": return computePcrMasterMix(input as never);
+      case "opioid-mme-bands": {
+        const mode = modeOf(input, ["band", "oxycodone", "hydrocodone"], "band");
+        if (mode === "oxycodone") return computeOxycodoneMme(input as never);
+        if (mode === "hydrocodone") return computeHydrocodoneMme(input as never);
+        return computeMmeBand(input as never);
+      }
+      case "charlson-comorbidity": {
+        const mode = modeOf(input, ["band", "age", "survival"], "band");
+        if (mode === "age") return computeCharlsonAgePoints(input as never);
+        if (mode === "survival") return computeCharlsonSurvival(input as never);
+        return computeCharlsonBand(input as never);
+      }
+      case "cohen-h-proportions": return computeCohenH(input as never);
+      case "bacterial-transformation-efficiency": return computeTransformationEfficiency(input as never);
+      case "statin-intensity-bands": {
+        const mode = modeOf(input, ["atorvastatin", "rosuvastatin", "simvastatin"], "atorvastatin");
+        if (mode === "rosuvastatin") return computeRosuvastatinIntensity(input as never);
+        if (mode === "simvastatin") return computeSimvastatinIntensity(input as never);
+        return computeAtorvastatinIntensity(input as never);
+      }
+      case "mmse-moca-cognitive": {
+        const mode = modeOf(input, ["mmse", "moca", "mini-cog"], "mmse");
+        if (mode === "moca") return computeMoca(input as never);
+        if (mode === "mini-cog") return computeMiniCog(input as never);
+        return computeMmse(input as never);
+      }
+      case "nnt-arr": return computeNntArr(input as never);
+      case "glucose-lactate-flux": return computeGlucoseLactateFlux(input as never);
+      case "benzodiazepine-equivalents": {
+        const mode = modeOf(input, ["alprazolam", "clonazepam", "lorazepam"], "alprazolam");
+        if (mode === "clonazepam") return computeClonazepamDiazepamEquiv(input as never);
+        if (mode === "lorazepam") return computeLorazepamDiazepamEquiv(input as never);
+        return computeAlprazolamDiazepamEquiv(input as never);
+      }
+      case "barthel-adl-bands": {
+        const mode = modeOf(input, ["barthel", "katz", "lawton"], "barthel");
+        if (mode === "katz") return computeKatzAdl(input as never);
+        if (mode === "lawton") return computeLawtonIadl(input as never);
+        return computeBarthel(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
