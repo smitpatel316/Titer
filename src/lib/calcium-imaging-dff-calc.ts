@@ -34,6 +34,7 @@ export function computeCalciumSnr(input: { peakDff: number; baselineSd?: number 
   const peakDff = input?.peakDff;
   const baselineSd = input?.baselineSd ?? 0.05;
   if (!Number.isFinite(peakDff)) return { ok: false, error: "Peak deltaF/F0 must be finite." };
+  if (peakDff < -1) return { ok: false, error: "Peak deltaF/F0 cannot be below -1 (fluorescence cannot be negative)." };
   if (!Number.isFinite(baselineSd) || baselineSd <= 0) return { ok: false, error: "Baseline SD must be positive." };
   const snr = peakDff / baselineSd;
   if (!finite([snr])) return { ok: false, error: NOT_FINITE };

@@ -64,6 +64,13 @@ export function computeFrapRecovery(input: { timeS: number; halfTimeS?: number; 
   if ([halfTimeS, fPre, fPost, fInfinity].some((v) => !Number.isFinite(v)) || halfTimeS <= 0) {
     return { ok: false, error: "Half-time must be positive and fluorescence levels finite." };
   }
+  if ([fPre, fPost, fInfinity].some((v) => v < 0)) {
+    return { ok: false, error: "Fluorescence levels must be non-negative." };
+  }
+  if (!(fPre > fPost)) return { ok: false, error: "Pre-bleach fluorescence must exceed post-bleach." };
+  if (fInfinity < fPost || fInfinity > fPre) {
+    return { ok: false, error: "Plateau fluorescence must lie between post- and pre-bleach levels." };
+  }
   const fluorescence = fPost + (fInfinity - fPost) * (1 - Math.exp((-Math.LN2 * timeS) / halfTimeS));
   if (!finite([fluorescence])) return { ok: false, error: NOT_FINITE };
   return { ok: true, fluorescence, tableData: {

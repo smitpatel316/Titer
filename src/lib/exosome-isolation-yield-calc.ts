@@ -19,8 +19,8 @@ export interface ConcentrationResult { particlesPerMl: number; tableData: TableD
 export function computeExosomeConcentration(input: { measuredPerMl: number; dilutionFactor?: number }): Result<ConcentrationResult> {
   const measuredPerMl = input?.measuredPerMl;
   const dilutionFactor = input?.dilutionFactor ?? 100;
-  if ([measuredPerMl, dilutionFactor].some((v) => !Number.isFinite(v) || v <= 0)) {
-    return { ok: false, error: "Measured concentration and dilution factor must be positive." };
+  if (!Number.isFinite(measuredPerMl) || measuredPerMl < 0 || !Number.isFinite(dilutionFactor) || dilutionFactor <= 0) {
+    return { ok: false, error: "Measured concentration must be non-negative and dilution factor positive." };
   }
   if (dilutionFactor < 1) return { ok: false, error: "Dilution factor must be at least 1." };
   const particlesPerMl = measuredPerMl * dilutionFactor;
@@ -36,8 +36,8 @@ export interface RecoveryResult { recoveryPct: number; tableData: TableData }
 export function computeExosomeRecovery(input: { recoveredParticles: number; inputParticles?: number }): Result<RecoveryResult> {
   const recoveredParticles = input?.recoveredParticles;
   const inputParticles = input?.inputParticles ?? 1e11;
-  if ([recoveredParticles, inputParticles].some((v) => !Number.isFinite(v) || v <= 0)) {
-    return { ok: false, error: "Recovered and input particle counts must be positive." };
+  if (!Number.isFinite(recoveredParticles) || recoveredParticles < 0 || !Number.isFinite(inputParticles) || inputParticles <= 0) {
+    return { ok: false, error: "Recovered particle count must be non-negative and input count positive." };
   }
   const recoveryPct = (recoveredParticles / inputParticles) * 100;
   if (!finite([recoveryPct])) return { ok: false, error: NOT_FINITE };
@@ -53,8 +53,8 @@ export interface PurityResult { particlesPerUg: number; tableData: TableData }
 export function computeExosomePurity(input: { proteinUgMl: number; particlesPerMl?: number }): Result<PurityResult> {
   const proteinUgMl = input?.proteinUgMl;
   const particlesPerMl = input?.particlesPerMl ?? 1e11;
-  if ([proteinUgMl, particlesPerMl].some((v) => !Number.isFinite(v) || v <= 0)) {
-    return { ok: false, error: "Protein concentration and particle concentration must be positive." };
+  if (!Number.isFinite(proteinUgMl) || proteinUgMl <= 0 || !Number.isFinite(particlesPerMl) || particlesPerMl < 0) {
+    return { ok: false, error: "Protein concentration must be positive and particle concentration non-negative." };
   }
   const particlesPerUg = particlesPerMl / proteinUgMl;
   if (!finite([particlesPerUg])) return { ok: false, error: NOT_FINITE };
