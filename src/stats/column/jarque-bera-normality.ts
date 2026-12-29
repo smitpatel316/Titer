@@ -41,8 +41,21 @@ export function computeJarqueBera(input: { values: number[] }): Result<JarqueBer
   // JB is scale-invariant; compute moments on max-scaled values so
   // 1e200 / 1e-200 inputs neither overflow m2 nor underflow it to 0
   // (sweep189 E2). Mean/SD rescale back.
-  const scale = values.reduce((a, v) => Math.max(a, Math.abs(v)), 0) || 1;
-  const w = values.map((v) => v / scale);
+  // Centre on the first value before scaling: max-scaling alone
+  // quantizes large-offset small-variation data (values ~1e15 with
+  // unit variation) onto the spacing at 1, distorting the moments
+  // the scale fix was meant to preserve. Halve only if a difference
+  // itself overflows (opposite-sign extremes).
+  const ref = values[0];
+  let devFactor = 1;
+  let devs = values.map((v) => v - ref);
+  if (devs.some((d) => !Number.isFinite(d))) {
+    devFactor = 2;
+    devs = values.map((v) => v / 2 - ref / 2);
+  }
+  const scale = devs.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
+  if (!(scale > 0)) return { ok: false, error: "Values must vary." };
+  const w = devs.map((v) => v / scale);
   const meanW = w.reduce((a, b) => a + b, 0) / n;
   const m2 = w.reduce((a, v) => a + (v - meanW) ** 2, 0) / n;
   if (!(m2 > 0)) return { ok: false, error: "Values must vary." };
@@ -52,8 +65,8 @@ export function computeJarqueBera(input: { values: number[] }): Result<JarqueBer
   const excessKurtosis = m4 / (m2 * m2) - 3;
   const jb = (n / 6) * (skewness ** 2 + excessKurtosis ** 2 / 4);
   const p = 1 - centralChiSquareCdf(jb, 2);
-  const mean = meanW * scale;
-  const sd = Math.sqrt((m2 * n) / (n - 1)) * scale;
+  const mean = ref + devFactor * scale * meanW;
+  const sd = Math.sqrt((m2 * n) / (n - 1)) * scale * devFactor;
   if (![mean, sd, skewness, excessKurtosis, jb].every(Number.isFinite)) {
     return { ok: false, error: "Result is not finite; check input magnitudes." };
   }

@@ -114,8 +114,8 @@ export function computeVariantAlleleFrequency(input: {
     columns: ["Variant allele frequency", "Value"],
     rows: [
       ["Variants / mean depth", `${variants.length} / ${meanDepth.toFixed(1)}x`],
-      ["Mean VAF", meanVaf.toFixed(3)],
-      ["First variant VAF (Wilson 95% CI)", `${vafs[0].toFixed(3)} (${firstCiLo.toFixed(3)} to ${firstCiHi.toFixed(3)})`],
+      ["Mean VAF", meanVaf.toPrecision(4)],
+      ["First variant VAF (Wilson 95% CI)", `${vafs[0].toPrecision(4)} (${firstCiLo.toPrecision(4)} to ${firstCiHi.toPrecision(4)})`],
       ["Depth for >=3 alt reads at VAF " + targetVaf + " (95%)", `${depthForDetection}x`],
     ],
   };

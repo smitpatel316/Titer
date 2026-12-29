@@ -51,7 +51,7 @@ export function computeFrip(input: { samples: FripSample[] }): Result<FripResult
     columns: ["ATAC/ChIP fraction of reads in peaks", "Value"],
     rows: [
       ["Samples", String(samples.length)],
-      ["Mean FRiP", `${meanFrip.toFixed(3)} (min ${minFrip.toFixed(3)})`],
+      ["Mean FRiP", `${meanFrip.toPrecision(4)} (min ${minFrip.toPrecision(4)})`],
       ["Usable in-peak reads", totalUsable.toLocaleString("en-US")],
       ["Note", "ENCODE ChIP FRiP > 0.2 is good; ATAC typically > 0.3"],
     ],

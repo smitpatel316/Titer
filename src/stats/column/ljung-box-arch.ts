@@ -21,7 +21,8 @@ export function parseResidualText(raw: string): Result<{ values: number[] }> {
   return { ok: true, values };
 }
 
-function olsR2(predictors: number[][], target: number[]): number | null {
+function olsR2(predictors: number[][], target: number[]):
+  { r2: number; rank: number } | null {
   // R2 of target on predictors + intercept, via Gram-Schmidt projection of
   // the centred target onto centred predictor columns. Collinear/duplicate
   // lag columns are skipped instead of making normal equations singular,
@@ -49,7 +50,7 @@ function olsR2(predictors: number[][], target: number[]): number | null {
     const proj = y.reduce((a, x, k) => a + x * q[k], 0);
     explained += proj * proj;
   }
-  return Math.min(1, Math.max(0, explained / sst));
+  return { r2: Math.min(1, Math.max(0, explained / sst)), rank: basis.length };
 }
 
 export interface LjungBoxArchResult {
@@ -98,8 +99,11 @@ export function computeLjungBoxArch(input: { values: number[]; lags?: number }):
   for (let k = 1; k <= lags; k++) predictors.push(sq.slice(lags - k, n - k));
   const r2 = olsR2(predictors, target);
   if (r2 === null) return { ok: false, error: "Squared residuals have no variation." };
-  const archLm = target.length * Math.max(0, r2);
-  const archP = 1 - centralChiSquareCdf(archLm, lags);
+  const archLm = target.length * r2.r2;
+  // Effective df is the rank of the lag columns: duplicate/collinear
+  // squared-lag columns were skipped in olsR2, so lags overstates df
+  // (and the p-value) for periodic squared residuals.
+  const archP = r2.rank > 0 ? 1 - centralChiSquareCdf(archLm, r2.rank) : 1;
   if (![q, qP, archLm, archP].every(Number.isFinite)) {
     return { ok: false, error: "Result is not finite; check input magnitudes." };
   }
@@ -108,7 +112,7 @@ export function computeLjungBoxArch(input: { values: number[]; lags?: number }):
     rows: [
       ["Residuals / lags", `${n} / ${lags}`],
       ["Ljung-Box Q (df " + lags + ")", `${q.toPrecision(5)}, p=${qP.toPrecision(3)}`],
-      ["ARCH-LM (df " + lags + ")", `${archLm.toPrecision(5)}, p=${archP.toPrecision(3)}`],
+      ["ARCH-LM (df " + r2.rank + ")", `${archLm.toPrecision(5)}, p=${archP.toPrecision(3)}`],
       ["Note", "Small p rejects no-autocorrelation (Q) / no-ARCH (LM); df not adjusted for fitted model parameters"],
     ],
   };

@@ -46,7 +46,10 @@ export function computeCopyNumberLog2(input: { segments: CnSegment[] }): Result<
   const maxLen = Math.max(...segments.map((s) => s.lengthKb));
   const totalNorm = segments.reduce((a, s) => a + s.lengthKb / maxLen, 0);
   const totalLen = totalNorm * maxLen;
-  const refLog2 = segments[0].log2Ratio;
+  // Midpoint shift, not the first segment: log2 - first overflows
+  // for segments near +1e308 and -1e308 with a representable mean.
+  const refLog2 = Math.min(...segments.map((s) => s.log2Ratio)) / 2
+    + Math.max(...segments.map((s) => s.log2Ratio)) / 2;
   const weightedMeanLog2 = refLog2 + segments.reduce(
     (a, s) => a + (s.log2Ratio - refLog2) * (s.lengthKb / maxLen), 0) / totalNorm;
   const alteredNorm = segments.filter((s) => Math.abs(s.log2Ratio) >= 0.3)
@@ -61,8 +64,8 @@ export function computeCopyNumberLog2(input: { segments: CnSegment[] }): Result<
     columns: ["Copy-number log2 ratio segments", "Value"],
     rows: [
       ["Segments / total length", `${segments.length} / ${Number.isFinite(totalLen) ? totalLen.toFixed(0) + " kb" : totalNorm.toPrecision(5) + " x " + maxLen.toExponential(2) + " kb"}`],
-      ["Length-weighted mean log2 ratio", weightedMeanLog2.toFixed(3)],
-      ["Fraction altered (|log2| >= 0.3)", fractionAltered.toFixed(3)],
+      ["Length-weighted mean log2 ratio", weightedMeanLog2.toPrecision(4)],
+      ["Fraction altered (|log2| >= 0.3)", fractionAltered.toPrecision(4)],
       ["Amplifications (log2 >= 1) / deletions (log2 <= -1)", `${amplifications} / ${deletions}`],
     ],
   };

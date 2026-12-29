@@ -34,14 +34,44 @@ export function computeMetaHeterogeneity(input: { studies: StudyEffect[] }): Res
   const sw = w.reduce((a, b) => a + b, 0);
   const fixedScaled = s.reduce((a, x, i) => a + w[i] * (x.effect / eScale), 0) / sw;
   const fixedEffect = fixedScaled * eScale;
-  const q = s.reduce((a, x) => a + (((x.effect / eScale) - fixedScaled) * (eScale / x.se)) ** 2, 0);
+  const q = s.reduce((a, x) => {
+    const diff = (x.effect / eScale) - fixedScaled;
+    // diff = 0 with eScale / se = Infinity (equal huge effects, tiny
+    // SEs) must contribute 0, not 0 * Infinity = NaN.
+    return a + (diff === 0 ? 0 : (diff * (eScale / x.se)) ** 2);
+  }, 0);
   const df = s.length - 1;
   const qP = 1 - centralChiSquareCdf(q, df);
   const i2Pct = q > 0 ? Math.max(0, 1 - df / q) * 100 : 0;
-  const cScaled = sw - w.reduce((a, x) => a + x * x, 0) / sw;
+  // sum w(1 - w/sw), not sw - sum w^2/sw: the latter cancels to 0
+  // (tau2 then silently 0, random = fixed) when one study dominates
+  // the weights, although DL tau2 is set by the remaining studies.
+  const cScaled = w.reduce((a, x) => a + x * (1 - x / sw), 0);
   const qScaled = s.reduce((a, x, i) => a + w[i] * ((x.effect / eScale) - fixedScaled) ** 2, 0);
-  const tau2 = cScaled > 0
-    ? Math.max(0, (qScaled / cScaled) * eScale * eScale - (df / cScaled) * seMin * seMin) : 0;
+  let tau2: number;
+  if (cScaled > 0) {
+    tau2 = Math.max(0, (qScaled / cScaled) * eScale * eScale
+      - (df / cScaled) * seMin * seMin);
+  } else if (q > df) {
+    // Dominant-study limit: scaled weights of the other studies
+    // underflowed. tau2 = (Q - df) / C with C = sum w_i (1 - u_i)
+    // in the log domain (w_i = 1/se_i^2).
+    const logW = s.map((x) => -2 * Math.log(x.se));
+    const logSumExp = (xs: number[]): number => {
+      const mx = Math.max(...xs);
+      return mx + Math.log(xs.reduce((a, x) => a + Math.exp(x - mx), 0));
+    };
+    const logSumW = logSumExp(logW);
+    const logC = logSumExp(s.map((_, i) => {
+      const u = Math.exp(logW[i] - logSumW);
+      return logW[i] + (u > 0.5
+        ? logSumExp(logW.filter((_, j) => j !== i)) - logSumW
+        : Math.log1p(-u));
+    }));
+    tau2 = Math.exp(Math.log(q - df) - logC);
+  } else {
+    tau2 = 0;
+  }
   const seRef = Math.hypot(seMin, Math.sqrt(tau2));
   const wr = s.map((x) => 1 / ((x.se / seRef) ** 2 + (Math.sqrt(tau2) / seRef) ** 2));
   const randomEffect = (s.reduce((a, x, i) => a + wr[i] * (x.effect / eScale), 0)

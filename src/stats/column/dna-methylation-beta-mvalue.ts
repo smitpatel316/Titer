@@ -58,8 +58,8 @@ export function computeMethylationBetaM(input: { sites: MethylationSite[] }): Re
     columns: ["DNA methylation beta / M-value", "Value"],
     rows: [
       ["CpG sites", String(sites.length)],
-      ["Mean delta-beta (case - control)", meanDeltaBeta.toFixed(3)],
-      ["Mean delta-M (log2 odds)", meanDeltaM.toFixed(3)],
+      ["Mean delta-beta (case - control)", meanDeltaBeta.toPrecision(4)],
+      ["Mean delta-M (log2 odds)", meanDeltaM.toPrecision(4)],
       ["Hyper / hypo sites (|delta-beta| >= 0.2)", `${hyper} / ${hypo}`],
       ["Note", "M = log2(beta/(1-beta)), beta clamped to [0.001, 0.999]"],
     ],
