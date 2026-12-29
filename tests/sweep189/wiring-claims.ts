@@ -100,4 +100,27 @@ check("sweep188 stays wired and sweep189 is chained", () => {
   assert.ok(pkg.scripts.test.includes("test:sweep189"), "sweep189 in npm test chain");
 });
 
-console.log(`${passed}/4 sweep189 checks passed.`);
+
+// Sweep 189 lane A (wiring/claims): the 2.40.0 roll updated the
+// visible-entries pin input to seen 2.38.0 -> [2.40.0, 2.39.0] but
+// left its failure message naming seen 2.36.0 (skipped 2.37.0), so a
+// failure would misdiagnose which upgrade path broke. Pin the
+// message to the input it labels.
+check("visible-entries pin message names the seen version it tests", () => {
+  const checks = src("tests/checks.ts");
+  assert.ok(
+    checks.includes(
+      'visibleWhatsNewEntries("2.38.0")',
+    ) &&
+      checks.includes(
+        '"seen 2.38.0 (skipped 2.39.0): both missed entries show, newest first"',
+      ),
+    "seen-2.38.0 pin message must name 2.38.0/2.39.0",
+  );
+  assert.ok(
+    !checks.includes("seen 2.36.0 (skipped 2.37.0)"),
+    "stale seen-2.36.0 pin message must not return",
+  );
+});
+
+console.log(`${passed}/5 sweep189 checks passed.`);

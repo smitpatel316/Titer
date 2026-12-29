@@ -10605,7 +10605,7 @@ check("a significance bracket draws without its ends, and keeps its hand-set shi
           graphType: "box-violin",
           graphOptions: {
             sigEnds: false,
-            sigShifts: { "A\u0000B": 2 },
+            sigShifts: { "A^@B": 2 },
           },
         },
       },
@@ -10614,9 +10614,9 @@ check("a significance bracket draws without its ends, and keeps its hand-set shi
   const { project } = read(JSON.stringify(file));
   const options = project.nodes.g1.graphOptions!;
   strictEqual(options.sigEnds, false);
-  deepStrictEqual(options.sigShifts, { "A\u0000B": 2 });
+  deepStrictEqual(options.sigShifts, { "A^@B": 2 });
   const again = read(serializeProjectFile(project));
-  deepStrictEqual(again.project.nodes.g1.graphOptions!.sigShifts, { "A\u0000B": 2 });
+  deepStrictEqual(again.project.nodes.g1.graphOptions!.sigShifts, { "A^@B": 2 });
 });
 
 check("cell colors from older files become their graphs' point colors", () => {
@@ -10914,8 +10914,8 @@ check("perf: streamed worker parse agrees with the synchronous parse, threshold 
   await agrees("streamed joined + frozen", payloadWith(bigRows, bigRows.slice(0, 9000)));
 
   // Separator/NUL/empty-string cells force the cloned-rows mode.
-  const nastyRows: (string | null)[][] = Array.from({ length: 9000 }, (_, i) => [`r${i}`, "a\u001fb", `${i}`]);
-  nastyRows[5] = ["x", "has\u0000nul", ""];
+  const nastyRows: (string | null)[][] = Array.from({ length: 9000 }, (_, i) => [`r${i}`, "a^_b", `${i}`]);
+  nastyRows[5] = ["x", "has^@nul", ""];
   nastyRows[6] = ["y", "", "1"];
   await agrees("streamed cloned mode", payloadWith(nastyRows));
 
@@ -18465,13 +18465,13 @@ check("a significance bracket's shift follows a table rename", () => {
     graphType: "box-violin",
     graphOptions: {
       ...DEFAULT_GRAPH_OPTIONS,
-      sigPairs: ["A\u0000B"],
-      sigShifts: { "A\u0000B": 2 },
+      sigPairs: ["A^@B"],
+      sigShifts: { "A^@B": 2 },
     },
   };
   const o = followTable(node, { renamed: { A: "A2" } }, ["Title", "A2", "B"]).graphOptions!;
-  deepStrictEqual(o.sigPairs, ["A2\u0000B"]);
-  deepStrictEqual(o.sigShifts, { "A2\u0000B": 2 });
+  deepStrictEqual(o.sigPairs, ["A2^@B"]);
+  deepStrictEqual(o.sigShifts, { "A2^@B": 2 });
 });
 
 check("comparing groups asks equal SDs, then offers the comparisons that fit and a control", () => {
@@ -55852,7 +55852,7 @@ check("a Prism-native .pzt/.pzm is detected by content and explained (seq 702)",
   strictEqual(detectForeignTemplate(syntheticOle), "prism-container");
   // The same bytes as lossy text (the web build's readAsText): the ZIP
   // signature still leads.
-  strictEqual(detectForeignTemplate("PK\u0003\u0004\u0014\u0000garbage"), "prism-container");
+  strictEqual(detectForeignTemplate("PK^C^D^T^@garbage"), "prism-container");
   // Non-envelope content is foreign, whatever it is: other JSON, plain
   // text, empty, undecodable bytes.
   strictEqual(detectForeignTemplate('{"app":"prism","project":{}}'), "not-titer");
@@ -70953,7 +70953,7 @@ check("l2 ipc escape: broker denies privileged Tauri commands; frame neutralizes
     "TITER.READTABLE",
     " titer.readTable",
     "titer.readTable ",
-    "titer.readTable\u0000",
+    "titer.readTable^@",
     "__proto__",
     "constructor",
     "prototype",
@@ -73575,7 +73575,7 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   deepStrictEqual(
     visibleWhatsNewEntries("2.38.0").map((e) => e.version),
     ["2.40.0", "2.39.0"],
-    "seen 2.36.0 (skipped 2.37.0): both missed entries show, newest first",
+    "seen 2.38.0 (skipped 2.39.0): both missed entries show, newest first",
   );
   // Pin (2.0.21 parity count): the 2.0.21 entry must state the verified
   // release-tip count, 451 of 470 — the recount verified 451 HAS / 3 PARTIAL /
@@ -87874,11 +87874,11 @@ check("xlsx-fuzz: the writer strips XML-invalid characters instead of emitting i
   // Decision pinned: strip, never `_xHHHH_`-encode or substitute U+FFFD —
   // the re-imported text below is exactly the valid characters, with no
   // literal escape text where the invalid ones were (see mcp-export.ts).
-  const dirty = "a\u0001b\u000Bc\u000cd\u001fe\uFFFEf\uFFFFg\uD800h";
+  const dirty = "a^Ab\u000Bc^Ld^_e\uFFFEf\uFFFFg\uD800h";
   const bytes = await tableToXlsx({ columns: ["Title", "V"], rows: [["r", dirty]] }, "T");
   const zip = await JSZip.loadAsync(bytes);
   const sheetXml = await zip.file("xl/worksheets/sheet1.xml")!.async("string");
-  for (const bad of ["\u0001", "\u000B", "\u000c", "\u001f", "\uFFFE", "\uFFFF", "\uD800"]) {
+  for (const bad of ["^A", "\u000B", "^L", "^_", "\uFFFE", "\uFFFF", "\uD800"]) {
     ok(!sheetXml.includes(bad), `sheet XML holds a raw XML-invalid character (U+${bad.charCodeAt(0).toString(16)})`);
   }
   ok(!sheetXml.includes("_x0001_"), "invalid characters were _xHHHH_-encoded instead of stripped");
@@ -88857,10 +88857,10 @@ check("sweep179 A1-A15: folder merge, escapes, redaction, adapter validation, wa
   ok(mcpRepro.includes("changedIds.add(FOLDER_DECISION_ID)"), "MCP apply must admit the folder decision (A1)");
   ok(read("src/lib/repro-wiring.ts").includes("decisions[FOLDER_DECISION_ID]"), "defaults must set the folder decision (A1)");
   // A2: control-char escapes, never the literal caret spellings.
-  ok(read("src/views/graphs/significance-overlay.ts").includes('SIG_PAIR_SCOPE_SEPARATOR = "\\u0001"'), "separator must be the control escape (A2)");
-  ok(!read("src/store/use-project-store.tsx").includes('indexOf("\u0001")'), "store must not search the literal ^A (A2)");
-  ok(!read("src/views/graphs/graph-view.tsx").includes('"\u0000probe"'), "rename probe must not be the literal \u0000probe (A2)");
-  ok(!read("src/views/graphs/format-sections-stats.tsx").includes('startsWith(`${id}\u0001`)'), "pair filter must use the separator constant (A2)");
+  ok(read("src/views/graphs/significance-overlay.ts").includes('SIG_PAIR_SCOPE_SEPARATOR = "\\^A"'), "separator must be the control escape (A2)");
+  ok(!read("src/store/use-project-store.tsx").includes('indexOf("^A")'), "store must not search the literal ^A (A2)");
+  ok(!read("src/views/graphs/graph-view.tsx").includes('"^@probe"'), "rename probe must not be the literal ^@probe (A2)");
+  ok(!read("src/views/graphs/format-sections-stats.tsx").includes('startsWith(`${id}^A`)'), "pair filter must use the separator constant (A2)");
   // A3: redaction tails.
   const redact = read("src/lib/redacted-diag.ts");
   ok(redact.includes("o'brien"), "quoted-path rule must be keyed to the quote char (A3)");
