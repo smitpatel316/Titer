@@ -3250,6 +3250,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Body-weight SUV, lean-body-mass SUL (Janmahasatian), and PERCIST liver-reference measurability threshold.",
     keywords: ["pet", "suv", "sul", "percist", "fdg", "lean body mass"],
   },
+  {
+    id: "ljung-box-arch",
+    title: "Ljung-Box & ARCH-LM Residual Diagnostics",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Ljung-Box portmanteau autocorrelation test and Engle ARCH-LM conditional-heteroscedasticity test on a residual series.",
+    keywords: ["ljung-box", "arch-lm", "autocorrelation", "residual diagnostics", "time series"],
+  },
+  {
+    id: "dna-methylation-beta-mvalue",
+    title: "DNA Methylation Beta & M-Values",
+    category: "Molecular & Wet Lab",
+    kind: "panel",
+    description: "Per-CpG delta-beta between case and control, mean M-value (log2 odds) difference, hyper/hypomethylated site counts.",
+    keywords: ["dna methylation", "beta value", "m-value", "cpg", "epigenetics", "delta beta"],
+  },
+  {
+    id: "usp905-content-uniformity",
+    title: "USP <905> Content Uniformity",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "USP <905> acceptance value, largest SD passing L1, and stage-2 unit deviation from the reference value M.",
+    keywords: ["usp 905", "content uniformity", "acceptance value", "dosage units", "label claim"],
+  },
+  {
+    id: "child-pugh-meld",
+    title: "Child-Pugh & MELD Scores",
+    category: "Clinical & Method Comparison",
+    kind: "dialog",
+    description: "MELD from bilirubin/INR/creatinine, MELD-Na sodium correction, and Child-Pugh class from total points.",
+    keywords: ["child-pugh", "meld", "meld-na", "liver", "cirrhosis", "transplant"],
+  },
 ];
 
 export function searchWorkbenchTools(

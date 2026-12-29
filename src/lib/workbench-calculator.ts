@@ -419,6 +419,11 @@ import { computeDeseqSizeFactors } from "../stats/column/deseq-median-ratio";
 import { computeHer2Ratio, computeHer2CopyBand, computeAmplifiedFraction } from "./her2-fish-ratio-calc";
 import { computeSuv, computeSul, computePercistThreshold } from "./pet-suv-percist-calc";
 
+import { computeLjungBoxArch } from "../stats/column/ljung-box-arch";
+import { computeMethylationBetaM } from "../stats/column/dna-methylation-beta-mvalue";
+import { computeContentUniformityAv, computeMaxSdForAv, computeUnitDeviation } from "./usp905-content-uniformity-calc";
+import { computeMeld, computeMeldNa, computeChildPughClass } from "./child-pugh-meld-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1888,6 +1893,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "deseq-median-ratio": { counts: [[100, 200], [50, 100], [10, 20], [1000, 2000]] },
   "her2-fish-ratio": { mode: "ratio", her2PerCell: 6 },
   "pet-suv-percist": { mode: "suv", activityKbqMl: 10 },
+  "ljung-box-arch": { values: [0.42,-0.18,0.31,-0.55,0.12,0.68,-0.24,0.05,-0.37,0.49,-0.61,0.22,0.14,-0.08,0.53,-0.44,0.29,-0.16,0.71,-0.33,0.09,-0.27,0.46,-0.52] },
+  "dna-methylation-beta-mvalue": { sites: [{ caseBeta: 0.8, controlBeta: 0.2 }, { caseBeta: 0.75, controlBeta: 0.25 }, { caseBeta: 0.3, controlBeta: 0.32 }, { caseBeta: 0.1, controlBeta: 0.6 }] },
+  "usp905-content-uniformity": { mode: "acceptance-value", meanPct: 100 },
+  "child-pugh-meld": { mode: "meld", bilirubinMgDl: 2 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3254,6 +3263,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "sul") return computeSul(input as never);
         if (mode === "percist") return computePercistThreshold(input as never);
         return computeSuv(input as never);
+      }
+      case "ljung-box-arch": return computeLjungBoxArch(input as never);
+      case "dna-methylation-beta-mvalue": return computeMethylationBetaM(input as never);
+      case "usp905-content-uniformity": {
+        const mode = modeOf(input, ["acceptance-value", "max-sd", "unit-deviation"], "acceptance-value");
+        if (mode === "max-sd") return computeMaxSdForAv(input as never);
+        if (mode === "unit-deviation") return computeUnitDeviation(input as never);
+        return computeContentUniformityAv(input as never);
+      }
+      case "child-pugh-meld": {
+        const mode = modeOf(input, ["meld", "meld-na", "child-pugh"], "meld");
+        if (mode === "meld-na") return computeMeldNa(input as never);
+        if (mode === "child-pugh") return computeChildPughClass(input as never);
+        return computeMeld(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

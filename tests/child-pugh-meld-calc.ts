@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeMeld, computeMeldNa, computeChildPughClass } from "../src/lib/child-pugh-meld-calc";
+const m = computeMeld({ bilirubinMgDl: 1, inr: 1, creatinineMgDl: 1 });
+assert.ok(m.ok && m.meld === 6);
+const hi = computeMeld({ bilirubinMgDl: 10, inr: 2.5, creatinineMgDl: 3 });
+assert.ok(hi.ok && hi.meld > 30 && hi.meld <= 40);
+const na = computeMeldNa({ sodiumMmolL: 125, meld: 20 });
+assert.ok(na.ok && na.meldNa > 20);
+const cp = computeChildPughClass({ points: 8 });
+assert.ok(cp.ok && cp.klass === "B");
+assert.ok(!computeChildPughClass({ points: 16 }).ok);
+console.log("1/1 child-pugh-meld-calc tests passed.");

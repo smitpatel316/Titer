@@ -274,6 +274,10 @@ import { GseaEnrichmentPanel } from "./gsea-enrichment-panel";
 import { DeseqMedianRatioPanel } from "./deseq-median-ratio-panel";
 import { Her2FishRatioDialog } from "./her2-fish-ratio-dialog";
 import { PetSuvPercistDialog } from "./pet-suv-percist-dialog";
+import { LjungBoxArchPanel } from "./ljung-box-arch-panel";
+import { DnaMethylationPanel } from "./dna-methylation-panel";
+import { Usp905ContentUniformityDialog } from "./usp905-content-uniformity-dialog";
+import { ChildPughMeldDialog } from "./child-pugh-meld-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -722,6 +726,10 @@ export function LabWorkbenchDialog({
         return <GseaEnrichmentPanel onCreateTable={createTable("GSEA Enrichment Score")} />;
       case "deseq-median-ratio":
         return <DeseqMedianRatioPanel onCreateTable={createTable("DESeq Size Factors")} />;
+      case "ljung-box-arch":
+        return <LjungBoxArchPanel onCreateTable={createTable("Ljung-Box / ARCH-LM Diagnostics")} />;
+      case "dna-methylation-beta-mvalue":
+        return <DnaMethylationPanel onCreateTable={createTable("DNA Methylation Beta / M-Value")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1912,6 +1920,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pet-suv-percist"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("PET SUV / PERCIST")}
+      />
+      <Usp905ContentUniformityDialog
+        open={openDialogId === "usp905-content-uniformity"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("USP <905> Content Uniformity")}
+      />
+      <ChildPughMeldDialog
+        open={openDialogId === "child-pugh-meld"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Child-Pugh & MELD")}
       />
     </>
   );
