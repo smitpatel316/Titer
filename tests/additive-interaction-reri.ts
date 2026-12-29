@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeReri, parseReriText } from "../src/stats/contingency/additive-interaction-reri";
+const p = parseReriText("00,10,1000\n10,30,1000\n01,40,1000\n11,100,1000");
+assert.ok(p.ok);
+const r = computeReri({ groups: p.groups });
+assert.ok(r.ok && r.rr10 === 3 && r.rr01 === 4 && r.rr11 === 10 && r.reri === 4);
+assert.ok(r.ok && Math.abs(r.attributableProportion - 0.4) < 1e-12 && Math.abs((r.synergyIndex ?? 0) - 1.8) < 1e-12);
+assert.ok(r.ok && r.reriLo > 0.9 && r.reriLo < 0.95 && r.reriHi > 7.0 && r.reriHi < 7.1);
+assert.ok(!parseReriText("00,10,1000\n00,30,1000\n01,40,1000\n11,100,1000").ok);
+console.log("1/1 additive-interaction-reri tests passed.");

@@ -27,7 +27,7 @@ export function InhaledDryPowderBlendingDialog({ open, onClose, onCreateTable }:
 
   return (
     <Dialog open={open} onClose={onClose} title="DPI Blend, Emitted Dose & USP <905>" size="wide" dismissLabel="Close"
-      footer={onCreateTable && active.ok ? <Button variant="accent" data-testid="dpi-insert-btn" onClick={() => onCreateTable(active.tableData)}>Insert Table</Button> : undefined}>
+      footer={onCreateTable && active.ok ? <Button variant="accent" data-testid="dpi-insert-btn" onClick={() => onCreateTable(tab === "usp905-acceptance" ? { ...active.tableData, rows: [...active.tableData.rows, ["Note", "Demo synthetic units around the entered value; not measured content uniformity"]] } : active.tableData)}>Insert Table</Button> : undefined}>
       <div className="flex flex-col gap-3 text-small">
         <div className="flex gap-1" role="tablist" aria-label="DPI Blend, Emitted Dose & USP <905>">
           {([["blend-ratio", "Blend Ratio"], ["emitted-fine-dose", "Emitted/Fine"], ["usp905-acceptance", "USP <905>"]] as const).map(([id, label]) => (

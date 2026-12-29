@@ -36,6 +36,9 @@ export function computeSilacIncorporation(input: {
   const hlRatio = heavyIntensity / lightIntensity;
   const incorporationPct = (100 * heavyIntensity) / (heavyIntensity + lightIntensity);
   const doublingsForTarget = Math.max(0, Math.log2((1 - incorporationPct / 100) / (1 - targetPct / 100)));
+  if (![hlRatio, incorporationPct, doublingsForTarget].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
 
   return {
     ok: true,

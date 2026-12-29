@@ -77,9 +77,9 @@ export function computeMrsdSafetyMargin(input: {
   const tableData: TableData = {
     columns: ["FIH Safety Metric", "Value"],
     rows: [
-      ["HED (mg/kg, Km_h=37)", hedMgKg.toFixed(3)],
-      ["NOAEL MRSD (mg/kg)", noaelMrsdMgKg.toFixed(4)],
-      ["Recommended start (mg/kg)", `${recommendedMgKg.toFixed(4)} (${driver})`],
+      ["HED (mg/kg, Km_h=37)", hedMgKg.toPrecision(4)],
+      ["NOAEL MRSD (mg/kg)", noaelMrsdMgKg.toPrecision(4)],
+      ["Recommended start (mg/kg)", `${recommendedMgKg.toPrecision(4)} (${driver})`],
       ["HED safety margin", `${safetyMarginFold.toFixed(1)}×`],
     ],
   };
@@ -98,6 +98,9 @@ export function computeEscalationCohorts(input: {
 }): Result<EscalationCohortsResult> {
   const { startDoseMg, cohorts } = input ?? {};
   const scheme = input?.scheme ?? "modified-fibonacci";
+  if (scheme !== "modified-fibonacci" && scheme !== "half-log") {
+    return { ok: false, error: 'scheme must be "modified-fibonacci" or "half-log".' };
+  }
   if (!Number.isFinite(startDoseMg) || startDoseMg <= 0 || !Number.isFinite(cohorts) || cohorts < 3 || cohorts > 10) {
     return { ok: false, error: "Require startDoseMg > 0 and cohorts in [3, 10]." };
   }

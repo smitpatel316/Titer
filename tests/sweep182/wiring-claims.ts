@@ -39,17 +39,17 @@ const NEW_TOOLS = [
   ["itc-thermodynamics", "dialog", "Molecular & Wet Lab"],
 ] as const;
 
-check("12 suites #799-#810 are registered, hub-dispatched and MCP-adapted (368 total)", () => {
-  assert.equal(WORKBENCH_TOOLS.length, 368);
+check("12 suites #799-#810 are registered, hub-dispatched and MCP-adapted (384 total)", () => {
+  assert.equal(WORKBENCH_TOOLS.length, 384);
   const byCategory = new Map<string, number>();
   for (const tool of WORKBENCH_TOOLS) {
     byCategory.set(tool.category, (byCategory.get(tool.category) ?? 0) + 1);
   }
-  assert.equal(byCategory.get("Pharmacology & Assays"), 61);
-  assert.equal(byCategory.get("Molecular & Wet Lab"), 104);
-  assert.equal(byCategory.get("Clinical & Method Comparison"), 44);
-  assert.equal(byCategory.get("Statistics & Power"), 138);
-  assert.equal(byCategory.get("Publishing & QC"), 21);
+  assert.equal(byCategory.get("Pharmacology & Assays"), 64);
+  assert.equal(byCategory.get("Molecular & Wet Lab"), 109);
+  assert.equal(byCategory.get("Clinical & Method Comparison"), 47);
+  assert.equal(byCategory.get("Statistics & Power"), 142);
+  assert.equal(byCategory.get("Publishing & QC"), 22);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const calc = src("src/lib/workbench-calculator.ts");
   for (const [id, kind, category] of NEW_TOOLS) {
@@ -99,11 +99,15 @@ check("every npm-test-chained test:* script has a scoped-gate leg", () => {
 
 check("whats-new newest hub count and roadmap v5 wiring note agree with registry", () => {
   const whatsNew = src("src/lib/whats-new.ts");
-  // Sweep 184: the newest entry is historical (2.32.0 shipped at 188;
-  // Batches 61-68 are unreleased on main at 220). Equality with the
-  // registry forced retro-editing that entry — pin title/body
-  // agreement and no overclaim beyond the registry instead.
-  const newest = whatsNew.slice(0, whatsNew.indexOf('version: "2.31.0"'));
+  // Sweep 184: the newest entry is historical (it describes its own
+  // release; newer batches may be unreleased on main). Equality with
+  // the registry forced retro-editing shipped entries — pin title/body
+  // agreement and no overclaim beyond the registry instead. Slice the
+  // newest entry generically (first to second version:) so the pin
+  // does not span older entries as releases land (sweep 186 lane A).
+  const firstVersion = whatsNew.indexOf('version: "');
+  const secondVersion = whatsNew.indexOf('version: "', firstVersion + 1);
+  const newest = whatsNew.slice(firstVersion, secondVersion);
   const titleCount = newest.match(/grows to (\d+) tools/);
   const hubCount = newest.match(/hub of (\d+) tools/);
   assert.ok(titleCount && hubCount, "whats-new hub count claim missing");

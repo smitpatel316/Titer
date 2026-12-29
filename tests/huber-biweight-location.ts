@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeRobustLocation, parseValueListText } from "../src/stats/column/huber-biweight-location";
+const r = computeRobustLocation({ values: [1,2,3,4,100] });
+assert.ok(r.ok && Math.abs(r.mean - 22) < 1e-9 && r.median === 3 && Math.abs(r.mad - 1.4826) < 1e-9);
+assert.ok(r.ok && r.huber > 2.5 && r.huber < 3.5 && r.biweight > 2.4 && r.biweight < 3.5);
+const sym = computeRobustLocation({ values: [1,2,3,4,5] });
+assert.ok(sym.ok && Math.abs(sym.huber - 3) < 1e-9 && Math.abs(sym.biweight - 3) < 1e-9);
+assert.ok(!computeRobustLocation({ values: [1,1,1,1,2] }).ok);
+assert.ok(!parseValueListText("1,2,NaN,4,5").ok);
+console.log("1/1 huber-biweight-location tests passed.");

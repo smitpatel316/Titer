@@ -43,7 +43,12 @@ export function computeBowleyMedcoupleSkew(input: { values: number[] }): Result<
   if (!Array.isArray(values) || values.length < 5) return { ok: false, error: "Provide at least 5 values." };
   if (values.length > 2000) return { ok: false, error: "Medcouple kernel is O(n^2); provide at most 2000 values." };
   if (values.some((v) => !Number.isFinite(v))) return { ok: false, error: "All values must be finite numbers." };
-  const sorted = [...values].sort((a, b) => a - b);
+  // Work on max-abs-scaled values so differences/IQR cannot overflow
+  // for huge (or underflow for tiny) finite inputs; Bowley/medcouple
+  // are scale-invariant, location outputs are rescaled below.
+  const scale = Math.max(...values.map((v) => Math.abs(v)));
+  if (!(scale > 0)) return { ok: false, error: "Interquartile range is zero; skewness is undefined for this sample." };
+  const sorted = values.map((v) => v / scale).sort((a, b) => a - b);
   const q1 = quantile(sorted, 0.25);
   const median = quantile(sorted, 0.5);
   const q3 = quantile(sorted, 0.75);
@@ -76,13 +81,17 @@ export function computeBowleyMedcoupleSkew(input: { values: number[] }): Result<
   const tableData: TableData = {
     columns: ["Robust skewness", "Value"],
     rows: [
-      ["n / median", `${sorted.length} / ${median.toFixed(4)}`],
-      ["Q1 / Q3 (IQR)", `${q1.toFixed(4)} / ${q3.toFixed(4)} (${iqr.toFixed(4)})`],
+      ["n / median", `${sorted.length} / ${(median * scale).toFixed(4)}`],
+      ["Q1 / Q3 (IQR)", `${(q1 * scale).toFixed(4)} / ${(q3 * scale).toFixed(4)} (${(iqr * scale).toFixed(4)})`],
       ["Bowley quartile skewness", bowley.toFixed(4)],
       ["Medcouple (MC)", medcouple.toFixed(4)],
-      ["Adjusted boxplot fences", `${lowerFence.toFixed(4)} to ${upperFence.toFixed(4)}`],
+      ["Adjusted boxplot fences", `${(lowerFence * scale).toFixed(4)} to ${(upperFence * scale).toFixed(4)}`],
       ["Outliers beyond fences", String(outlierCount)],
     ],
   };
-  return { ok: true, n: sorted.length, median, q1, q3, iqr, bowley, medcouple, lowerFence, upperFence, outlierCount, tableData };
+  return {
+    ok: true, n: sorted.length, median: median * scale, q1: q1 * scale, q3: q3 * scale,
+    iqr: iqr * scale, bowley, medcouple, lowerFence: lowerFence * scale,
+    upperFence: upperFence * scale, outlierCount, tableData,
+  };
 }

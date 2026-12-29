@@ -35,6 +35,7 @@ export function computePkAccumulationIndex(input: { halfLifeH: number; tauH: num
       ["Time to 90% of steady state", `${hoursTo90PctSs.toFixed(1)} h`],
     ],
   };
+  if (![accumulationIndex, fractionRemainingAtTau, hoursTo90PctSs].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, accumulationIndex, fractionRemainingAtTau, hoursTo90PctSs, tableData };
 }
 
@@ -67,6 +68,7 @@ export function computePkPeakTroughFluctuation(input: {
       ["Swing ((Cmax-Cmin)/Cmin)", `${swingPct.toFixed(1)}%`],
     ],
   };
+  if (![peakTroughRatio, fluctuationPct, swingPct].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, peakTroughRatio, fluctuationPct, swingPct, tableData };
 }
 
@@ -98,5 +100,6 @@ export function computePkWashoutThreshold(input: {
       ["Fraction remaining at threshold", `${((thresholdConc / startConc) * 100).toFixed(2)}%`],
     ],
   };
+  if (![halfLives, hours, days].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, halfLives, hours, days, tableData };
 }

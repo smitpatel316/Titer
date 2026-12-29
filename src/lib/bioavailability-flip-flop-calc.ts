@@ -139,7 +139,10 @@ export function computeWagnerNelson(input: { kePerH: number; points: TimeConcPoi
       return { ok: false, error: "Time values must be strictly increasing." };
     }
   }
-  const cumAuc: number[] = [0];
+  // AUC_0->t starts at dose time: add the 0->t_first head segment
+  // (linear from C=0, extravascular) like the sweep-185 NCA fix;
+  // omitting it understated AUC_0-inf and overstated F_abs.
+  const cumAuc: number[] = [0.5 * points[0].concMgL * points[0].timeH];
   for (let i = 1; i < points.length; i++) {
     const dt = points[i].timeH - points[i - 1].timeH;
     cumAuc.push(cumAuc[i - 1] + 0.5 * (points[i - 1].concMgL + points[i].concMgL) * dt);
@@ -147,6 +150,7 @@ export function computeWagnerNelson(input: { kePerH: number; points: TimeConcPoi
   const auc0Last = cumAuc[cumAuc.length - 1];
   const cLast = points[points.length - 1].concMgL;
   const auc0Inf = auc0Last + cLast / kePerH;
+  if (!Number.isFinite(auc0Inf)) return { ok: false, error: "AUC overflowed the finite range; check input magnitudes." };
   if (auc0Inf <= 0) return { ok: false, error: "Total AUC is zero." };
 
   const denom = kePerH * auc0Inf;
@@ -156,7 +160,11 @@ export function computeWagnerNelson(input: { kePerH: number; points: TimeConcPoi
     fAbsPct: Math.min(100, Math.max(0, ((p.concMgL + kePerH * cumAuc[i]) / denom) * 100)),
   }));
   let t50AbsH: number | null = null;
-  for (let i = 1; i < profile.length; i++) {
+  if (profile[0].fAbsPct >= 50 && profile[0].timeH > 0) {
+    // Already past 50% at the first sample: interpolate from (0, 0).
+    t50AbsH = (50 / profile[0].fAbsPct) * profile[0].timeH;
+  }
+  for (let i = 1; t50AbsH === null && i < profile.length; i++) {
     if (profile[i - 1].fAbsPct <= 50 && profile[i].fAbsPct >= 50) {
       const frac = (50 - profile[i - 1].fAbsPct) / (profile[i].fAbsPct - profile[i - 1].fAbsPct || 1);
       t50AbsH = profile[i - 1].timeH + frac * (profile[i].timeH - profile[i - 1].timeH);

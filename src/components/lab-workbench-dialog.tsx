@@ -242,6 +242,22 @@ import { VanElterenStratifiedWilcoxonPanel } from "./van-elteren-stratified-wilc
 import { QuadeRankAncovaPanel } from "./quade-rank-ancova-panel";
 import { OrganChipPerfusionDialog } from "./organ-chip-perfusion-dialog";
 import { InhaledDryPowderBlendingDialog } from "./inhaled-dry-powder-blending-dialog";
+import { CuzickTrendTestPanel } from "./cuzick-trend-test-panel";
+import { RepeatedMedianRegressionPanel } from "./repeated-median-regression-panel";
+import { HydrogelSwellingMeshDialog } from "./hydrogel-swelling-mesh-dialog";
+import { AutoclaveF0LethalityDialog } from "./autoclave-f0-lethality-dialog";
+import { BrayCurtisJaccardPanel } from "./bray-curtis-jaccard-panel";
+import { HuberBiweightLocationPanel } from "./huber-biweight-location-panel";
+import { BioprintingExtrusionFlowDialog } from "./bioprinting-extrusion-flow-dialog";
+import { EndotoxinMvdLalDialog } from "./endotoxin-mvd-lal-dialog";
+import { BoschlooExactTestPanel } from "./boschloo-exact-test-panel";
+import { AdditiveInteractionReriPanel } from "./additive-interaction-reri-panel";
+import { FrapRecoveryDiffusionDialog } from "./frap-recovery-diffusion-dialog";
+import { ResidualSolventPdeLimitDialog } from "./residual-solvent-pde-limit-dialog";
+import { TotalDeviationIndexPanel } from "./total-deviation-index-panel";
+import { MeasurementUncertaintyGumPanel } from "./measurement-uncertainty-gum-panel";
+import { CalciumImagingDffDialog } from "./calcium-imaging-dff-dialog";
+import { ExosomeIsolationYieldDialog } from "./exosome-isolation-yield-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -658,6 +674,22 @@ export function LabWorkbenchDialog({
         return <VanElterenStratifiedWilcoxonPanel onCreateTable={createTable("Van Elteren Test")} />;
       case "quade-rank-ancova":
         return <QuadeRankAncovaPanel onCreateTable={createTable("Quade Rank ANCOVA")} />;
+      case "cuzick-trend-test":
+        return <CuzickTrendTestPanel onCreateTable={createTable("Cuzick Trend Test")} />;
+      case "repeated-median-regression":
+        return <RepeatedMedianRegressionPanel onCreateTable={createTable("Repeated-Median Regression")} />;
+      case "bray-curtis-jaccard-dissimilarity":
+        return <BrayCurtisJaccardPanel onCreateTable={createTable("Community Dissimilarity")} />;
+      case "huber-biweight-location":
+        return <HuberBiweightLocationPanel onCreateTable={createTable("Robust Location")} />;
+      case "boschloo-exact-test":
+        return <BoschlooExactTestPanel onCreateTable={createTable("Boschloo Exact Test")} />;
+      case "additive-interaction-reri":
+        return <AdditiveInteractionReriPanel onCreateTable={createTable("Additive Interaction RERI")} />;
+      case "total-deviation-index":
+        return <TotalDeviationIndexPanel onCreateTable={createTable("Total Deviation Index")} />;
+      case "measurement-uncertainty-gum":
+        return <MeasurementUncertaintyGumPanel onCreateTable={createTable("GUM Uncertainty Budget")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1768,6 +1800,46 @@ export function LabWorkbenchDialog({
         open={openDialogId === "inhaled-dry-powder-blending"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("DPI Blend & Uniformity")}
+      />
+      <HydrogelSwellingMeshDialog
+        open={openDialogId === "hydrogel-swelling-mesh"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Hydrogel Swelling & Mesh")}
+      />
+      <AutoclaveF0LethalityDialog
+        open={openDialogId === "autoclave-f0-lethality"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Autoclave F0 Lethality")}
+      />
+      <BioprintingExtrusionFlowDialog
+        open={openDialogId === "bioprinting-extrusion-flow"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Bioprinting Extrusion")}
+      />
+      <EndotoxinMvdLalDialog
+        open={openDialogId === "endotoxin-mvd-lal"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Endotoxin Limit & MVD")}
+      />
+      <FrapRecoveryDiffusionDialog
+        open={openDialogId === "frap-recovery-diffusion"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("FRAP Recovery & Diffusion")}
+      />
+      <ResidualSolventPdeLimitDialog
+        open={openDialogId === "residual-solvent-pde-limit"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Residual Solvent PDE Limit")}
+      />
+      <CalciumImagingDffDialog
+        open={openDialogId === "calcium-imaging-dff"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Calcium Imaging deltaF/F0")}
+      />
+      <ExosomeIsolationYieldDialog
+        open={openDialogId === "exosome-isolation-yield"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Exosome Isolation Yield")}
       />
     </>
   );

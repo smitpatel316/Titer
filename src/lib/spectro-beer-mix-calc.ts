@@ -97,7 +97,9 @@ export function computeNucleicAcidPurity(input: {
   dilution?: number;
 }): NucleicPurityResult {
   const { type, a260, a280, a230, dilution = 1 } = input;
-  const factor = NA_FACTORS[type];
+  // hasOwnProperty: "toString"/"constructor" otherwise resolve via
+  // the prototype chain and export NaN concentration (sweep 186).
+  const factor = Object.prototype.hasOwnProperty.call(NA_FACTORS, type) ? NA_FACTORS[type] : undefined;
   if (!factor) {
     return { ok: false, error: 'Nucleic acid type must be "dsDNA", "ssDNA", or "RNA".' };
   }

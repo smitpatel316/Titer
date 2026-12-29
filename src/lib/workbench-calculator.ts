@@ -379,6 +379,26 @@ import { computeQuadeRankAncova } from "../stats/grouped/quade-rank-ancova";
 import { computeChipWallShear, computeChipResidenceTime, computeChipOxygenDelivery } from "./organ-chip-perfusion-calc";
 import { computeDpiBlendRatio, computeDpiEmittedFineDose, computeUsp905AcceptanceValue } from "./inhaled-dry-powder-blending-calc";
 
+import { computeCuzickTrend } from "../stats/grouped/cuzick-trend-test";
+import { computeRepeatedMedian } from "../stats/xy/repeated-median-regression";
+import { computeHydrogelSwelling, computeHydrogelCrosslink, computeHydrogelMesh } from "./hydrogel-swelling-mesh-calc";
+import { computeAutoclaveF0, computeAutoclaveLogReduction, computeAutoclaveRequiredTime } from "./autoclave-f0-lethality-calc";
+
+import { computeDissimilarity } from "../stats/column/bray-curtis-jaccard-dissimilarity";
+import { computeRobustLocation } from "../stats/column/huber-biweight-location";
+import { computeNozzleShear, computeFilamentDiameter, computePrintTime } from "./bioprinting-extrusion-flow-calc";
+import { computeEndotoxinLimit, computeEndotoxinMvd, computeEndotoxinDilutionCheck } from "./endotoxin-mvd-lal-calc";
+
+import { computeBoschloo } from "../stats/contingency/boschloo-exact-test";
+import { computeReri } from "../stats/contingency/additive-interaction-reri";
+import { computeFrapDiffusion, computeFrapMobileFraction, computeFrapRecovery } from "./frap-recovery-diffusion-calc";
+import { computeSolventOption1Limit, computeSolventDoseLimit, computeSolventExposure } from "./residual-solvent-pde-limit-calc";
+
+import { computeTotalDeviationIndex } from "../stats/grouped/total-deviation-index";
+import { computeGumBudget } from "../stats/column/measurement-uncertainty-gum";
+import { computeDeltaFF0, computeCalciumSnr, computeBleachCorrection } from "./calcium-imaging-dff-calc";
+import { computeExosomeConcentration, computeExosomeRecovery, computeExosomePurity } from "./exosome-isolation-yield-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1816,6 +1836,22 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "quade-rank-ancova": { groups: ['A','A','A','A','B','B','B','B'], x: [1,2,3,4,1,2,3,4], y: [2.1,3.0,4.2,5.1,4.0,5.2,6.1,7.3] },
   "organ-chip-perfusion": { mode: "wall-shear", flowUlMin: 60, widthMm: 1, heightUm: 100 },
   "inhaled-dry-powder-blending": { mode: "blend-ratio", doseMg: 25, drugPct: 4 },
+  "cuzick-trend-test": { groups: [{ score: 0, values: [1,2,3] }, { score: 1, values: [4,5,6] }, { score: 2, values: [7,8,9] }] },
+  "repeated-median-regression": { x: [1,2,3,4,5], y: [3,5,7,9,100] },
+  "hydrogel-swelling-mesh": { mode: "swelling", swollenMassG: 5, dryMassG: 0.5 },
+  "autoclave-f0-lethality": { mode: "f0", tempC: 121.1, minutes: 15 },
+  "bray-curtis-jaccard-dissimilarity": { a: [10,0,5], b: [5,5,5] },
+  "huber-biweight-location": { values: [1,2,3,4,100] },
+  "bioprinting-extrusion-flow": { mode: "nozzle-shear", flowUlMin: 10 },
+  "endotoxin-mvd-lal": { mode: "limit", maxDoseMgKgH: 10 },
+  "boschloo-exact-test": { a: 8, b: 2, c: 3, d: 7 },
+  "additive-interaction-reri": { groups: { '00': { cases: 10, total: 1000 }, '10': { cases: 30, total: 1000 }, '01': { cases: 40, total: 1000 }, '11': { cases: 100, total: 1000 } } },
+  "frap-recovery-diffusion": { mode: "diffusion", halfTimeS: 5 },
+  "residual-solvent-pde-limit": { mode: "option1-limit", pdeMgDay: 8.9 },
+  "total-deviation-index": { x: [10,20,30,40,50,60,70,80,90,100], y: [10.5,19,31.5,39.5,52,58,71,78.5,90,103], delta: 2 },
+  "measurement-uncertainty-gum": { components: [{ name: 'repeatability', value: 0.3 }, { name: 'calibration', value: 0.4 }] },
+  "calcium-imaging-dff": { mode: "dff", fluorescence: 150 },
+  "exosome-isolation-yield": { mode: "concentration", measuredPerMl: 1000000000 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2996,7 +3032,13 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         return computeHhPhSolubility(input as never);
       }
       case "bowley-medcouple-skew": return computeBowleyMedcoupleSkew(input as never);
-      case "begg-mazumdar-trimfill": return computeBeggMazumdarTrimFill(input as never);
+      case "begg-mazumdar-trimfill": {
+        // Sweep 186 lane A: Kendall pair loop is O(k^2); cap like the
+        // Bowley/distance kernels (engine/panel cap still owed).
+        if (Array.isArray(input.effects) && input.effects.length > 2000)
+          throw new Error("Begg-Mazumdar pair kernel is O(k^2); provide at most 2000 studies.");
+        return computeBeggMazumdarTrimFill(input as never);
+      }
       case "cryoem-grid-blotting": {
         const mode = modeOf(input, ["particle-density", "electron-dose", "ctf-nyquist"], "particle-density");
         if (mode === "electron-dose") return computeCryoemElectronDose(input as never);
@@ -3009,7 +3051,21 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "washout-threshold") return computePkWashoutThreshold(input as never);
         return computePkAccumulationIndex(input as never);
       }
-      case "skillings-mack-blocks": return computeSkillingsMack(input as never);
+      case "skillings-mack-blocks": {
+        // Sweep 186 lane A: covariance is k x k with an O(k^3) inverse
+        // (k = treatments); a sparse 2000-treatment design fits the MCP
+        // payload cap and would hang. Cap treatments and total cells
+        // (engine/panel cap still owed).
+        const blocks = input.blocks;
+        if (Array.isArray(blocks) && Array.isArray(blocks[0])) {
+          const treatments = blocks[0].length;
+          if (treatments > 200)
+            throw new Error("Skillings-Mack covariance inverse is O(k^3); provide at most 200 treatments.");
+          if (blocks.length * treatments > 50000)
+            throw new Error("Skillings-Mack design too large; provide at most 50000 block-treatment cells.");
+        }
+        return computeSkillingsMack(input as never);
+      }
       case "gini-inequality-suite": return computeGiniInequality(input as never);
       case "spri-bead-cleanup": {
         const mode = modeOf(input, ["bead-ratio", "peg-nacl-final", "ethanol-wash"], "bead-ratio");
@@ -3050,6 +3106,62 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "emitted-fine-dose") return computeDpiEmittedFineDose(input as never);
         if (mode === "usp905-acceptance") return computeUsp905AcceptanceValue(input as never);
         return computeDpiBlendRatio(input as never);
+      }
+      case "cuzick-trend-test": return computeCuzickTrend(input as never);
+      case "repeated-median-regression": return computeRepeatedMedian(input as never);
+      case "hydrogel-swelling-mesh": {
+        const mode = modeOf(input, ["swelling", "crosslink", "mesh-size"], "swelling");
+        if (mode === "crosslink") return computeHydrogelCrosslink(input as never);
+        if (mode === "mesh-size") return computeHydrogelMesh(input as never);
+        return computeHydrogelSwelling(input as never);
+      }
+      case "autoclave-f0-lethality": {
+        const mode = modeOf(input, ["f0", "log-reduction", "required-time"], "f0");
+        if (mode === "log-reduction") return computeAutoclaveLogReduction(input as never);
+        if (mode === "required-time") return computeAutoclaveRequiredTime(input as never);
+        return computeAutoclaveF0(input as never);
+      }
+      case "bray-curtis-jaccard-dissimilarity": return computeDissimilarity(input as never);
+      case "huber-biweight-location": return computeRobustLocation(input as never);
+      case "bioprinting-extrusion-flow": {
+        const mode = modeOf(input, ["nozzle-shear", "filament", "print-time"], "nozzle-shear");
+        if (mode === "filament") return computeFilamentDiameter(input as never);
+        if (mode === "print-time") return computePrintTime(input as never);
+        return computeNozzleShear(input as never);
+      }
+      case "endotoxin-mvd-lal": {
+        const mode = modeOf(input, ["limit", "mvd", "dilution-check"], "limit");
+        if (mode === "mvd") return computeEndotoxinMvd(input as never);
+        if (mode === "dilution-check") return computeEndotoxinDilutionCheck(input as never);
+        return computeEndotoxinLimit(input as never);
+      }
+      case "boschloo-exact-test": return computeBoschloo(input as never);
+      case "additive-interaction-reri": return computeReri(input as never);
+      case "frap-recovery-diffusion": {
+        const mode = modeOf(input, ["diffusion", "mobile-fraction", "recovery-curve"], "diffusion");
+        if (mode === "mobile-fraction") return computeFrapMobileFraction(input as never);
+        if (mode === "recovery-curve") return computeFrapRecovery(input as never);
+        return computeFrapDiffusion(input as never);
+      }
+      case "residual-solvent-pde-limit": {
+        const mode = modeOf(input, ["option1-limit", "dose-limit", "exposure"], "option1-limit");
+        if (mode === "dose-limit") return computeSolventDoseLimit(input as never);
+        if (mode === "exposure") return computeSolventExposure(input as never);
+        return computeSolventOption1Limit(input as never);
+      }
+      case "total-deviation-index": return computeTotalDeviationIndex(input as never);
+      case "measurement-uncertainty-gum": return computeGumBudget(input as never);
+      case "calcium-imaging-dff": {
+        const mode = modeOf(input, ["dff", "snr", "bleach-correction"], "dff");
+        if (mode === "snr") return computeCalciumSnr(input as never);
+        if (mode === "bleach-correction") return computeBleachCorrection(input as never);
+        return computeDeltaFF0(input as never);
+      }
+      case "exosome-isolation-yield": {
+        const mode = modeOf(input, ["concentration", "recovery", "purity"], "concentration");
+        if (mode === "recovery") return computeExosomeRecovery(input as never);
+        if (mode === "purity") return computeExosomePurity(input as never);
+        return computeExosomeConcentration(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeEndotoxinLimit, computeEndotoxinMvd, computeEndotoxinDilutionCheck } from "../src/lib/endotoxin-mvd-lal-calc";
+const l = computeEndotoxinLimit({ maxDoseMgKgH: 10 });
+assert.ok(l.ok && l.limitEuMg === 0.5);
+const m = computeEndotoxinMvd({ limitEuMg: 0.5 });
+assert.ok(m.ok && Math.abs(m.mvd - 166.667) < 0.01);
+const ok = computeEndotoxinDilutionCheck({ dilution: 100 });
+assert.ok(ok.ok && ok.valid);
+const bad = computeEndotoxinDilutionCheck({ dilution: 200 });
+assert.ok(bad.ok && !bad.valid);
+assert.ok(!computeEndotoxinDilutionCheck({ dilution: 0.5 }).ok);
+console.log("1/1 endotoxin-mvd-lal-calc tests passed.");

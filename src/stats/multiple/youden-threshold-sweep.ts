@@ -49,9 +49,16 @@ export function computeYoudenThreshold(positive: number[], negative: number[]): 
   for (const p of positive) for (const q of negative) u += p > q ? 1 : p === q ? 0.5 : 0;
   const auc = u / (positive.length * negative.length);
   const unique = [...new Set([...positive, ...negative])].sort((a, b) => a - b);
-  const loGap = unique.length > 1 ? (unique[1] - unique[0]) / 2 : 0;
-  const hiGap = unique.length > 1 ? (unique[unique.length - 1] - unique[unique.length - 2]) / 2 : 0;
-  const thresholds = [unique[0] - loGap, ...unique.slice(0, -1).map((v, i) => v + (unique[i + 1] - v) / 2), unique[unique.length - 1] + hiGap];
+  // Stable midpoints (sweep-186): v + (next - v)/2 overflows to Infinity
+  // for opposite-sign extremes (-1e308 vs 1e308, true midpoint 0), and the
+  // endpoint gaps overflow likewise; clamp endpoints to the finite range.
+  const loGap = unique.length > 1 ? unique[1] / 2 - unique[0] / 2 : 0;
+  const hiGap = unique.length > 1 ? unique[unique.length - 1] / 2 - unique[unique.length - 2] / 2 : 0;
+  const thresholds = [
+    Math.max(-Number.MAX_VALUE, unique[0] - loGap),
+    ...unique.slice(0, -1).map((v, i) => v / 2 + unique[i + 1] / 2),
+    Math.min(Number.MAX_VALUE, unique[unique.length - 1] + hiGap),
+  ];
   const sweep = thresholds.map((threshold) => {
     const tp = positive.filter((v) => v >= threshold).length;
     const tn = negative.filter((v) => v < threshold).length;

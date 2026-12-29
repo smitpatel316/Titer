@@ -34,19 +34,27 @@ const NEW_TOOLS = [
   "organ-chip-perfusion", "inhaled-dry-powder-blending",
 ];
 
-check("registry = hub dispatch = MCP cases/examples (368, kind-consistent)", () => {
+check("registry = hub dispatch = MCP cases/examples (384, kind-consistent)", () => {
   const ids = WORKBENCH_TOOLS.map((t) => t.id);
-  assert.equal(ids.length, 368);
-  assert.equal(new Set(ids).size, 368);
+  assert.equal(ids.length, 384);
+  assert.equal(new Set(ids).size, 384);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
   const dialogMounts = [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(panelCases.length, 213, "hub panel cases");
-  assert.equal(dialogMounts.length, 155, "hub dialog mounts");
+  assert.equal(panelCases.length, 221, "hub panel cases");
+  assert.equal(dialogMounts.length, 163, "hub dialog mounts");
   const calc = src("src/lib/workbench-calculator.ts");
   const mcpCases = [...calc.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
-  assert.equal(mcpCases.length, 368, "MCP adapter cases");
-  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 368, "MCP examples");
+  assert.equal(mcpCases.length, 384, "MCP adapter cases");
+  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 384, "MCP examples");
+  // Lane A: counts alone let a duplicated case/mount displace an old
+  // tool; pin full set-equality against the registry, split by kind.
+  const panelIds = WORKBENCH_TOOLS.filter((t) => t.kind === "panel").map((t) => t.id);
+  const dialogIds = WORKBENCH_TOOLS.filter((t) => t.kind === "dialog").map((t) => t.id);
+  assert.deepEqual([...panelCases].sort(), [...panelIds].sort(), "hub panel cases set-equal registry panels");
+  assert.deepEqual([...dialogMounts].sort(), [...dialogIds].sort(), "hub dialog mounts set-equal registry dialogs");
+  assert.deepEqual([...mcpCases].sort(), [...ids].sort(), "MCP cases set-equal registry");
+  assert.deepEqual(Object.keys(WORKBENCH_MCP_EXAMPLES).sort(), [...ids].sort(), "MCP examples set-equal registry");
   for (const id of NEW_TOOLS) {
     const tool = WORKBENCH_TOOLS.find((t) => t.id === id);
     assert.ok(tool, `registered ${id}`);
@@ -59,6 +67,12 @@ check("registry = hub dispatch = MCP cases/examples (368, kind-consistent)", () 
 });
 
 check("mode typos in Batches 100-103 dialogs fail loudly", () => {
+  // Lane A: guard against this check going vacuous if examples lose
+  // their mode field — exactly the 8 new dialogs bear one.
+  const modeBearing = NEW_TOOLS.filter(
+    (id) => "mode" in (WORKBENCH_MCP_EXAMPLES[id] as Record<string, unknown>),
+  );
+  assert.equal(modeBearing.length, 8, "8 mode-bearing new examples");
   for (const id of NEW_TOOLS) {
     const example = WORKBENCH_MCP_EXAMPLES[id] as Record<string, unknown>;
     if (!("mode" in example)) continue;
@@ -72,7 +86,7 @@ check("sweep186 audit fixes hold", () => {
   const tied = computeBeggMazumdarTrimFill({
     effects: [0.1, 0.2, 0.3, 0.4], ses: [0.1, 0.1, 0.2, 0.2],
   });
-  assert.ok(tied.ok && Math.abs(tied.beggTau - 4 / Math.sqrt(24)) < 1e-9, `tau-b ${tied.ok && tied.beggTau}`);
+  assert.ok(tied.ok && tied.beggTau !== null && Math.abs(tied.beggTau - 4 / Math.sqrt(24)) < 1e-9, `tau-b ${tied.ok && tied.beggTau}`);
   // USP <905> stage 2: one unit below 75% of M fails despite AV <= 15.
   const units = [...Array(29).fill(100), 70];
   const usp = computeUsp905AcceptanceValue({ unitsPctLabel: units });
@@ -86,4 +100,19 @@ check("sweep186 audit fixes hold", () => {
   }).ok);
 });
 
-console.log(`${passed}/3 sweep186 checks passed.`);
+check("lane A: quadratic/cubic MCP kernels cap input size", () => {
+  const begg = runWorkbenchCalculator("begg-mazumdar-trimfill", {
+    effects: Array(2001).fill(0.1), ses: Array(2001).fill(0.2),
+  }) as { error?: string };
+  assert.ok(begg.error && begg.error.includes("2000"), `begg cap: ${begg.error}`);
+  const wide = runWorkbenchCalculator("skillings-mack-blocks", {
+    blocks: [Array(201).fill(1), Array(201).fill(2), Array(201).fill(3)],
+  }) as { error?: string };
+  assert.ok(wide.error && wide.error.includes("200 treatments"), `skillings cap: ${wide.error}`);
+  const cells = runWorkbenchCalculator("skillings-mack-blocks", {
+    blocks: Array.from({ length: 501 }, () => Array(100).fill(1)),
+  }) as { error?: string };
+  assert.ok(cells.error && cells.error.includes("50000"), `skillings cells cap: ${cells.error}`);
+});
+
+console.log(`${passed}/4 sweep186 checks passed.`);

@@ -42,6 +42,7 @@ export function computeCryoemParticleDensity(input: {
       ["Ice thickness", `${iceThicknessNm} nm`],
     ],
   };
+  if (![particlesPerUm2, particlesPerHole].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, particlesPerUm2, particlesPerHole, tableData };
 }
 
@@ -71,6 +72,7 @@ export function computeCryoemElectronDose(input: {
       ["Frames", String(frames)],
     ],
   };
+  if (![totalDoseEPerA2, dosePerFrame].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, totalDoseEPerA2, dosePerFrame, tableData };
 }
 
@@ -103,5 +105,6 @@ export function computeCtfNyquistPixel(input: {
       ["Verdict", samplingMargin >= 1 ? "Target is sampled" : "Target is beyond Nyquist"],
     ],
   };
+  if (![nyquistA, magnification, samplingMargin].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, nyquistA, magnification, samplingMargin, tableData };
 }

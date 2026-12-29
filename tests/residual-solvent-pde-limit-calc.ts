@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeSolventOption1Limit, computeSolventDoseLimit, computeSolventExposure } from "../src/lib/residual-solvent-pde-limit-calc";
+const o = computeSolventOption1Limit({ pdeMgDay: 8.9 });
+assert.ok(o.ok && Math.abs(o.limitPpm - 890) < 1e-9);
+const d = computeSolventDoseLimit({ dailyDoseG: 2, pdeMgDay: 5 });
+assert.ok(d.ok && d.limitPpm === 2500);
+const e = computeSolventExposure({ measuredPpm: 1000, dailyDoseG: 1, pdeMgDay: 5 });
+assert.ok(e.ok && e.exposureMgDay === 1 && e.pctPde === 20);
+assert.ok(!computeSolventExposure({ measuredPpm: -1 }).ok);
+console.log("1/1 residual-solvent-pde-limit-calc tests passed.");

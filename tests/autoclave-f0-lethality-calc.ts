@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeAutoclaveF0, computeAutoclaveLogReduction, computeAutoclaveRequiredTime } from "../src/lib/autoclave-f0-lethality-calc";
+const f = computeAutoclaveF0({ tempC: 121.1, minutes: 15 });
+assert.ok(f.ok && f.f0Min === 15 && f.lethalityRate === 1);
+const slow = computeAutoclaveF0({ tempC: 111.1, minutes: 15 });
+assert.ok(slow.ok && Math.abs(slow.f0Min - 1.5) < 1e-9);
+const lr = computeAutoclaveLogReduction({ f0Min: 18 });
+assert.ok(lr.ok && lr.logReduction === 12);
+const req = computeAutoclaveRequiredTime({ targetLogReduction: 12 });
+assert.ok(req.ok && Math.abs(req.minutes - 18) < 1e-9);
+assert.ok(!computeAutoclaveF0({ tempC: 60, minutes: 15 }).ok);
+console.log("1/1 autoclave-f0-lethality-calc tests passed.");

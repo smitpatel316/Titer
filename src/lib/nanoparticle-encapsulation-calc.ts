@@ -26,11 +26,15 @@ export function parseReleaseProfileText(
     if (parts.length !== 2) {
       return { ok: false, error: `Line ${i + 1} must be: time(h), fraction_released(0-1).` };
     }
+    // Header only when BOTH columns are labels (sweep 186: the
+    // anisotropy/ISR fix from sweep 184 was not applied here, so a
+    // corrupt first row "bad, 0.1" was silently dropped).
     if (
       i === 0 &&
-      !/^-?\d/.test(parts[0]) &&
-      /[a-zA-Z]/.test(parts[0]) &&
-      !/^(nan|inf)/i.test(parts[0])
+      parts.every(
+        (part) =>
+          !/^-?\d/.test(part) && /[a-zA-Z]/.test(part) && !/^(nan|inf)/i.test(part),
+      )
     ) {
       continue;
     }

@@ -71,6 +71,9 @@ export function computeSkillingsMack(input: { blocks: (number | null)[][] }): Re
   if (blocks.some((b) => b.some((v) => v !== null && !Number.isFinite(v)))) {
     return { ok: false, error: "Observed values must be finite numbers (null for missing)." };
   }
+  if (k > 200 || blocks.length * k > 100000) {
+    return { ok: false, error: "Provide at most 200 treatments and 100000 block cells (covariance inversion is O(k^3))." };
+  }
   const observedPerTreatment = Array.from({ length: k }, (_, j) => blocks.filter((b) => b[j] !== null).length);
   if (observedPerTreatment.some((c) => c < 2)) {
     return { ok: false, error: "Every treatment must be observed in at least 2 blocks." };
@@ -92,17 +95,51 @@ export function computeSkillingsMack(input: { blocks: (number | null)[][] }): Re
       for (let m = i; m <= j; m++) ranks.set(sorted[m].j, avg);
       i = j + 1;
     }
+    // Conditional (tie-corrected) covariance: average ranks have smaller
+    // spread than 1..ki, so the no-ties Sigma overstates variance and
+    // deflates the statistic whenever a block contains ties (an
+    // all-tied block must contribute nothing). Factor = 1 - sum(t^3-t)
+    // / (ki^3-ki) over tie groups in this block (sweep 186).
+    let tieSum = 0;
+    {
+      let i2 = 0;
+      while (i2 < sorted.length) {
+        let j2 = i2;
+        while (j2 + 1 < sorted.length && sorted[j2 + 1].v === sorted[i2].v) j2++;
+        const t = j2 - i2 + 1;
+        if (t > 1) tieSum += t ** 3 - t;
+        i2 = j2 + 1;
+      }
+    }
+    const tieFactor = ki > 1 ? 1 - tieSum / (ki ** 3 - ki) : 0;
     const weight = Math.sqrt(12 / (ki + 1));
     for (const { j } of present) {
       a[j] += weight * ((ranks.get(j) ?? 0) - (ki + 1) / 2);
-      sigma[j][j] += ki - 1;
-      for (const { j: l } of present) if (l !== j) sigma[j][l] -= 1;
+      sigma[j][j] += tieFactor * (ki - 1);
+      for (const { j: l } of present) if (l !== j) sigma[j][l] -= tieFactor;
     }
   }
   // Drop the last treatment (Sigma is singular by construction).
   const sub = sigma.slice(0, k - 1).map((row) => row.slice(0, k - 1));
   const inv = invert(sub);
-  if (!inv) return { ok: false, error: "Design is disconnected; Skillings-Mack covariance is singular." };
+  if (!inv) {
+    // Every block fully tied: no information, statistic 0 / p = 1
+    // rather than a spurious "disconnected" verdict.
+    if (a.every((v) => v === 0) && sigma.every((row) => row.every((v) => v === 0))) {
+      const tableData: TableData = {
+        columns: ["Skillings-Mack", "Value"],
+        rows: [
+          ["Blocks / treatments", `${blocks.length} / ${k}`],
+          ["SM statistic (chi-square)", "0.000"],
+          ["df", String(k - 1)],
+          ["P value", (1).toExponential(3)],
+          ["Adjusted rank sums", a.map((v) => v.toFixed(2)).join(", ")],
+        ],
+      };
+      return { ok: true, blocks: blocks.length, treatments: k, statistic: 0, df: k - 1, pValue: 1, adjustedRankSums: a, tableData };
+    }
+    return { ok: false, error: "Design is disconnected; Skillings-Mack covariance is singular." };
+  }
   let statistic = 0;
   for (let i = 0; i < k - 1; i++) {
     for (let j = 0; j < k - 1; j++) statistic += a[i] * inv[i][j] * a[j];

@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeExosomeConcentration, computeExosomeRecovery, computeExosomePurity } from "../src/lib/exosome-isolation-yield-calc";
+const c = computeExosomeConcentration({ measuredPerMl: 1e9 });
+assert.ok(c.ok && c.particlesPerMl === 1e11);
+const r = computeExosomeRecovery({ recoveredParticles: 5e10 });
+assert.ok(r.ok && r.recoveryPct === 50);
+const p = computeExosomePurity({ proteinUgMl: 50 });
+assert.ok(p.ok && p.particlesPerUg === 2e9);
+assert.ok(!computeExosomeConcentration({ measuredPerMl: 1e9, dilutionFactor: 0.5 }).ok);
+console.log("1/1 exosome-isolation-yield-calc tests passed.");

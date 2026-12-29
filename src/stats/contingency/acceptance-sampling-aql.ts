@@ -1,4 +1,5 @@
 // Exact Binomial Acceptance Sampling OC Curve, Alpha/Beta Risk & AOQL (Roadmap S2-206).
+import { lgamma } from "../distributions";
 import type { TableData } from "../../store/types";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
@@ -13,12 +14,23 @@ export function parseStrictFinite(raw: string): number | null {
 function binomAcceptProb(n: number, c: number, p: number): number {
   if (p <= 0) return 1;
   if (p >= 1) return c >= n ? 1 : 0;
-  // Recurrence from the k=0 term (was 3 logGamma calls per term; the AOQL
-  // search made that ~10M logGamma evaluations at n=10000).
-  let term = Math.exp(n * Math.log(1 - p));
-  let sum = term;
-  for (let k = 1; k <= c; k++) {
+  // Recurrence anchored at the largest term in [0, c] (sweep-186): starting
+  // at k=0 underflows to 0 whenever (1-p)^n < 1e-308 (e.g. n=1000, c=990,
+  // p=0.99: true Pa=0.543, k=0 recurrence reports 0 and AOQL ~53% not ~98%).
+  const k0 = Math.min(c, Math.floor((n + 1) * p));
+  const logTerm0 =
+    lgamma(n + 1) - lgamma(k0 + 1) - lgamma(n - k0 + 1) +
+    k0 * Math.log(p) + (n - k0) * Math.log1p(-p);
+  const term0 = Math.exp(logTerm0);
+  let sum = term0;
+  let term = term0;
+  for (let k = k0 + 1; k <= c; k++) {
     term *= ((n - k + 1) / k) * (p / (1 - p));
+    sum += term;
+  }
+  term = term0;
+  for (let k = k0 - 1; k >= 0; k--) {
+    term *= ((k + 1) / (n - k)) * ((1 - p) / p);
     sum += term;
   }
   return Math.max(0, Math.min(1, sum));
