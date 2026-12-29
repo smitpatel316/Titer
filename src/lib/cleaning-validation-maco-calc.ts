@@ -56,7 +56,7 @@ export function computeSwabLimit(input: {
   return { ok: true, ugPerSwab, tableData: {
     columns: ["Cleaning-validation swab limit", "Value"],
     rows: [["Limit per swab", `${ugPerSwab.toPrecision(4)} ug/swab`],
-           ["Assumptions", `MACO ${maco} mg over ${area} cm2; swab ${swab} cm2; recovery ${recovery}`]],
+           ["Assumptions", `MACO ${maco} mg over ${area} cm2; swab ${swab} cm2; recovery ${recovery}; limit is for the measured (uncorrected) amount — do not also divide the assay result by recovery`]],
   } };
 }
 

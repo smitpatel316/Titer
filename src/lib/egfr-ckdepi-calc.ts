@@ -40,7 +40,7 @@ export function computeEgfrCreatinine(input: {
   if (!Number.isFinite(egfr)) return { ok: false, error: NOT_FINITE };
   return { ok: true, egfr, tableData: {
     columns: ["eGFR CKD-EPI 2021 creatinine", "Value"],
-    rows: [["eGFR", `${egfr.toFixed(1)} mL/min/1.73 m2`],
+    rows: [["eGFR", `${egfr.toPrecision(4)} mL/min/1.73 m2`],
            ["Assumptions", `Scr ${scr} mg/dL; age ${age}; ${sex}; race-free 2021 equation`]],
   } };
 }
@@ -62,7 +62,7 @@ export function computeEgfrCystatin(input: {
   if (!Number.isFinite(egfr)) return { ok: false, error: NOT_FINITE };
   return { ok: true, egfr, tableData: {
     columns: ["eGFR CKD-EPI 2012 cystatin C", "Value"],
-    rows: [["eGFRcys", `${egfr.toFixed(1)} mL/min/1.73 m2`],
+    rows: [["eGFRcys", `${egfr.toPrecision(4)} mL/min/1.73 m2`],
            ["Assumptions", `Cystatin C ${cys} mg/L; age ${age}; ${sex}`]],
   } };
 }
@@ -78,7 +78,7 @@ export function computeAbsoluteGfr(input: { egfr: number; bsaM2?: number }): Res
   if (!Number.isFinite(absoluteGfr)) return { ok: false, error: NOT_FINITE };
   return { ok: true, absoluteGfr, tableData: {
     columns: ["Absolute (de-indexed) GFR", "Value"],
-    rows: [["Absolute GFR", `${absoluteGfr.toFixed(1)} mL/min`],
+    rows: [["Absolute GFR", `${absoluteGfr.toPrecision(4)} mL/min`],
            ["Assumptions", `eGFR ${egfr} mL/min/1.73 m2 de-indexed at BSA ${bsa} m2 (drug dosing)`]],
   } };
 }

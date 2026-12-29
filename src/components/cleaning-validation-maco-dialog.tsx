@@ -42,9 +42,9 @@ export function CleaningValidationMacoDialog({ open, onClose, onCreateTable }: {
           <div role="alert" data-testid="maco-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div>
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="maco-output">
-            {tab === "maco" && r0.ok && <span>MACO={r0.macoMg.toFixed(0)} mg</span>}
-            {tab === "swab" && r1.ok && <span>{r1.ugPerSwab.toFixed(0)} ug/swab</span>}
-            {tab === "rinse" && r2.ok && <span>Limit={r2.mgPerL.toFixed(0)} mg/L</span>}
+            {tab === "maco" && r0.ok && <span>MACO={r0.macoMg.toPrecision(4)} mg</span>}
+            {tab === "swab" && r1.ok && <span>{r1.ugPerSwab.toPrecision(4)} ug/swab</span>}
+            {tab === "rinse" && r2.ok && <span>Limit={r2.mgPerL.toPrecision(4)} mg/L</span>}
           </div>
         )}
       </div>
