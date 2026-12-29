@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.40.0",
+    title: "Titer 2.40.0 \u2014 Scientific Workbench grows to 432 tools (Batches 116-119)",
+    items: [
+      "The Scientific Workbench hub of 432 tools adds 16 new calculators \u2014 Theil-Sen robust slope, ChIP-qPCR percent input, HPLC resolution/plates and Glasgow Coma Scale (Batch 116); Jonckheere-Terpstra trend test, DNA fragment size profile, inhaler dose uniformity and CHA2DS2-VASc stroke risk (117); D'Agostino-Pearson omnibus normality, plasmid supercoil fraction, tablet coating weight gain and CURB-65 pneumonia score (118); meta-analysis heterogeneity (I2), antibody titration stain index, ICH Q1B photostability exposure and Wells DVT score (119) \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 188 drain fixes ride along: zero-valid lab measurements are accepted, HER2 amplified fractions require whole cells, small nonzero limits no longer display as zero, FRAP/calcium/solvent/exosome bounds are enforced, TDI and repeated-median handle extreme scales, corrupt first data rows are no longer swallowed as headers, Breusch-Pagan/White and GSEA are scale-stable, and the 2.38.0 What's New em dashes render correctly.",
+    ],
+  },
+  {
     version: "2.39.0",
     title: "Titer 2.39.0 \u2014 Scientific Workbench grows to 416 tools (Batches 112-115)",
     items: [
