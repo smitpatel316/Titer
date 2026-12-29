@@ -38,6 +38,7 @@ export function computeSeahorseOcr(input: { phases: number[] }): Result<Seahorse
   const vals = [basalRespiration, atpLinked, protonLeak, maximalRespiration, spareCapacity, nonMito];
   if (!vals.every(Number.isFinite)) return { ok: false, error: "Result is not finite; check magnitudes." };
   const warn = atpLinked < 0 || protonLeak < 0 || basalRespiration < 0
+    || maximalRespiration < 0 || spareCapacity < 0
     ? "Warning: a derived component is negative; check injection order/phase assignment."
     : "Phases in order basal, oligomycin, FCCP, rotenone+antimycin A.";
   return { ok: true, basalRespiration, atpLinked, protonLeak, maximalRespiration,

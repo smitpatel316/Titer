@@ -48,17 +48,20 @@ export function computePredictionErrorMetrics(input: { pairs: ObsPred[] }): Resu
       if (!Number.isFinite(r2)) r2 = null;
     }
   }
-  const mapePct = pairs.some((p) => p.observed === 0) ? null
+  const mapeRaw = pairs.some((p) => p.observed === 0) ? null
     : 100 * pairs.reduce((a, p) => a + Math.abs((p.predicted / p.observed) - 1), 0) / n;
-  if (![rmse, mae, bias].every(Number.isFinite) || (mapePct !== null && !Number.isFinite(mapePct)))
+  // Like R^2 above, an unrepresentable MAPE (tiny observed, huge ratio)
+  // degrades to n/a instead of discarding finite RMSE/MAE/bias.
+  const mapePct = mapeRaw !== null && Number.isFinite(mapeRaw) ? mapeRaw : null;
+  if (![rmse, mae, bias].every(Number.isFinite))
     return { ok: false, error: "Result is not finite; check input magnitudes." };
   return { ok: true, n, rmse, mae, bias, r2, mapePct, tableData: {
     columns: ["Prediction error metrics", "Value"],
     rows: [["Pairs", String(n)],
       ["RMSE", rmse.toPrecision(5)], ["MAE", mae.toPrecision(5)],
       ["Bias (mean predicted - observed)", bias.toPrecision(5)],
-      ["R2 (vs mean observed)", r2 === null ? "n/a (observed constant)" : r2.toPrecision(4)],
-      ["MAPE %", mapePct === null ? "n/a (zero observed)" : mapePct.toPrecision(4)],
+      ["R2 (vs mean observed)", r2 === null ? "n/a (constant observed or overflow)" : r2.toPrecision(4)],
+      ["MAPE %", mapePct === null ? "n/a (zero observed or overflow)" : mapePct.toPrecision(4)],
       ["Note", "Positive bias = systematic over-prediction"]],
   } };
 }
