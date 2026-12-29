@@ -26,7 +26,7 @@ export function computeEstimatedAverageGlucose(input: { hba1cPct: number }): Res
   if (![eagMgDl, eagMmolL].every(Number.isFinite)) return { ok: false, error: NOT_FINITE };
   return { ok: true, eagMgDl, eagMmolL, tableData: {
     columns: ["HbA1c estimated average glucose", "Value"],
-    rows: [["eAG", `${eagMgDl.toFixed(0)} mg/dL (${eagMmolL.toFixed(1)} mmol/L)`],
+    rows: [["eAG", `${eagMgDl.toPrecision(4)} mg/dL (${eagMmolL.toPrecision(4)} mmol/L)`],
            ["Assumptions", `ADAG: eAG = 28.7 x HbA1c ${a1c}% - 46.7`]],
   } };
 }
@@ -51,10 +51,11 @@ export function computeIfcc(input: { hba1cPct: number }): Result<IfccResult> {
     return { ok: false, error: "HbA1c must be in (0, 25] %." };
   }
   const ifccMmolMol = (a1c - 2.15) * 10.929;
+  if (!(ifccMmolMol >= 0)) return { ok: false, error: "HbA1c is below the IFCC equation's valid range (result would be negative)." };
   if (!Number.isFinite(ifccMmolMol)) return { ok: false, error: NOT_FINITE };
   return { ok: true, ifccMmolMol, tableData: {
     columns: ["HbA1c IFCC conversion", "Value"],
-    rows: [["IFCC HbA1c", `${ifccMmolMol.toFixed(0)} mmol/mol`],
+    rows: [["IFCC HbA1c", `${ifccMmolMol.toPrecision(4)} mmol/mol`],
            ["Assumptions", `NGSP ${a1c}% to IFCC: (NGSP - 2.15) x 10.929`]],
   } };
 }

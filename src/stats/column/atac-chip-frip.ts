@@ -15,7 +15,7 @@ export function parseFripText(raw: string): Result<{ samples: FripSample[] }> {
     const parts = lines[i].split(/[,;\t\s]+/).filter(Boolean);
     if (parts.length !== 2) return { ok: false, error: `Row ${i + 1} must be: reads in peaks, total reads.` };
     if (parts.some((t) => /^[+-]?(nan|inf(inity)?)$/i.test(t) || !Number.isFinite(Number(t)))) {
-      if (i === 0 && parts.every((t) => /^[a-z]/i.test(t))) continue;
+      if (i === 0 && parts.every((t) => /^[a-z]/i.test(t) && !/^(nan|inf(inity)?)$/i.test(t))) continue;
       return { ok: false, error: `Row ${i + 1} contains an invalid value.` };
     }
     samples.push({ readsInPeaks: Number(parts[0]), totalReads: Number(parts[1]) });
@@ -36,7 +36,7 @@ export function computeFrip(input: { samples: FripSample[] }): Result<FripResult
   const samples = input?.samples;
   if (!Array.isArray(samples) || samples.length < 1) return { ok: false, error: "Provide at least 1 sample." };
   if (samples.length > 50000) return { ok: false, error: "At most 50000 samples are supported." };
-  if (samples.some((s) => ![s?.readsInPeaks, s?.totalReads].every((v) => Number.isFinite(v) && v >= 0)
+  if (samples.some((s) => ![s?.readsInPeaks, s?.totalReads].every((v) => Number.isInteger(v) && v >= 0)
     || s.totalReads <= 0 || s.readsInPeaks > s.totalReads)) {
     return { ok: false, error: "Reads in peaks cannot exceed total reads; totals must be positive." };
   }

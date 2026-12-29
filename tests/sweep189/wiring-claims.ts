@@ -12,6 +12,7 @@ import { computeMendelianRandomization } from "../../src/stats/column/mendelian-
 import { parseCountMatrixText } from "../../src/stats/column/deseq-median-ratio";
 import { computeDieboldMariano } from "../../src/stats/column/diebold-mariano-forecast";
 import { computePercistThreshold } from "../../src/lib/pet-suv-percist-calc";
+import { WHAT_S_NEW } from "../../src/lib/whats-new";
 
 let passed = 0;
 function check(name: string, fn: () => void) {
@@ -33,19 +34,19 @@ const NEW_TOOLS = [
   "moisture-water-activity", "aa-gradient-pf-ratio",
 ];
 
-check("registry = hub dispatch = MCP cases/examples (432, kind-consistent)", () => {
+check("registry = hub dispatch = MCP cases/examples (448, kind-consistent)", () => {
   const ids = WORKBENCH_TOOLS.map((t) => t.id);
-  assert.equal(ids.length, 432);
-  assert.equal(new Set(ids).size, 432);
+  assert.equal(ids.length, 448);
+  assert.equal(new Set(ids).size, 448);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
   const dialogMounts = [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(panelCases.length, 245, "hub panel cases");
-  assert.equal(dialogMounts.length, 187, "hub dialog mounts");
+  assert.equal(panelCases.length, 253, "hub panel cases");
+  assert.equal(dialogMounts.length, 195, "hub dialog mounts");
   const calc = src("src/lib/workbench-calculator.ts");
   const mcpCases = [...calc.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
-  assert.equal(mcpCases.length, 432, "MCP adapter cases");
-  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 432, "MCP examples");
+  assert.equal(mcpCases.length, 448, "MCP adapter cases");
+  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 448, "MCP examples");
   const panelIds = WORKBENCH_TOOLS.filter((t) => t.kind === "panel").map((t) => t.id);
   const dialogIds = WORKBENCH_TOOLS.filter((t) => t.kind === "dialog").map((t) => t.id);
   assert.deepEqual([...panelCases].sort(), [...panelIds].sort(), "hub panel cases set-equal registry panels");
@@ -100,4 +101,28 @@ check("sweep188 stays wired and sweep189 is chained", () => {
   assert.ok(pkg.scripts.test.includes("test:sweep189"), "sweep189 in npm test chain");
 });
 
-console.log(`${passed}/4 sweep189 checks passed.`);
+
+// Sweep 189 lane A (wiring/claims): the 2.40.0 roll updated the
+// visible-entries pin input to seen 2.38.0 -> [2.40.0, 2.39.0] but
+// left its failure message naming seen 2.36.0 (skipped 2.37.0), so a
+// failure would misdiagnose which upgrade path broke. Pin the
+// message to the input it labels.
+check("visible-entries pin message names the seen version it tests", () => {
+  const checks = src("tests/checks.ts");
+  // Derive from the newest whats-new entries so each release roll
+  // keeps this pin honest instead of hardcoding one release pair.
+  const [, prev, prev2] = WHAT_S_NEW.map((e) => e.version);
+  assert.ok(
+    checks.includes(`visibleWhatsNewEntries("${prev2}")`) &&
+      checks.includes(
+        `"seen ${prev2} (skipped ${prev}): both missed entries show, newest first"`,
+      ),
+    `seen-${prev2} pin message must name ${prev2}/${prev}`,
+  );
+  assert.ok(
+    !checks.includes("seen 2.36.0 (skipped 2.37.0)"),
+    "stale seen-2.36.0 pin message must not return",
+  );
+});
+
+console.log(`${passed}/5 sweep189 checks passed.`);

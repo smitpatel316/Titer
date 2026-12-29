@@ -42,9 +42,9 @@ export function AaGradientPfDialog({ open, onClose, onCreateTable }: { open: boo
           <div role="alert" data-testid="aagrad-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div>
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="aagrad-output">
-            {tab === "aa-gradient" && r0.ok && <span>A-a={r0.aaGradient.toFixed(1)} mmHg</span>}
-            {tab === "pf-ratio" && r1.ok && <span>P/F={r1.pfRatio.toFixed(0)}</span>}
-            {tab === "oxygenation-index" && r2.ok && <span>OI={r2.oxygenationIndex.toFixed(1)}</span>}
+            {tab === "aa-gradient" && r0.ok && <span>A-a={r0.aaGradient.toPrecision(4)} mmHg</span>}
+            {tab === "pf-ratio" && r1.ok && <span>P/F={r1.pfRatio.toPrecision(4)}</span>}
+            {tab === "oxygenation-index" && r2.ok && <span>OI={r2.oxygenationIndex.toPrecision(4)}</span>}
           </div>
         )}
       </div>

@@ -459,6 +459,26 @@ import { computeTitrationStainIndex } from "../stats/column/antibody-titration-s
 import { computeVisibleExposure, computeUvExposure, computeExposureTime } from "./photostability-ich-q1b-calc";
 import { computeWellsTwoTier, computeWellsThreeTier, computeWellsCalf } from "./wells-dvt-score-calc";
 
+import { computePredictionErrorMetrics } from "../stats/xy/prediction-error-metrics";
+import { computeSeahorseOcr } from "../stats/column/seahorse-ocr-bioenergetics";
+import { computeIsoClass05, computeIsoClass5, computeGmpGradeCfu } from "./cleanroom-iso-class-calc";
+import { computeNews2Total, computeNews2RedFlag, computeNews2Monitoring } from "./news2-early-warning-calc";
+
+import { computeMutualInformation } from "../stats/grouped/mutual-information-contingency";
+import { computeDnaLibraryMolarityPanel } from "../stats/column/dna-library-molarity";
+import { computeFtMic, computeAucMic, computeCmaxMic } from "./pkpd-target-attainment-calc";
+import { computeFib4, computeApri, computeNfs } from "./liver-fibrosis-scores-calc";
+
+import { computeEffectiveSampleSize } from "../stats/column/effective-sample-size-weights";
+import { computeCfseDivisionIndex } from "../stats/column/cfse-division-index";
+import { computeInsulinCorrectionFactor, computeInsulinCarbRatio, computeInsulinBasalShare } from "./insulin-tdd-rules-calc";
+import { computePhq9, computeGad7, computePhq2 } from "./phq9-gad7-severity-calc";
+
+import { computePartialCorrelationFromR } from "../stats/xy/partial-correlation";
+import { computeAnnexinQuadrants } from "../stats/column/annexin-v-apoptosis-quadrants";
+import { computeRumack4h, computeRumack8h, computeRumack12h } from "./acetaminophen-rumack-matthew-calc";
+import { computeAbcd2, computeHasBled, computeCaprini } from "./abcd2-hasbled-caprini-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1960,6 +1980,22 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "antibody-titration-stain-index": { points: [{ concentration: 1, mfiPositive: 1000, mfiNegative: 100, sdNegative: 50 }, { concentration: 0.5, mfiPositive: 600, mfiNegative: 90, sdNegative: 30 }] },
   "photostability-ich-q1b": { mode: "visible", luxHours: 600000 },
   "wells-dvt-score": { mode: "two-tier", score: 2 },
+  "prediction-error-metrics": { pairs: [{ observed: 1, predicted: 1 }, { observed: 2, predicted: 2 }, { observed: 3, predicted: 4 }] },
+  "seahorse-ocr-bioenergetics": { phases: [100, 40, 180, 10] },
+  "cleanroom-iso-class": { mode: "iso05", particlesPerM3: 3520 },
+  "news2-early-warning": { mode: "total", score: 7 },
+  "mutual-information-contingency": { counts: [[10, 0], [0, 10]] },
+  "dna-library-molarity": { libraries: [{ concNgUl: 10, sizeBp: 500 }, { concNgUl: 5, sizeBp: 250 }] },
+  "pkpd-target-attainment": { mode: "ft-mic", pctFreeTimeAboveMic: 60 },
+  "liver-fibrosis-scores": { mode: "fib4", fib4: 1.2 },
+  "effective-sample-size-weights": { weights: [3, 1, 1, 1] },
+  "cfse-division-index": { generations: [{ generation: 0, count: 100 }, { generation: 1, count: 100 }, { generation: 2, count: 100 }] },
+  "insulin-tdd-rules": { mode: "correction", tddUnits: 50 },
+  "phq9-gad7-severity": { mode: "phq9", score: 12 },
+  "partial-correlation-r": { rxy: 0.5, rxz: 0, ryz: 0, n: 103 },
+  "annexin-v-apoptosis-quadrants": { counts: [700, 150, 100, 50] },
+  "acetaminophen-rumack-matthew": { mode: "4h", levelMcgMl: 200 },
+  "abcd2-hasbled-caprini": { mode: "abcd2", score: 5 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3438,6 +3474,62 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "three-tier") return computeWellsThreeTier(input as never);
         if (mode === "calf") return computeWellsCalf(input as never);
         return computeWellsTwoTier(input as never);
+      }
+      case "prediction-error-metrics": return computePredictionErrorMetrics(input as never);
+      case "seahorse-ocr-bioenergetics": return computeSeahorseOcr(input as never);
+      case "cleanroom-iso-class": {
+        const mode = modeOf(input, ["iso05", "iso5", "gmp"], "iso05");
+        if (mode === "iso5") return computeIsoClass5(input as never);
+        if (mode === "gmp") return computeGmpGradeCfu(input as never);
+        return computeIsoClass05(input as never);
+      }
+      case "news2-early-warning": {
+        const mode = modeOf(input, ["total", "red-flag", "monitoring"], "total");
+        if (mode === "red-flag") return computeNews2RedFlag(input as never);
+        if (mode === "monitoring") return computeNews2Monitoring(input as never);
+        return computeNews2Total(input as never);
+      }
+      case "mutual-information-contingency": return computeMutualInformation(input as never);
+      case "dna-library-molarity": return computeDnaLibraryMolarityPanel(input as never);
+      case "pkpd-target-attainment": {
+        const mode = modeOf(input, ["ft-mic", "auc-mic", "cmax-mic"], "ft-mic");
+        if (mode === "auc-mic") return computeAucMic(input as never);
+        if (mode === "cmax-mic") return computeCmaxMic(input as never);
+        return computeFtMic(input as never);
+      }
+      case "liver-fibrosis-scores": {
+        const mode = modeOf(input, ["fib4", "apri", "nfs"], "fib4");
+        if (mode === "apri") return computeApri(input as never);
+        if (mode === "nfs") return computeNfs(input as never);
+        return computeFib4(input as never);
+      }
+      case "effective-sample-size-weights": return computeEffectiveSampleSize(input as never);
+      case "cfse-division-index": return computeCfseDivisionIndex(input as never);
+      case "insulin-tdd-rules": {
+        const mode = modeOf(input, ["correction", "carb", "basal"], "correction");
+        if (mode === "carb") return computeInsulinCarbRatio(input as never);
+        if (mode === "basal") return computeInsulinBasalShare(input as never);
+        return computeInsulinCorrectionFactor(input as never);
+      }
+      case "phq9-gad7-severity": {
+        const mode = modeOf(input, ["phq9", "gad7", "phq2"], "phq9");
+        if (mode === "gad7") return computeGad7(input as never);
+        if (mode === "phq2") return computePhq2(input as never);
+        return computePhq9(input as never);
+      }
+      case "partial-correlation-r": return computePartialCorrelationFromR(input as never);
+      case "annexin-v-apoptosis-quadrants": return computeAnnexinQuadrants(input as never);
+      case "acetaminophen-rumack-matthew": {
+        const mode = modeOf(input, ["4h", "8h", "12h"], "4h");
+        if (mode === "8h") return computeRumack8h(input as never);
+        if (mode === "12h") return computeRumack12h(input as never);
+        return computeRumack4h(input as never);
+      }
+      case "abcd2-hasbled-caprini": {
+        const mode = modeOf(input, ["abcd2", "has-bled", "caprini"], "abcd2");
+        if (mode === "has-bled") return computeHasBled(input as never);
+        if (mode === "caprini") return computeCaprini(input as never);
+        return computeAbcd2(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

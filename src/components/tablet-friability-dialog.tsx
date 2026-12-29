@@ -42,9 +42,9 @@ export function TabletFriabilityDialog({ open, onClose, onCreateTable }: { open:
           <div role="alert" data-testid="friab-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div>
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="friab-output">
-            {tab === "friability" && r0.ok && <span>Loss={r0.lossPct.toFixed(2)}%</span>}
-            {tab === "tensile-strength" && r1.ok && <span>Tensile={r1.tensileMpa.toFixed(2)} MPa</span>}
-            {tab === "weight-deviation" && r2.ok && <span>Deviation={r2.deviationPct.toFixed(2)}%</span>}
+            {tab === "friability" && r0.ok && <span>Loss={r0.lossPct.toPrecision(4)}%</span>}
+            {tab === "tensile-strength" && r1.ok && <span>Tensile={r1.tensileMpa.toPrecision(4)} MPa</span>}
+            {tab === "weight-deviation" && r2.ok && <span>Deviation={r2.deviationPct.toPrecision(4)}%</span>}
           </div>
         )}
       </div>

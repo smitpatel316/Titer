@@ -42,9 +42,9 @@ export function Hba1cEagGmiDialog({ open, onClose, onCreateTable }: { open: bool
           <div role="alert" data-testid="hba1c-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div>
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="hba1c-output">
-            {tab === "eag" && r0.ok && <span>eAG={r0.eagMgDl.toFixed(0)} mg/dL</span>}
+            {tab === "eag" && r0.ok && <span>eAG={r0.eagMgDl.toPrecision(4)} mg/dL</span>}
             {tab === "gmi" && r1.ok && <span>GMI={r1.gmiPct.toFixed(2)}%</span>}
-            {tab === "ifcc" && r2.ok && <span>{r2.ifccMmolMol.toFixed(0)} mmol/mol</span>}
+            {tab === "ifcc" && r2.ok && <span>{r2.ifccMmolMol.toPrecision(4)} mmol/mol</span>}
           </div>
         )}
       </div>

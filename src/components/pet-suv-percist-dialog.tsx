@@ -42,9 +42,9 @@ export function PetSuvPercistDialog({ open, onClose, onCreateTable }: { open: bo
           <div role="alert" data-testid="petsuv-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div>
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="petsuv-output">
-            {tab === "suv" && r0.ok && <span>SUV={r0.suv.toFixed(2)}</span>}
-            {tab === "sul" && r1.ok && <span>SUL={r1.sul.toFixed(2)}</span>}
-            {tab === "percist" && r2.ok && <span>Threshold={r2.threshold.toFixed(2)}</span>}
+            {tab === "suv" && r0.ok && <span>SUV={r0.suv.toPrecision(4)}</span>}
+            {tab === "sul" && r1.ok && <span>SUL={r1.sul.toPrecision(4)}</span>}
+            {tab === "percist" && r2.ok && <span>Threshold={r2.threshold.toPrecision(4)}</span>}
           </div>
         )}
       </div>

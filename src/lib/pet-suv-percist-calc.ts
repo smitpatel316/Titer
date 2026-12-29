@@ -29,7 +29,7 @@ export function computeSuv(input: {
   if (!Number.isFinite(suv)) return { ok: false, error: NOT_FINITE };
   return { ok: true, suv, tableData: {
     columns: ["PET SUV (body weight)", "Value"],
-    rows: [["SUV", suv.toFixed(2)],
+    rows: [["SUV", suv.toPrecision(4)],
            ["Assumptions", `Activity ${activity} kBq/mL; injected ${dose} MBq (decay-corrected); weight ${weight} kg`]],
   } };
 }
@@ -53,7 +53,7 @@ export function computeSul(input: {
   if (![sul, lbmKg].every(Number.isFinite)) return { ok: false, error: NOT_FINITE };
   return { ok: true, sul, lbmKg, tableData: {
     columns: ["PET SUL (lean body mass)", "Value"],
-    rows: [["SUL", `${sul.toFixed(2)} (LBM ${lbmKg.toFixed(1)} kg)`],
+    rows: [["SUL", `${sul.toPrecision(4)} (LBM ${lbmKg.toFixed(1)} kg)`],
            ["Assumptions", `Janmahasatian LBM; weight ${weight} kg; BMI ${bmi}; ${sex}`]],
   } };
 }
@@ -74,7 +74,7 @@ export function computePercistThreshold(input: {
   if (!Number.isFinite(threshold)) return { ok: false, error: NOT_FINITE };
   return { ok: true, threshold, measurable, tableData: {
     columns: ["PERCIST measurability threshold", "Value"],
-    rows: [["Threshold SULpeak", `${threshold.toFixed(2)} (lesion ${lesion}: ${measurable ? "measurable" : "below threshold"})`],
+    rows: [["Threshold SULpeak", `${threshold.toPrecision(4)} (lesion ${lesion}: ${measurable ? "measurable" : "below threshold"})`],
            ["Assumptions", `1.5 x liver SULmean ${liverMean} + 2 x SD ${liverSd}`]],
   } };
 }

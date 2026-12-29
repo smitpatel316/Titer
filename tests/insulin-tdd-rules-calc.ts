@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeInsulinCorrectionFactor, computeInsulinCarbRatio, computeInsulinBasalShare } from "../src/lib/insulin-tdd-rules-calc";
+const a = computeInsulinCorrectionFactor({ tddUnits: 50 });
+assert.ok(a.ok && a.value === 36);
+const b = computeInsulinCarbRatio({ tddUnits: 50 });
+assert.ok(b.ok && b.value === 10);
+const c = computeInsulinBasalShare({ tddUnits: 50 });
+assert.ok(c.ok && c.value === 25);
+assert.ok(!computeInsulinCorrectionFactor({ tddUnits: 0 }).ok);
+console.log("1/1 insulin-tdd-rules-calc tests passed.");

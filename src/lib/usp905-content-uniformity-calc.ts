@@ -24,8 +24,8 @@ export function computeContentUniformityAv(input: {
   const mean = input?.meanPct;
   const sd = input?.sdPct ?? 2;
   const n = input?.n ?? 10;
-  if (![mean, sd].every((v) => Number.isFinite(v) && v > 0)) {
-    return { ok: false, error: "Mean and SD (% label claim) must be positive." };
+  if (!Number.isFinite(mean) || mean <= 0 || !Number.isFinite(sd) || sd < 0) {
+    return { ok: false, error: "Mean (% label claim) must be positive and SD non-negative." };
   }
   if (n !== 10 && n !== 30) return { ok: false, error: "USP <905> stages use n = 10 or n = 30 units." };
   const k = n === 10 ? 2.4 : 2.0;
@@ -34,7 +34,7 @@ export function computeContentUniformityAv(input: {
   const passesL1 = acceptanceValue <= 15;
   return { ok: true, acceptanceValue, passesL1, tableData: {
     columns: ["USP <905> acceptance value", "Value"],
-    rows: [["Acceptance value", `${acceptanceValue.toFixed(2)} (${passesL1 ? "passes" : "exceeds"} L1 = 15.0)`],
+    rows: [["Acceptance value", `${acceptanceValue.toPrecision(4)} (${passesL1 ? "passes" : "exceeds"} L1 = 15.0)`],
            ["Assumptions", `Mean ${mean}% LC; SD ${sd}%; n = ${n} (k = ${k}); M = ${referenceM(mean)}%`]],
   } };
 }
@@ -50,7 +50,7 @@ export function computeMaxSdForAv(input: { meanPct: number; n?: number }): Resul
   if (!Number.isFinite(maxSdPct)) return { ok: false, error: NOT_FINITE };
   return { ok: true, maxSdPct, tableData: {
     columns: ["USP <905> maximum SD at L1", "Value"],
-    rows: [["Largest SD passing L1", maxSdPct > 0 ? `${maxSdPct.toFixed(2)}% LC` : "none: mean alone exceeds L1"],
+    rows: [["Largest SD passing L1", maxSdPct > 0 ? `${maxSdPct.toPrecision(4)}% LC` : "none: mean alone exceeds L1"],
            ["Assumptions", `Mean ${mean}% LC; n = ${n} (k = ${k}); L1 = 15.0`]],
   } };
 }
@@ -59,15 +59,15 @@ export interface UnitResult { deviationPct: number; withinStage2: boolean; table
 export function computeUnitDeviation(input: { unitPct: number; referenceMPct?: number }): Result<UnitResult> {
   const unit = input?.unitPct;
   const m = input?.referenceMPct ?? 100;
-  if (![unit, m].every((v) => Number.isFinite(v) && v > 0)) {
-    return { ok: false, error: "Unit content and reference M must be positive." };
+  if (!Number.isFinite(unit) || unit < 0 || !Number.isFinite(m) || m <= 0) {
+    return { ok: false, error: "Unit content must be non-negative and reference M positive." };
   }
   const deviationPct = ((unit - m) / m) * 100;
   const withinStage2 = Math.abs(deviationPct) <= 25;
   if (!Number.isFinite(deviationPct)) return { ok: false, error: NOT_FINITE };
   return { ok: true, deviationPct, withinStage2, tableData: {
     columns: ["USP <905> unit deviation (stage 2)", "Value"],
-    rows: [["Deviation from M", `${deviationPct.toFixed(1)}% (${withinStage2 ? "within" : "outside"} M +/- 25%)`],
+    rows: [["Deviation from M", `${deviationPct.toPrecision(4)}% (${withinStage2 ? "within" : "outside"} M +/- 25%)`],
            ["Assumptions", `Unit ${unit}% LC; M = ${m}% LC; stage 2 also needs AV <= 25.0 at n = 30`]],
   } };
 }

@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeNews2Total, computeNews2RedFlag, computeNews2Monitoring } from "../src/lib/news2-early-warning-calc";
+const a = computeNews2Total({ score: 7 });
+assert.ok(a.ok && a.band === "high clinical risk");
+const b = computeNews2RedFlag({ parameterScore: 3 });
+assert.ok(b.ok && b.band.startsWith("red flag"));
+const c = computeNews2Monitoring({ score: 5 });
+assert.ok(c.ok && c.band.startsWith("hourly"));
+assert.ok(!computeNews2Total({ score: 21 }).ok);
+console.log("1/1 news2-early-warning-calc tests passed.");

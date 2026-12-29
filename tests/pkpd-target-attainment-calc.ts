@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeFtMic, computeAucMic, computeCmaxMic } from "../src/lib/pkpd-target-attainment-calc";
+const a = computeFtMic({ pctFreeTimeAboveMic: 60 });
+assert.ok(a.ok && a.band.includes("50%"));
+const b = computeAucMic({ auc24Mic: 150 });
+assert.ok(b.ok && b.band.includes("125"));
+const c = computeCmaxMic({ cmaxMicRatio: 10 });
+assert.ok(c.ok && c.band.includes("10"));
+assert.ok(!computeFtMic({ pctFreeTimeAboveMic: -1 }).ok);
+console.log("1/1 pkpd-target-attainment-calc tests passed.");

@@ -24,7 +24,7 @@ export function computeDeltaFF0(input: { fluorescence: number; baselineF0?: numb
   if (!finite([dff])) return { ok: false, error: NOT_FINITE };
   return { ok: true, dff, tableData: {
     columns: ["Calcium imaging deltaF/F0", "Value"],
-    rows: [["deltaF/F0", dff.toFixed(3)],
+    rows: [["deltaF/F0", dff.toPrecision(4)],
            ["Assumptions", `Baseline F0=${baselineF0} (same units)`]],
   } };
 }
@@ -40,7 +40,7 @@ export function computeCalciumSnr(input: { peakDff: number; baselineSd?: number 
   if (!finite([snr])) return { ok: false, error: NOT_FINITE };
   return { ok: true, snr, tableData: {
     columns: ["Calcium imaging SNR", "Value"],
-    rows: [["Peak SNR", snr.toFixed(2)],
+    rows: [["Peak SNR", snr.toPrecision(4)],
            ["Assumptions", `Baseline deltaF/F0 SD=${baselineSd}`]],
   } };
 }

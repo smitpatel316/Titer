@@ -10,20 +10,20 @@ const pos = (v: number) => Number.isFinite(v) && v > 0;
 export interface GainResult { gainPct: number; tableData: TableData }
 export function computeCoatingGain(input: { coatedMg: number; coreMg?: number }): Result<GainResult> {
   const coated = input?.coatedMg, core = input?.coreMg ?? 500;
-  if (![coated, core].every(pos)) return { ok: false, error: "Coated and core tablet weights must be positive." };
-  const gainPct = 100 * (coated - core) / core;
+  if (!(Number.isFinite(coated) && coated >= 0) || !pos(core)) return { ok: false, error: "Coated weight must be non-negative and core weight positive." };
+  const gainPct = (coated - core) / core * 100;
   if (!Number.isFinite(gainPct)) return { ok: false, error: "Result is not finite; check magnitudes." };
   return { ok: true, gainPct, tableData: {
     columns: ["Tablet coating weight gain", "Value"],
     rows: [["Weight gain (%)", gainPct.toPrecision(4)],
-      ["Assumptions", `Core weight ${core} mg; gain relative to core`]] } };
+      ["Assumptions", `Core weight ${core} mg; gain relative to core${gainPct < 0 ? "; warning: coated weight below core (net loss/attrition or wrong core weight)" : ""}`]] } };
 }
 export interface MassResult { coatingMg: number; tableData: TableData }
 export function computeCoatingMass(input: { gainPct: number; coreMg?: number }): Result<MassResult> {
   const gain = input?.gainPct, core = input?.coreMg ?? 500;
   if (!pos(core) || !(Number.isFinite(gain) && gain >= 0))
     return { ok: false, error: "Gain (%) must be non-negative and core weight positive." };
-  const coatingMg = core * gain / 100;
+  const coatingMg = Number.isFinite(core * gain) ? core * gain / 100 : core / 100 * gain;
   if (!Number.isFinite(coatingMg)) return { ok: false, error: "Result is not finite; check magnitudes." };
   return { ok: true, coatingMg, tableData: {
     columns: ["Coating mass per tablet", "Value"],
@@ -33,8 +33,8 @@ export function computeCoatingMass(input: { gainPct: number; coreMg?: number }):
 export interface YieldResult { yieldPct: number; tableData: TableData }
 export function computeCoatingYield(input: { coatedBatchKg: number; theoreticalKg?: number }): Result<YieldResult> {
   const actual = input?.coatedBatchKg, theoretical = input?.theoreticalKg ?? 50;
-  if (![actual, theoretical].every(pos)) return { ok: false, error: "Batch weights must be positive." };
-  const yieldPct = 100 * actual / theoretical;
+  if (!(Number.isFinite(actual) && actual >= 0) || !pos(theoretical)) return { ok: false, error: "Coated batch weight must be non-negative and theoretical weight positive." };
+  const yieldPct = actual / theoretical * 100;
   if (!Number.isFinite(yieldPct)) return { ok: false, error: "Result is not finite; check magnitudes." };
   return { ok: true, yieldPct, tableData: {
     columns: ["Coating batch yield", "Value"],
