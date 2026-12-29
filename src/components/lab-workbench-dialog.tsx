@@ -270,6 +270,10 @@ import { BreuschPaganWhitePanel } from "./breusch-pagan-white-panel";
 import { JarqueBeraPanel } from "./jarque-bera-panel";
 import { Hba1cEagGmiDialog } from "./hba1c-eag-gmi-dialog";
 import { EgfrCkdepiDialog } from "./egfr-ckdepi-dialog";
+import { GseaEnrichmentPanel } from "./gsea-enrichment-panel";
+import { DeseqMedianRatioPanel } from "./deseq-median-ratio-panel";
+import { Her2FishRatioDialog } from "./her2-fish-ratio-dialog";
+import { PetSuvPercistDialog } from "./pet-suv-percist-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -714,6 +718,10 @@ export function LabWorkbenchDialog({
         return <BreuschPaganWhitePanel onCreateTable={createTable("Breusch-Pagan / White")} />;
       case "jarque-bera-normality":
         return <JarqueBeraPanel onCreateTable={createTable("Jarque-Bera Normality")} />;
+      case "gsea-enrichment-score":
+        return <GseaEnrichmentPanel onCreateTable={createTable("GSEA Enrichment Score")} />;
+      case "deseq-median-ratio":
+        return <DeseqMedianRatioPanel onCreateTable={createTable("DESeq Size Factors")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1894,6 +1902,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "egfr-ckdepi"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("eGFR CKD-EPI")}
+      />
+      <Her2FishRatioDialog
+        open={openDialogId === "her2-fish-ratio"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("HER2 FISH Ratio")}
+      />
+      <PetSuvPercistDialog
+        open={openDialogId === "pet-suv-percist"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("PET SUV / PERCIST")}
       />
     </>
   );

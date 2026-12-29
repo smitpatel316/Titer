@@ -728,6 +728,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/jarque-bera-normality.ts:parseValueListText": "one pasted panel table/list",
   "src/lib/hba1c-eag-gmi-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/egfr-ckdepi-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/gsea-enrichment-score.ts:parseRankedSetText": "one pasted panel table/list",
+  "src/stats/column/deseq-median-ratio.ts:parseCountMatrixText": "one pasted panel table/list",
+  "src/lib/her2-fish-ratio-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/pet-suv-percist-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

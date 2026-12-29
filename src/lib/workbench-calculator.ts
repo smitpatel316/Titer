@@ -414,6 +414,11 @@ import { computeJarqueBera } from "../stats/column/jarque-bera-normality";
 import { computeEstimatedAverageGlucose, computeGmi, computeIfcc } from "./hba1c-eag-gmi-calc";
 import { computeEgfrCreatinine, computeEgfrCystatin, computeAbsoluteGfr } from "./egfr-ckdepi-calc";
 
+import { computeGseaEnrichment } from "../stats/column/gsea-enrichment-score";
+import { computeDeseqSizeFactors } from "../stats/column/deseq-median-ratio";
+import { computeHer2Ratio, computeHer2CopyBand, computeAmplifiedFraction } from "./her2-fish-ratio-calc";
+import { computeSuv, computeSul, computePercistThreshold } from "./pet-suv-percist-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1879,6 +1884,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "jarque-bera-normality": { values: [1,1,1,1,1,1,1,1,2,3,5,10] },
   "hba1c-eag-gmi": { mode: "eag", hba1cPct: 7 },
   "egfr-ckdepi": { mode: "creatinine", scrMgDl: 1 },
+  "gsea-enrichment-score": { genes: [{ score: 5, inSet: true }, { score: 4, inSet: true }, { score: 3, inSet: true }, { score: 2, inSet: false }, { score: 1, inSet: false }, { score: 0.5, inSet: false }, { score: 0, inSet: false }, { score: -1, inSet: false }, { score: -2, inSet: false }, { score: -3, inSet: false }] },
+  "deseq-median-ratio": { counts: [[100, 200], [50, 100], [10, 20], [1000, 2000]] },
+  "her2-fish-ratio": { mode: "ratio", her2PerCell: 6 },
+  "pet-suv-percist": { mode: "suv", activityKbqMl: 10 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3231,6 +3240,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "cystatin") return computeEgfrCystatin(input as never);
         if (mode === "absolute") return computeAbsoluteGfr(input as never);
         return computeEgfrCreatinine(input as never);
+      }
+      case "gsea-enrichment-score": return computeGseaEnrichment(input as never);
+      case "deseq-median-ratio": return computeDeseqSizeFactors(input as never);
+      case "her2-fish-ratio": {
+        const mode = modeOf(input, ["ratio", "copy-band", "fraction"], "ratio");
+        if (mode === "copy-band") return computeHer2CopyBand(input as never);
+        if (mode === "fraction") return computeAmplifiedFraction(input as never);
+        return computeHer2Ratio(input as never);
+      }
+      case "pet-suv-percist": {
+        const mode = modeOf(input, ["suv", "sul", "percist"], "suv");
+        if (mode === "sul") return computeSul(input as never);
+        if (mode === "percist") return computePercistThreshold(input as never);
+        return computeSuv(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

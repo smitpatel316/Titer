@@ -3218,6 +3218,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "CKD-EPI 2021 creatinine eGFR, CKD-EPI 2012 cystatin C eGFR, and BSA de-indexed absolute GFR for dosing.",
     keywords: ["egfr", "ckd-epi", "creatinine", "cystatin c", "kidney", "gfr"],
   },
+  {
+    id: "gsea-enrichment-score",
+    title: "GSEA Enrichment Score & Leading Edge",
+    category: "Molecular & Wet Lab",
+    kind: "panel",
+    description: "Weighted running-sum gene-set enrichment score over a ranked list, with peak position and leading-edge size.",
+    keywords: ["gsea", "gene set enrichment", "leading edge", "pathway", "ranked list"],
+  },
+  {
+    id: "deseq-median-ratio",
+    title: "DESeq Median-of-Ratios Size Factors",
+    category: "Molecular & Wet Lab",
+    kind: "panel",
+    description: "RNA-seq DESeq size factors from a gene-by-sample count matrix, with normalized library totals.",
+    keywords: ["deseq", "size factors", "median of ratios", "rna-seq", "normalization"],
+  },
+  {
+    id: "her2-fish-ratio",
+    title: "HER2 FISH Ratio, Copy Band & Amplified Fraction",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "HER2/CEP17 ratio with ASCO/CAP-style group pattern, average copy-number band, and amplified-cell fraction.",
+    keywords: ["her2", "fish", "ish", "cep17", "amplification", "asco cap"],
+  },
+  {
+    id: "pet-suv-percist",
+    title: "PET SUV, SUL & PERCIST Threshold",
+    category: "Clinical & Method Comparison",
+    kind: "dialog",
+    description: "Body-weight SUV, lean-body-mass SUL (Janmahasatian), and PERCIST liver-reference measurability threshold.",
+    keywords: ["pet", "suv", "sul", "percist", "fdg", "lean body mass"],
+  },
 ];
 
 export function searchWorkbenchTools(
