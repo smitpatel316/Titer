@@ -105,9 +105,9 @@ check("whats-new newest hub count and roadmap v5 wiring note agree with registry
   // agreement and no overclaim beyond the registry instead. Slice the
   // newest entry generically (first to second version:) so the pin
   // does not span older entries as releases land (sweep 186 lane A).
-  const firstVersion = whatsNew.indexOf('version: "');
-  const secondVersion = whatsNew.indexOf('version: "', firstVersion + 1);
-  const newest = whatsNew.slice(firstVersion, secondVersion);
+  const firstEntry = whatsNew.indexOf('version: "');
+  const secondEntry = whatsNew.indexOf('version: "', firstEntry + 1);
+  const newest = whatsNew.slice(firstEntry, secondEntry);
   const titleCount = newest.match(/grows to (\d+) tools/);
   const hubCount = newest.match(/hub of (\d+) tools/);
   assert.ok(titleCount && hubCount, "whats-new hub count claim missing");
