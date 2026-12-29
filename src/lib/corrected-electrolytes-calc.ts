@@ -26,7 +26,7 @@ export function computeCorrectedSodium(input: { sodium: number; glucoseMgDl?: nu
   if (!Number.isFinite(correctedNa)) return { ok: false, error: NOT_FINITE };
   return { ok: true, correctedNa, tableData: {
     columns: ["Corrected sodium (hyperglycaemia)", "Value"],
-    rows: [["Corrected sodium", `${correctedNa.toFixed(1)} mmol/L`],
+    rows: [["Corrected sodium", `${correctedNa.toPrecision(4)} mmol/L`],
            ["Assumptions", `Measured Na ${na} mmol/L; glucose ${glucose} mg/dL; Katz +1.6 per 100 mg/dL above 100 (Hillier uses 2.4)`]],
   } };
 }
@@ -42,7 +42,7 @@ export function computeCorrectedCalcium(input: { calciumMgDl: number; albuminGdl
   if (!Number.isFinite(correctedCaMgDl)) return { ok: false, error: NOT_FINITE };
   return { ok: true, correctedCaMgDl, tableData: {
     columns: ["Corrected calcium (albumin)", "Value"],
-    rows: [["Corrected calcium", `${correctedCaMgDl.toFixed(2)} mg/dL`],
+    rows: [["Corrected calcium", `${correctedCaMgDl.toPrecision(4)} mg/dL`],
            ["Assumptions", `Measured Ca ${ca} mg/dL; albumin ${albumin} g/dL; +0.8 mg/dL per 1 g/dL below 4.0`]],
   } };
 }
@@ -59,7 +59,7 @@ export function computeFreeWaterDeficit(input: { sodium: number; weightKg?: numb
   if (!Number.isFinite(deficitL)) return { ok: false, error: NOT_FINITE };
   return { ok: true, deficitL, tableData: {
     columns: ["Free-water deficit", "Value"],
-    rows: [["Free-water deficit", `${deficitL.toFixed(2)} L`],
-           ["Assumptions", `Na ${na} mmol/L; weight ${weight} kg; total body water 0.6 x weight; target Na 140`]],
+    rows: [[deficitL < 0 ? "Free-water excess (negative deficit)" : "Free-water deficit", `${deficitL.toPrecision(4)} L`],
+           ["Assumptions", `Na ${na} mmol/L; weight ${weight} kg; total body water 0.6 x weight; target Na 140${deficitL < 0 ? "; sodium below 140, so the negative deficit is a free-water excess" : ""}`]],
   } };
 }

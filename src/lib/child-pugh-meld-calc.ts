@@ -22,6 +22,9 @@ export function computeMeld(input: {
   const bili = input?.bilirubinMgDl;
   const inr = input?.inr ?? 1.5;
   const creatRaw = input?.creatinineMgDl ?? 1.2;
+  if (input?.dialysis !== undefined && typeof input.dialysis !== "boolean") {
+    return { ok: false, error: "Dialysis must be a boolean." };
+  }
   if (![bili, inr, creatRaw].every((v) => Number.isFinite(v) && v > 0)) {
     return { ok: false, error: "Bilirubin, INR and creatinine must be positive." };
   }
@@ -34,7 +37,7 @@ export function computeMeld(input: {
   return { ok: true, meld, tableData: {
     columns: ["MELD score", "Value"],
     rows: [["MELD", String(meld)],
-           ["Assumptions", `Bilirubin ${bili} mg/dL; INR ${inr}; creatinine ${creatRaw} mg/dL${input?.dialysis ? " (dialysis: set to 4.0)" : ""}; labs floored at 1.0, score bounded 6-40`]],
+           ["Assumptions", `Bilirubin ${bili} mg/dL; INR ${inr}; creatinine ${creatRaw} mg/dL${input?.dialysis ? " (dialysis at least twice in prior week or 24h CVVHD: creatinine set to 4.0)" : ""}; labs floored at 1.0, score bounded 6-40`]],
   } };
 }
 
@@ -43,7 +46,7 @@ export function computeMeldNa(input: { sodiumMmolL: number; meld?: number }): Re
   const naRaw = input?.sodiumMmolL;
   const meld = input?.meld ?? 20;
   if (!Number.isFinite(naRaw) || naRaw <= 0) return { ok: false, error: "Sodium must be positive." };
-  if (!Number.isFinite(meld) || meld < 6 || meld > 40) return { ok: false, error: "MELD must lie in [6, 40]." };
+  if (!Number.isInteger(meld) || meld < 6 || meld > 40) return { ok: false, error: "MELD must be an integer in [6, 40]." };
   const na = Math.min(137, Math.max(125, naRaw));
   const raw = meld > 11
     ? meld + 1.32 * (137 - na) - 0.033 * meld * (137 - na)

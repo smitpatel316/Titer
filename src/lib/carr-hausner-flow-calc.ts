@@ -31,8 +31,8 @@ export function computeCarrHausner(input: { tappedDensity: number; bulkDensity?:
   if (![carrIndex, hausnerRatio].every(Number.isFinite)) return { ok: false, error: NOT_FINITE };
   return { ok: true, carrIndex, hausnerRatio, flow, tableData: {
     columns: ["Carr index / Hausner ratio", "Value"],
-    rows: [["Carr index", `${carrIndex.toFixed(1)}% (${flow} flow)`],
-           ["Hausner ratio", hausnerRatio.toFixed(3)],
+    rows: [["Carr index", `${carrIndex.toPrecision(4)}% (${flow} flow)`],
+           ["Hausner ratio", hausnerRatio.toPrecision(4)],
            ["Assumptions", `Bulk ${bulk} g/mL; tapped ${tapped} g/mL`]],
   } };
 }
@@ -41,14 +41,14 @@ export interface ReposeResult { angleDeg: number; tableData: TableData }
 export function computeAngleOfRepose(input: { pileHeightCm: number; pileRadiusCm?: number }): Result<ReposeResult> {
   const h = input?.pileHeightCm;
   const r = input?.pileRadiusCm ?? 5;
-  if (![h, r].every((v) => Number.isFinite(v) && v > 0)) {
-    return { ok: false, error: "Pile height and radius must be positive." };
+  if (!Number.isFinite(h) || h < 0 || !Number.isFinite(r) || r <= 0) {
+    return { ok: false, error: "Pile height must be non-negative and radius positive." };
   }
   const angleDeg = (Math.atan(h / r) * 180) / Math.PI;
   if (!Number.isFinite(angleDeg)) return { ok: false, error: NOT_FINITE };
   return { ok: true, angleDeg, tableData: {
     columns: ["Angle of repose", "Value"],
-    rows: [["Angle", `${angleDeg.toFixed(1)} degrees`],
+    rows: [["Angle", `${angleDeg.toPrecision(4)} degrees`],
            ["Assumptions", `Pile height ${h} cm; radius ${r} cm; <30 excellent, >45 poor flow`]],
   } };
 }
@@ -65,7 +65,7 @@ export function computeTappedFromCarr(input: { carrIndexPct: number; bulkDensity
   if (!Number.isFinite(tappedDensity)) return { ok: false, error: NOT_FINITE };
   return { ok: true, tappedDensity, tableData: {
     columns: ["Tapped density from Carr index", "Value"],
-    rows: [["Tapped density", `${tappedDensity.toFixed(3)} g/mL`],
+    rows: [["Tapped density", `${tappedDensity.toPrecision(4)} g/mL`],
            ["Assumptions", `Bulk ${bulk} g/mL; Carr index ${carr}%`]],
   } };
 }

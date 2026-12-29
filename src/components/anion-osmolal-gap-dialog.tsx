@@ -42,9 +42,9 @@ export function AnionOsmolalGapDialog({ open, onClose, onCreateTable }: { open: 
           <div role="alert" data-testid="aniongap-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div>
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="aniongap-output">
-            {tab === "anion-gap" && r0.ok && <span>AG={r0.anionGap.toFixed(1)} mEq/L</span>}
-            {tab === "calculated-osmolality" && r1.ok && <span>Calc osm={r1.calculatedOsm.toFixed(1)}</span>}
-            {tab === "osmolal-gap" && r2.ok && <span>Gap={r2.osmolalGap.toFixed(1)} mOsm/kg</span>}
+            {tab === "anion-gap" && r0.ok && <span>AG={r0.anionGap.toPrecision(4)} mEq/L</span>}
+            {tab === "calculated-osmolality" && r1.ok && <span>Calc osm={r1.calculatedOsm.toPrecision(4)}</span>}
+            {tab === "osmolal-gap" && r2.ok && <span>Gap={r2.osmolalGap.toPrecision(4)} mOsm/kg</span>}
           </div>
         )}
       </div>

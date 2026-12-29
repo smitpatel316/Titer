@@ -42,9 +42,9 @@ export function CarrHausnerFlowDialog({ open, onClose, onCreateTable }: { open: 
           <div role="alert" data-testid="carr-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div>
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="carr-output">
-            {tab === "carr-hausner" && r0.ok && <span>Carr={r0.carrIndex.toFixed(1)}% Hausner={r0.hausnerRatio.toFixed(3)}</span>}
-            {tab === "angle-of-repose" && r1.ok && <span>Angle={r1.angleDeg.toFixed(1)} deg</span>}
-            {tab === "tapped-from-carr" && r2.ok && <span>Tapped={r2.tappedDensity.toFixed(3)} g/mL</span>}
+            {tab === "carr-hausner" && r0.ok && <span>Carr={r0.carrIndex.toPrecision(4)}% Hausner={r0.hausnerRatio.toPrecision(4)}</span>}
+            {tab === "angle-of-repose" && r1.ok && <span>Angle={r1.angleDeg.toPrecision(4)} deg</span>}
+            {tab === "tapped-from-carr" && r2.ok && <span>Tapped={r2.tappedDensity.toPrecision(4)} g/mL</span>}
           </div>
         )}
       </div>

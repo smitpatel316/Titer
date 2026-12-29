@@ -42,9 +42,9 @@ export function MoistureWaterActivityDialog({ open, onClose, onCreateTable }: { 
           <div role="alert" data-testid="moisture-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div>
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="moisture-output">
-            {tab === "loss-on-drying" && r0.ok && <span>LOD={r0.lodPct.toFixed(2)}%</span>}
-            {tab === "dry-basis" && r1.ok && <span>Dry basis={r1.dryBasisPct.toFixed(2)}%</span>}
-            {tab === "water-activity" && r2.ok && <span>aw={r2.aw.toFixed(3)}</span>}
+            {tab === "loss-on-drying" && r0.ok && <span>LOD={r0.lodPct.toPrecision(4)}%</span>}
+            {tab === "dry-basis" && r1.ok && <span>Dry basis={r1.dryBasisPct.toPrecision(4)}%</span>}
+            {tab === "water-activity" && r2.ok && <span>aw={r2.aw.toPrecision(4)}</span>}
           </div>
         )}
       </div>

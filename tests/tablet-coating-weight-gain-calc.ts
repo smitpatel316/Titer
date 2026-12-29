@@ -6,5 +6,5 @@ const m = computeCoatingMass({ gainPct: 3 });
 assert.ok(m.ok && m.coatingMg === 15);
 const y = computeCoatingYield({ coatedBatchKg: 47.5 });
 assert.ok(y.ok && y.yieldPct === 95);
-assert.ok(!computeCoatingGain({ coatedMg: 0 }).ok);
+assert.ok(!computeCoatingGain({ coatedMg: -1 }).ok);
 console.log("1/1 tablet-coating-weight-gain-calc tests passed.");

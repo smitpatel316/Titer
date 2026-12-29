@@ -6,5 +6,5 @@ const n = computeHplcPlates({ retentionMin: 5 });
 assert.ok(n.ok && n.plates === 10000);
 const t = computeUspTailing({ backWidth: 0.12 });
 assert.ok(t.ok && Math.abs(t.tailing - 1.1) < 1e-12);
-assert.ok(!computeHplcResolution({ retentionDiffMin: 0 }).ok);
+assert.ok(!computeHplcResolution({ retentionDiffMin: -1 }).ok);
 console.log("1/1 hplc-resolution-plates-calc tests passed.");

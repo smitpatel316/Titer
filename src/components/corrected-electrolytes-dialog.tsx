@@ -42,9 +42,9 @@ export function CorrectedElectrolytesDialog({ open, onClose, onCreateTable }: { 
           <div role="alert" data-testid="correlec-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div>
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="correlec-output">
-            {tab === "corrected-sodium" && r0.ok && <span>Corrected Na={r0.correctedNa.toFixed(1)}</span>}
-            {tab === "corrected-calcium" && r1.ok && <span>Corrected Ca={r1.correctedCaMgDl.toFixed(2)}</span>}
-            {tab === "water-deficit" && r2.ok && <span>Deficit={r2.deficitL.toFixed(2)} L</span>}
+            {tab === "corrected-sodium" && r0.ok && <span>Corrected Na={r0.correctedNa.toPrecision(4)}</span>}
+            {tab === "corrected-calcium" && r1.ok && <span>Corrected Ca={r1.correctedCaMgDl.toPrecision(4)}</span>}
+            {tab === "water-deficit" && r2.ok && <span>{r2.deficitL < 0 ? `Excess=${(-r2.deficitL).toPrecision(4)} L` : `Deficit=${r2.deficitL.toPrecision(4)} L`}</span>}
           </div>
         )}
       </div>
