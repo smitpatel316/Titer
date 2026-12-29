@@ -13,11 +13,11 @@ export function CleanroomIsoDialog({ open, onClose, onCreateTable }: { open: boo
 
   const r0 = useMemo(() => {
     const v = parseStrictFinite(v0);
-    return v === null ? { ok: false as const, error: "Particles >=0.5 um per m3 must be a finite number." } : computeIsoClass05({ particlesPerM3: v });
+    return v === null ? { ok: false as const, error: "Particles at least 0.5 um per m3 must be a finite number." } : computeIsoClass05({ particlesPerM3: v });
   }, [v0]);
   const r1 = useMemo(() => {
     const v = parseStrictFinite(v1);
-    return v === null ? { ok: false as const, error: "Particles >=5 um per m3 must be a finite number." } : computeIsoClass5({ particlesPerM3: v });
+    return v === null ? { ok: false as const, error: "Particles at least 5 um per m3 must be a finite number." } : computeIsoClass5({ particlesPerM3: v });
   }, [v1]);
   const r2 = useMemo(() => {
     const v = parseStrictFinite(v2);
@@ -35,8 +35,8 @@ export function CleanroomIsoDialog({ open, onClose, onCreateTable }: { open: boo
               className={`rounded px-2.5 py-1 text-small-strong ${tab === id ? "bg-accent text-on-accent" : "bg-control text-secondary hover:text-primary"}`}>{label}</button>
           ))}
         </div>
-        {tab === "iso05" && <label className="flex flex-col gap-1 text-secondary"><span>Particles >=0.5 um per m3</span><input data-testid="cleanroom-input-0" value={v0} onChange={(e) => setV0(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" /></label>}
-        {tab === "iso5" && <label className="flex flex-col gap-1 text-secondary"><span>Particles >=5 um per m3</span><input data-testid="cleanroom-input-1" value={v1} onChange={(e) => setV1(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" /></label>}
+        {tab === "iso05" && <label className="flex flex-col gap-1 text-secondary"><span>Particles at least 0.5 um per m3</span><input data-testid="cleanroom-input-0" value={v0} onChange={(e) => setV0(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" /></label>}
+        {tab === "iso5" && <label className="flex flex-col gap-1 text-secondary"><span>Particles at least 5 um per m3</span><input data-testid="cleanroom-input-1" value={v1} onChange={(e) => setV1(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" /></label>}
         {tab === "gmp" && <label className="flex flex-col gap-1 text-secondary"><span>Viable count (CFU/m3)</span><input data-testid="cleanroom-input-2" value={v2} onChange={(e) => setV2(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" /></label>}
         {!active.ok ? (
           <div role="alert" data-testid="cleanroom-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div>

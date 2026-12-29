@@ -96,10 +96,10 @@ check("hba1c ifcc: negative IFCC result refused", () => {
 check("display-zeroing siblings in sweep188 batches", () => {
   const eag = computeEstimatedAverageGlucose({ hba1cPct: 1.64 });
   assert.ok(eag.ok && eag.eagMgDl > 0 && eag.eagMgDl < 0.5);
-  assert.ok(!eag.tableData.rows[0][1].startsWith("0 mg/dL"), eag.tableData.rows[0][1]);
+  assert.ok(!String(eag.tableData.rows[0][1]).startsWith("0 mg/dL"), String(eag.tableData.rows[0][1]));
   const rec = computeExosomeRecovery({ recoveredParticles: 4e6 });
   assert.ok(rec.ok && rec.recoveryPct > 0 && rec.recoveryPct < 0.05);
-  assert.ok(!rec.tableData.rows[0][1].startsWith("0.0%"), rec.tableData.rows[0][1]);
+  assert.ok(!String(rec.tableData.rows[0][1]).startsWith("0.0%"), String(rec.tableData.rows[0][1]));
   const src = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
   const banned: [string, string][] = [
     ["src/lib/hba1c-eag-gmi-calc.ts", "eagMgDl.toFixed(0)"],
