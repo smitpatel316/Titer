@@ -21,7 +21,7 @@ export function DnaLibraryMolarityPanel({ onCreateTable }: { onCreateTable?: (ta
       ) : (
         <>
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="libmol-output">
-            mean={result.meanNm.toPrecision(4)} nM | dilution={result.dilutionFactor.toPrecision(4)}x
+            mean={result.meanNm.toPrecision(4)} nM | {result.dilutionFactor >= 1 ? `dilution=${result.dilutionFactor.toPrecision(4)}x` : "below target; cannot dilute up"}
           </div>
           {onCreateTable && <div className="flex justify-end"><Button variant="accent" data-testid="libmol-insert-btn" onClick={() => onCreateTable(result.tableData)}>Insert Table</Button></div>}
         </>

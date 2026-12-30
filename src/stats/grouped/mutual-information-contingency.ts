@@ -1,6 +1,6 @@
 // Mutual information between two categorical variables from a
-// contingency table: MI (bits), entropies, normalized MI and the
-// uncertainty coefficient (Roadmap S2-255).
+// contingency table: MI (bits), entropies and normalized MI
+// (Roadmap S2-255).
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 export function parseCountMatrixText(raw: string): Result<{ counts: number[][] }> {
@@ -51,7 +51,7 @@ export function computeMutualInformation(input: { counts: number[][] }): Result<
     const pxy = c / totalScaled;
     miBits += pxy * Math.log2(pxy / ((rowTot[i] / totalScaled) * (colTot[j] / totalScaled)));
   }
-  if (miBits < 0 && miBits > -1e-12) miBits = 0;
+  if (miBits < 0 && miBits > -1e-9) miBits = 0; // MI >= 0; negative here is summation noise
   const denom = Math.sqrt(entropyRowBits * entropyColBits);
   // Sweep192: clamp float dust so normalized MI never displays above 1.
   const normalizedMi = denom > 0 ? Math.min(1, Math.max(0, miBits / denom)) : 0;
