@@ -18,11 +18,14 @@ export function computeColeAssoc(input: { a: number; b: number; c: number; d: nu
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c, d." };
   }
-  const r1 = a + b; const r2 = c + d; const c1 = a + c; const c2 = b + d;
+  const scale = Math.max(a, b, c, d);
+  if (scale <= 0) return { ok: false, error: "All 4 marginals (a+b, c+d, a+c, b+d) must be > 0." };
+  const [A, B, C, D] = [a / scale, b / scale, c / scale, d / scale];
+  const r1 = A + B; const r2 = C + D; const c1 = A + C; const c2 = B + D;
   if (r1 <= 0 || r2 <= 0 || c1 <= 0 || c2 <= 0) {
     return { ok: false, error: "All 4 marginals (a+b, c+d, a+c, b+d) must be > 0." };
   }
-  const det = a * d - b * c;
+  const det = A * D - B * C;
   const denom = det >= 0 ? Math.min(r1 * c2, c1 * r2) : Math.min(r1 * c1, r2 * c2);
   const coleC7 = Math.max(-1, Math.min(1, det / denom));
   return finiteOk({

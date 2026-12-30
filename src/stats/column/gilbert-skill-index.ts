@@ -18,13 +18,16 @@ export function computeGilbertSkill(input: { a: number; b: number; c: number; d:
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c, d." };
   }
+  const scale = Math.max(a, b, c, d);
+  if (scale <= 0) return { ok: false, error: "Total count N = a+b+c+d must be > 0." };
+  const [A, B, C, D] = [a / scale, b / scale, c / scale, d / scale];
   const n = a + b + c + d;
-  if (n <= 0) return { ok: false, error: "Total count N = a+b+c+d must be > 0." };
-  const aRef = ((a + b) * (a + c)) / n;
-  const denom = a + b + c - aRef;
+  const aRefScaled = ((A + B) * (A + C)) / (A + B + C + D);
+  const aRef = aRefScaled * scale;
+  const denom = A + B + C - aRefScaled;
   if (denom <= 0) return { ok: false, error: "Require a + b + c - a_ref > 0." };
-  const ets = (a - aRef) / denom;
-  const csi = (a + b + c) > 0 ? a / (a + b + c) : 0;
+  const ets = (A - aRefScaled) / denom;
+  const csi = (A + B + C) > 0 ? A / (A + B + C) : 0;
   return finiteOk({
     ok: true, ets, csi, aRef,
     tableData: {
@@ -33,7 +36,7 @@ export function computeGilbertSkill(input: { a: number; b: number; c: number; d:
         ["Equitable Threat Score (ETS)", ets.toFixed(4), "(a - a_ref) / (a + b + c - a_ref)"],
         ["Threat Score (CSI)", csi.toFixed(4), "a / (a + b + c)"],
         ["Random-chance hits (a_ref)", aRef.toFixed(2), "(a+b)(a+c)/N"],
-        ["Counts (TP,FP,FN,TN)", `${a}, ${b}, ${c}, ${d}`, `N = ${n}`],
+        ["Counts (TP,FP,FN,TN)", `${a}, ${b}, ${c}, ${d}`, Number.isFinite(n) ? `N = ${n}` : "N exceeds finite range (scaled counts used)"],
       ],
     },
   });

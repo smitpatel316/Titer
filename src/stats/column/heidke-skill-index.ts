@@ -18,11 +18,14 @@ export function computeHeidkeSkill(input: { a: number; b: number; c: number; d: 
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c, d." };
   }
+  const scale = Math.max(a, b, c, d);
+  if (scale <= 0) return { ok: false, error: "Require (a+c)(c+d) + (a+b)(b+d) > 0." };
+  const [A, B, C, D] = [a / scale, b / scale, c / scale, d / scale];
   const n = a + b + c + d;
-  const denom = (a + c) * (c + d) + (a + b) * (b + d);
-  if (n <= 0 || denom <= 0) return { ok: false, error: "Require (a+c)(c+d) + (a+b)(b+d) > 0." };
-  const hss = Math.max(-1, Math.min(1, (2 * (a * d - b * c)) / denom));
-  const accuracy = (a + d) / n;
+  const denom = (A + C) * (C + D) + (A + B) * (B + D);
+  if (denom <= 0) return { ok: false, error: "Require (a+c)(c+d) + (a+b)(b+d) > 0." };
+  const hss = Math.max(-1, Math.min(1, (2 * (A * D - B * C)) / denom));
+  const accuracy = (A + D) / (A + B + C + D);
   return finiteOk({
     ok: true, hss, accuracy,
     tableData: {
@@ -30,7 +33,7 @@ export function computeHeidkeSkill(input: { a: number; b: number; c: number; d: 
       rows: [
         ["Heidke Skill Score (HSS)", hss.toFixed(4), "2(ad-bc) / ((a+c)(c+d) + (a+b)(b+d))"],
         ["Overall accuracy", accuracy.toFixed(4), "(a + d) / N"],
-        ["Counts (TP,FP,FN,TN)", `${a}, ${b}, ${c}, ${d}`, `N = ${n}`],
+        ["Counts (TP,FP,FN,TN)", `${a}, ${b}, ${c}, ${d}`, Number.isFinite(n) ? `N = ${n}` : "N exceeds finite range (scaled counts used)"],
       ],
     },
   });

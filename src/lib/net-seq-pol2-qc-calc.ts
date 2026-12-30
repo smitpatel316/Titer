@@ -19,8 +19,8 @@ export function computeNetIpMix(input: { nSamples?: number; overage?: number }):
 export function computeNetLinkerQc(input: { ligatedReads?: number; totalReads?: number }): Result<{ ligationPct: number; status: string; tableData: TableData }> {
   const lig = input?.ligatedReads ?? 82;
   const tot = input?.totalReads ?? 100;
-  if (![lig, tot].every(Number.isFinite) || lig < 0 || tot <= 0 || lig > tot) {
-    return { ok: false, error: "Require 0 <= ligatedReads <= totalReads and totalReads > 0." };
+  if (![lig, tot].every(Number.isFinite) || !Number.isInteger(lig) || !Number.isInteger(tot) || lig < 0 || tot <= 0 || lig > tot) {
+    return { ok: false, error: "Require integer 0 <= ligatedReads <= totalReads and totalReads > 0." };
   }
   const ligationPct = (lig / tot) * 100;
   const status = ligationPct >= 70 ? "PASS (>= 70% 3'-linker ligation)" : "LOW (< 70% — check T4 RNA ligase 2)";

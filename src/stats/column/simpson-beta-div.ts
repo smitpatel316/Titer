@@ -18,14 +18,17 @@ export function computeSimpsonBeta(input: { a: number; b: number; c: number }): 
   if (![a, b, c].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c." };
   }
-  const minBC = Math.min(b, c);
-  const simDenom = a + minBC;
-  const sorDenom = 2 * a + b + c;
+  const scale = Math.max(a, b, c);
+  if (scale <= 0) return { ok: false, error: "Require a + min(b, c) > 0 (both sites non-empty)." };
+  const [A, B, C] = [a / scale, b / scale, c / scale];
+  const minBC = Math.min(B, C);
+  const simDenom = A + minBC;
+  const sorDenom = 2 * A + B + C;
   if (simDenom <= 0 || sorDenom <= 0) {
     return { ok: false, error: "Require a + min(b, c) > 0 (both sites non-empty)." };
   }
   const betaSim = minBC / simDenom;
-  const betaSor = (b + c) / sorDenom;
+  const betaSor = (B + C) / sorDenom;
   const betaSne = Math.max(0, betaSor - betaSim);
   return finiteOk({
     ok: true, betaSim, betaSne, betaSor,

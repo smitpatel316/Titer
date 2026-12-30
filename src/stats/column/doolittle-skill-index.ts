@@ -18,10 +18,13 @@ export function computeDoolittleSkill(input: { a: number; b: number; c: number; 
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c, d." };
   }
-  const predPos = a + b; const predNeg = c + d;
+  const scale = Math.max(a, b, c, d);
+  if (scale <= 0) return { ok: false, error: "Require a+b > 0 and c+d > 0." };
+  const [A, B, C, D] = [a / scale, b / scale, c / scale, d / scale];
+  const predPos = A + B; const predNeg = C + D;
   if (predPos <= 0 || predNeg <= 0) return { ok: false, error: "Require a+b > 0 and c+d > 0." };
-  const ppv = a / predPos;
-  const forRate = c / predNeg;
+  const ppv = A / predPos;
+  const forRate = C / predNeg;
   const css = ppv - forRate;
   return finiteOk({
     ok: true, css, ppv, forRate,

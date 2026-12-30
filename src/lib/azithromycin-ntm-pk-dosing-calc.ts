@@ -16,7 +16,7 @@ export function computeAzmQtcGate(input: { qtcMs?: number }): Result<{ qtcMs: nu
   const qtc = input?.qtcMs ?? 430;
   if (!Number.isFinite(qtc) || qtc < 300 || qtc > 700) return { ok: false, error: "QTc must be finite in [300, 700] ms." };
   const status = qtc >= 500 ? "HOLD (QTc >= 500 ms — torsades risk)" : qtc >= 470 ? "CAUTION (borderline QTc — serial ECGs & K/Mg)" : "PROCEED (QTc < 470 ms)";
-  return finiteOk({ ok: true, qtcMs: qtc, status, tableData: { columns: ["Azithromycin QTc Gate", "Value"], rows: [["QTc (ms)", qtc.toFixed(0)], ["Status", status]] } });
+  return finiteOk({ ok: true, qtcMs: qtc, status, tableData: { columns: ["Azithromycin QTc Gate", "Value"], rows: [["QTc (ms)", `${qtc}`], ["Status", status]] } });
 }
 
 export function computeAzmOtoGiGate(input: { symptom?: string }): Result<{ symptom: string; status: string; tableData: TableData }> {
