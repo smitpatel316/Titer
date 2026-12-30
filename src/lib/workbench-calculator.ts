@@ -650,6 +650,10 @@ import { computeGehanBreslowWilcoxon } from "../stats/column/gehan-breslow-wilco
 import { computeHellingerDistance } from "../stats/column/hellinger-distance-calc";
 import { computeRipFoldEnrichment, computeRipPctInput, computeRipBeadAntibody } from "./rip-seq-rna-ip-calc";
 import { computeFlucytosinePeakCheck, computeFlucytosineRenalInterval, computeFlucytosineWeightDose } from "./flucytosine-tdm-pk-calc";
+import { computeWasserstein1dDistance } from "../stats/column/wasserstein-1d-distance";
+import { computeClsiEp20ErrorBudget } from "../stats/column/clsi-ep20-error-budget";
+import { computeProseqBiotinNtp, computeProseqSpikeinNorm, computeProseqPauseEscape } from "./pro-seq-runon-calc";
+import { computeInhC2hrCheck, computeRifC2hrCheck, computeTbWeightBand } from "./isoniazid-rifampin-tdm-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2380,6 +2384,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "hellinger-distance-calc": { distP: [10, 20, 30, 40], distQ: [40, 30, 20, 10] },
   "rip-seq-rna-ip-calc": { mode: "rip-fold-enrichment", ipSignal: 80, iggSignal: 10 },
   "flucytosine-tdm-pk": { mode: "flucytosine-peak-check", peakMgL: 55 },
+  "wasserstein-1d-distance": { groupA: [1, 2, 3, 4, 5], groupB: [4, 5, 6, 7, 8] },
+  "clsi-ep20-error-budget": { teaPct: 10, cvPct: 2, biasPct: 1.5, preAnalyticPct: 1 },
+  "pro-seq-runon-calc": { mode: "proseq-biotin-ntp", nReactions: 6 },
+  "isoniazid-rifampin-tdm": { mode: "inh-c2hr-check", c2hrMgL: 4.5 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4505,6 +4513,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "flucytosine-renal-interval") return computeFlucytosineRenalInterval(input as never);
         if (mode === "flucytosine-weight-dose") return computeFlucytosineWeightDose(input as never);
         return computeFlucytosinePeakCheck(input as never);
+      }
+      case "wasserstein-1d-distance": return computeWasserstein1dDistance(input as never);
+      case "clsi-ep20-error-budget": return computeClsiEp20ErrorBudget(input as never);
+      case "pro-seq-runon-calc": {
+        const mode = modeOf(input, ["proseq-biotin-ntp", "proseq-spikein-norm", "proseq-pause-escape"], "proseq-biotin-ntp");
+        if (mode === "proseq-spikein-norm") return computeProseqSpikeinNorm(input as never);
+        if (mode === "proseq-pause-escape") return computeProseqPauseEscape(input as never);
+        return computeProseqBiotinNtp(input as never);
+      }
+      case "isoniazid-rifampin-tdm": {
+        const mode = modeOf(input, ["inh-c2hr-check", "rif-c2hr-check", "tb-weight-band"], "inh-c2hr-check");
+        if (mode === "rif-c2hr-check") return computeRifC2hrCheck(input as never);
+        if (mode === "tb-weight-band") return computeTbWeightBand(input as never);
+        return computeInhC2hrCheck(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
