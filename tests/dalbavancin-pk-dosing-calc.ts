@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeDalbaInfusion, computeDalbaRegimen, computeDalbaRenalGate } from "../src/lib/dalbavancin-pk-dosing-calc";
+const r = computeDalbaRegimen({ regimen: "single_dose" });
+assert.equal(r.ok, true); assert.equal(r.totalMg, 1500);
+const g1 = computeDalbaRenalGate({ crclMlMin: 25 });
+assert.equal(g1.ok, true); assert.equal(g1.adjustedSingleMg, 1125);
+const g2 = computeDalbaRenalGate({ crclMlMin: 60 });
+assert.equal(g2.ok, true); assert.equal(g2.adjustedSingleMg, 1500);
+const i = computeDalbaInfusion({ bagMl: 500, durationMin: 30 });
+assert.equal(i.ok, true); assert.ok(Math.abs(i.rateMlHr - 1000) < 1e-9);
+assert.equal(computeDalbaInfusion({ durationMin: 15 }).ok, false);
+console.log("ok   dalbavancin-pk-dosing-calc tests passed");

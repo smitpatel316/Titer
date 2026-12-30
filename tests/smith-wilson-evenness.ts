@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeSmithWilsonEvenness, parseSmithWilsonText } from "../src/stats/column/smith-wilson-evenness";
+assert.equal(parseSmithWilsonText("10 10 10 10").ok, true);
+const eq = computeSmithWilsonEvenness({ abundances: [10, 10, 10, 10] });
+assert.equal(eq.ok, true);
+assert.ok(Math.abs(eq.eVar - 1) < 1e-12);
+const s1 = computeSmithWilsonEvenness({ abundances: [1, 10, 100] });
+const s2 = computeSmithWilsonEvenness({ abundances: [5, 50, 500] });
+assert.equal(s1.ok, true); assert.equal(s2.ok, true);
+assert.ok(Math.abs(s1.eVar - s2.eVar) < 1e-12);
+assert.equal(computeSmithWilsonEvenness({ abundances: [0, 0, 5] }).ok, false);
+console.log("ok   smith-wilson-evenness tests passed");

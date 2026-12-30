@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { computeNomeBsConv, computeNomeGchWcg, computeNomeMcvipiMix } from "../src/lib/nomeseq-gpcc-calc";
+const m = computeNomeMcvipiMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true);
+assert.ok(Math.abs(m.totalUl - 1320) < 1e-9);
+const b = computeNomeBsConv({ unconvC: 15, totalC: 1000 });
+assert.equal(b.ok, true);
+assert.ok(Math.abs(b.conversionPct - 98.5) < 1e-9);
+assert.equal(computeNomeBsConv({ unconvC: 1200, totalC: 1000 }).ok, false);
+const g = computeNomeGchWcg({ gchPct: 45, wcgPct: 75 });
+assert.equal(g.ok, true);
+assert.ok(Math.abs(g.ratio - 0.6) < 1e-9);
+console.log("ok   nomeseq-gpcc-calc tests passed");

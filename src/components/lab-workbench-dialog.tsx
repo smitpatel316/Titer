@@ -570,6 +570,10 @@ import { FisherAlphaDiversityPanel } from "./fisher-alpha-diversity-panel";
 import { Chao2IncidenceRichnessPanel } from "./chao2-incidence-richness-panel";
 import { IclipSeqCdnaDialog } from "./iclip-seq-cdna-dialog";
 import { FosfomycinUtiPkDialog } from "./fosfomycin-uti-pk-dialog";
+import { SmithWilsonEvennessPanel } from "./smith-wilson-evenness-panel";
+import { Jackknife2RichnessEstPanel } from "./jackknife2-richness-est-panel";
+import { NomeseqGpccDialog } from "./nomeseq-gpcc-dialog";
+import { DalbavancinPkDosingDialog } from "./dalbavancin-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1314,6 +1318,10 @@ export function LabWorkbenchDialog({
         return <FisherAlphaDiversityPanel onCreateTable={createTable("Fisher's Alpha")} />;
       case "chao2-incidence-richness":
         return <Chao2IncidenceRichnessPanel onCreateTable={createTable("Chao2 Richness")} />;
+      case "smith-wilson-evenness":
+        return <SmithWilsonEvennessPanel onCreateTable={createTable("Smith-Wilson")} />;
+      case "jackknife2-richness-est":
+        return <Jackknife2RichnessEstPanel onCreateTable={createTable("Jackknife-2")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3244,6 +3252,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "fosfomycin-uti-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Fosfomycin PK")}
+      />
+      <NomeseqGpccDialog
+        open={openDialogId === "nomeseq-gpcc-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("NOMe-seq")}
+      />
+      <DalbavancinPkDosingDialog
+        open={openDialogId === "dalbavancin-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Dalbavancin PK")}
       />
     </>
   );
