@@ -6290,6 +6290,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Levofloxacin 750-1000 mg MDR-TB dosing, CrCl interval gate, and fAUC/MIC ratio.",
     keywords: ["levofloxacin", "mdr-tb", "crcl", "fauc", "mic", "pk"],
   },
+  {
+    id: "sokal-sneath-sim",
+    title: "Sokal-Sneath-1 Similarity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Sokal-Sneath-1 binary similarity a/(a+2(b+c)) and double-weighted distance.",
+    keywords: ["sokal-sneath", "binary", "similarity", "distance", "presence-absence"],
+  },
+  {
+    id: "phi-binary-corr",
+    title: "Phi Binary Correlation",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Phi binary correlation coefficient and chi-square from 2x2 contingency counts.",
+    keywords: ["phi", "correlation", "2x2", "chi-square", "binary"],
+  },
+  {
+    id: "cutntag-peak-qc",
+    title: "CUT&Tag Peak QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "CUT&Tag pA-Tn5 tagmentation mix, FRiP %, and E. coli spike-in scale factor.",
+    keywords: ["cutntag", "patn5", "frip", "spike-in", "chromatin", "qc"],
+  },
+  {
+    id: "pyz-tb-pk-dosing",
+    title: "Pyrazinamide TB PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Pyrazinamide 25 mg/kg TB dosing, CrCl TIW adjustment, and ALT/uric acid gate.",
+    keywords: ["pyrazinamide", "pyz", "tb", "crcl", "alt", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
