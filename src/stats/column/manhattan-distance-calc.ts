@@ -41,8 +41,28 @@ export function computeManhattanDistance(input: { vecA: number[]; vecB: number[]
     normB += Math.abs(vecB[i]);
   }
   const mad = manhattan / vecA.length;
-  const denom = normA + normB;
-  const normalized = denom > 0 ? Math.min(1, manhattan / denom) : 0;
+  // Normalized ratio from scaled sums: raw norms overflow to Infinity
+  // while L1 stays finite, fabricating normalized=0.
+  const scale = Math.max(normA, normB);
+  let normalized = 0;
+  if (scale > 0 && Number.isFinite(scale)) {
+    let sDiff = 0, sNorm = 0;
+    for (let i = 0; i < vecA.length; i++) {
+      sDiff += Math.abs(vecA[i] / scale - vecB[i] / scale);
+      sNorm += Math.abs(vecA[i]) / scale + Math.abs(vecB[i]) / scale;
+    }
+    normalized = sNorm > 0 ? Math.min(1, sDiff / sNorm) : 0;
+  } else if (scale > 0) {
+    // A norm overflowed: rescale by largest coordinate instead.
+    let mx = 0;
+    for (let i = 0; i < vecA.length; i++) mx = Math.max(mx, Math.abs(vecA[i]), Math.abs(vecB[i]));
+    let sDiff = 0, sNorm = 0;
+    for (let i = 0; i < vecA.length; i++) {
+      sDiff += Math.abs(vecA[i] / mx - vecB[i] / mx);
+      sNorm += Math.abs(vecA[i]) / mx + Math.abs(vecB[i]) / mx;
+    }
+    normalized = sNorm > 0 ? Math.min(1, sDiff / sNorm) : 0;
+  }
   return finiteOk({ ok: true, manhattan, mad, normalized, tableData: {
     columns: ["Manhattan L_1 Metric", "Value", "Notes"],
     rows: [

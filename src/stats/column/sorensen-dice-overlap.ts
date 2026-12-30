@@ -35,12 +35,14 @@ export function computeSorensenDiceOverlap(input: { sampleA: number[]; sampleB: 
       sampleA.some((v) => !Number.isFinite(v) || v < 0) || sampleB.some((v) => !Number.isFinite(v) || v < 0)) {
     return { ok: false, error: "Provide two equal-length arrays (>=2) of non-negative finite values." };
   }
-  const sumA = sampleA.reduce((s, v) => s + v, 0);
-  const sumB = sampleB.reduce((s, v) => s + v, 0);
+  const scale = Math.max(...sampleA, ...sampleB);
+  if (scale <= 0) return { ok: false, error: "Both sample totals must be > 0." };
+  const sumA = sampleA.reduce((s, v) => s + v / scale, 0);
+  const sumB = sampleB.reduce((s, v) => s + v / scale, 0);
   if (sumA <= 0 || sumB <= 0) return { ok: false, error: "Both sample totals must be > 0." };
   let sumMin = 0; let presentA = 0; let presentB = 0; let sharedFeatures = 0;
   for (let i = 0; i < sampleA.length; i++) {
-    sumMin += Math.min(sampleA[i], sampleB[i]);
+    sumMin += Math.min(sampleA[i], sampleB[i]) / scale;
     if (sampleA[i] > 0) presentA++;
     if (sampleB[i] > 0) presentB++;
     if (sampleA[i] > 0 && sampleB[i] > 0) sharedFeatures++;
