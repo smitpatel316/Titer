@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { computeTabseqBetaGtMix, computeTabseqProtectionQc, computeTabseqTetOxMix } from "../src/lib/tab-seq-5hmc-calc";
+const b = computeTabseqBetaGtMix({ nSamples: 10, overagePct: 10 });
+assert.equal(b.ok, true);
+assert.ok(Math.abs(b.bgtUl - 11) < 1e-9);
+const t = computeTabseqTetOxMix({ nSamples: 10, overagePct: 10 });
+assert.equal(t.ok, true);
+assert.ok(Math.abs(t.tet1Ul - 55) < 1e-9);
+const q = computeTabseqProtectionQc({ spike5hmcProtectedPct: 92 });
+assert.equal(q.ok, true);
+assert.equal(q.pass, true);
+assert.equal(computeTabseqProtectionQc({ spike5hmcProtectedPct: -1 }).ok, false);
+console.log("ok   tab-seq-5hmc-calc tests passed");

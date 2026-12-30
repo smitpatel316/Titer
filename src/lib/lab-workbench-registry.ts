@@ -5490,6 +5490,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Oxazolidinone IV/PO 200 mg q24h regimen, infusion rate, and fAUC24/MIC target check (>=3).",
     keywords: ["tedizolid", "oxazolidinone", "fauc", "mic", "infusion", "pk"],
   },
+  {
+    id: "brillouin-diversity-calc",
+    title: "Brillouin Diversity Index",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Exact finite-sample Brillouin diversity index HB, HB_max, and Brillouin evenness from integer counts.",
+    keywords: ["brillouin", "diversity", "evenness", "finite", "ecology", "counts"],
+  },
+  {
+    id: "heip-evenness-calc",
+    title: "Heip & Buzas–Gibson Evenness",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Heip (exp(H')-1)/(S-1) and Buzas–Gibson exp(H')/S diversity evenness indices.",
+    keywords: ["heip", "buzas", "gibson", "evenness", "shannon", "qc"],
+  },
+  {
+    id: "tab-seq-5hmc-calc",
+    title: "TAB-seq 5hmC Protection Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "TAB-seq β-GT glycosylation mix, mTet1 oxidation mix, and 5hmC spike-in protection QC.",
+    keywords: ["tabseq", "5hmc", "tet1", "bgt", "bisulfite", "methylation"],
+  },
+  {
+    id: "minocycline-pk-dosing",
+    title: "Minocycline PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Tetracycline standard/high-dose CRAB regimens, IV dilution/rate, and fAUC24/MIC check (>=25).",
+    keywords: ["minocycline", "tetracycline", "crab", "fauc", "mic", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
