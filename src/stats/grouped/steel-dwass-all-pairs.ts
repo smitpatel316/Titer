@@ -1,7 +1,6 @@
 // All-pairs nonparametric Steel-Dwass multiple comparisons (Roadmap S2-292).
 import type { TableData } from "../../store/types";
 import { regularizedIncompleteGammaQ } from "../distributions";
-import { normalCdf } from "../distributions";
 import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };

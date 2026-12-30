@@ -1,7 +1,6 @@
 // Fligner-Policello nonparametric two-sample test without equal-shape assumption (Roadmap S2-295).
 import type { TableData } from "../../store/types";
 import { regularizedIncompleteGammaQ } from "../distributions";
-import { normalCdf } from "../distributions";
 import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };

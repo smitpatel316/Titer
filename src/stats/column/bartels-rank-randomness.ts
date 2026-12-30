@@ -1,7 +1,6 @@
 // Bartels rank version of von Neumann's ratio test for randomness (Roadmap S2-287).
 import type { TableData } from "../../store/types";
 import { regularizedIncompleteGammaQ } from "../distributions";
-import { normalCdf } from "../distributions";
 import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
