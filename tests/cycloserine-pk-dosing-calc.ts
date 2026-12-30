@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeCycPeakTdm, computeCycRenalGate, computeCycWeightDose } from "../src/lib/cycloserine-pk-dosing-calc";
+const w = computeCycWeightDose({ weightKg: 60, mgPerKg: 12.5 });
+assert.equal(w.ok, true); assert.ok(Math.abs(w.dailyMg - 750) < 1e-9); assert.equal(w.caps250, 3);
+const r = computeCycRenalGate({ crcl: 80 });
+assert.equal(r.ok, true); assert.ok(r.guidance.startsWith("STANDARD"));
+const t = computeCycPeakTdm({ peakUgMl: 27 });
+assert.equal(t.ok, true); assert.ok(t.status.startsWith("TARGET"));
+assert.equal(computeCycPeakTdm({ peakUgMl: 200 }).ok, false);
+console.log("ok   cycloserine-pk-dosing-calc tests passed");

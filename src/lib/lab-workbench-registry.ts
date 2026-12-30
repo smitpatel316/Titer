@@ -6002,6 +6002,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Clofazimine MDR-TB/leprosy regimens, 50 mg capsule count, and QTcF >=500 hold gate.",
     keywords: ["clofazimine", "mdr-tb", "leprosy", "qtcf", "capsules", "pk"],
   },
+  {
+    id: "tanimoto-sim-calc",
+    title: "Tanimoto Similarity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Continuous Tanimoto (extended Jaccard) similarity and distance between two vectors.",
+    keywords: ["tanimoto", "extended-jaccard", "similarity", "distance", "vector"],
+  },
+  {
+    id: "czekanowski-sim-calc",
+    title: "Czekanowski Similarity",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Czekanowski quantitative similarity and L1 normalized distance between two vectors.",
+    keywords: ["czekanowski", "similarity", "l1", "agreement", "abundance"],
+  },
+  {
+    id: "glc-seq-5hmc-calc",
+    title: "5hmC β-GT Glucosylation",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "5hmC beta-GT glucosylation master mix, protection %, and spike-in QC.",
+    keywords: ["5hmc", "beta-gt", "glucosylation", "epigenetics", "spike-in", "qc"],
+  },
+  {
+    id: "cycloserine-pk-dosing",
+    title: "Cycloserine PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Cycloserine 10-15 mg/kg dosing, CrCl renal gate, and peak TDM (20-35 µg/mL).",
+    keywords: ["cycloserine", "mdr-tb", "crcl", "tdm", "pk", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(

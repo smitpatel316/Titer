@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeGlcBgtMix, computeGlcProtPct, computeGlcSpikeQc } from "../src/lib/glc-seq-5hmc-calc";
+const m = computeGlcBgtMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 220) < 1e-9); assert.ok(Math.abs(m.bgtUl - 4.4) < 1e-9);
+const p = computeGlcProtPct({ protReads: 88, totalReads: 100 });
+assert.equal(p.ok, true); assert.ok(Math.abs(p.protPct - 88) < 1e-9);
+const s = computeGlcSpikeQc({ protPct: 88 });
+assert.equal(s.ok, true); assert.ok(s.status.startsWith("PASS"));
+assert.equal(computeGlcSpikeQc({ protPct: 120 }).ok, false);
+console.log("ok   glc-seq-5hmc-calc tests passed");
