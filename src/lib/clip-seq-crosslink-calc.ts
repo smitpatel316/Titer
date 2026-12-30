@@ -39,7 +39,7 @@ export function computeClipRnaseDilution(input: {
     columns: ["CLIP-seq RNase I Titration", "Value"],
     rows: [
       ["Dilution Factor", `${dilutionFactor.toFixed(1)}×`],
-      [`Stock Volume (${rxnVolUl} µL total)`, `${stockVolUl.toFixed(2)} µL`],
+      [`Stock Volume (${rxnVolUl} µL total)`, `${stockVolUl.toPrecision(4)} µL`],
     ],
   };
   return finiteOk({ ok: true, dilutionFactor, stockVolUl, tableData });

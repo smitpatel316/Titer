@@ -63,7 +63,7 @@ export function computeHicReadDepth(input: {
   const tableData: TableData = {
     columns: ["Hi-C Depth Planner", "Value"],
     rows: [
-      ["Mean Pairs / Bin-Pair", avgPairsPerBinPair.toFixed(2)],
+      ["Mean Pairs / Bin-Pair", avgPairsPerBinPair.toPrecision(4)],
       [`Valid Pairs for ${targetPerBinPair}×`, `${requiredPairsM.toFixed(0)}M`],
     ],
   };
@@ -82,8 +82,8 @@ export function computeHicCisTransQc(input: {
   transReads: number;
 }): Result<HicCisTransResult> {
   const { cisReads, transReads } = input ?? {};
-  if (!Number.isFinite(cisReads) || cisReads < 0 || !Number.isFinite(transReads) || transReads <= 0) {
-    return { ok: false, error: "Require cis reads >= 0 and trans reads > 0." };
+  if (!Number.isInteger(cisReads) || cisReads < 0 || !Number.isInteger(transReads) || transReads <= 0) {
+    return { ok: false, error: "Require integer cis reads >= 0 and trans reads > 0." };
   }
   const scale = Math.max(cisReads, transReads);
   const cisPct = ((cisReads / scale) / (cisReads / scale + transReads / scale)) * 100;

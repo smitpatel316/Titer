@@ -1,7 +1,7 @@
 // Lilliefors (1967) normality test with Stephens (1974) modification (Roadmap S2-327).
 import type { TableData } from "../../store/types";
-import { normalCdf } from "../distributions";
 import { finiteOk } from "../../lib/finite-result";
+import { normalCdf } from "../distributions";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -32,7 +32,9 @@ const STEPHENS_TABLE: ReadonlyArray<readonly [number, number]> = [
 ];
 
 function stephensPValue(kStat: number): number {
-  if (kStat <= STEPHENS_TABLE[0][0]) return 1;
+  // Approximation ceiling: the table's first point is not an exact
+  // p = 1; never report certainty from an interpolated table.
+  if (kStat <= STEPHENS_TABLE[0][0]) return 0.9999;
   for (let i = 1; i < STEPHENS_TABLE.length; i++) {
     const [k0, p0] = STEPHENS_TABLE[i - 1];
     const [k1, p1] = STEPHENS_TABLE[i];
@@ -67,20 +69,29 @@ export function computeLillieforsKsNormal(input: {
     return { ok: false, error: "All observations must be finite numbers." };
   }
   const n = values.length;
-  // Scale-normalize by max |value| so variance neither overflows at
-  // 1e200 magnitudes nor underflows at 1e-200 (D is scale-invariant).
-  const scale = Math.max(...values.map((v) => Math.abs(v)));
-  const scaled = values.map((v) => v / scale);
-  const mean = scaled.reduce((s, v) => s + v, 0) / n;
-  const variance = scaled.reduce((s, v) => s + (v - mean) * (v - mean), 0) / (n - 1);
-  const sd = Math.sqrt(variance);
-  if (!(sd > 0)) {
+  // Centre on the first value and scale by the largest deviation
+  // before forming moments: the raw mean/variance overflow at 1e200
+  // scale (sd = Infinity, every z = 0, fabricated D ~ 0.5 rejection),
+  // and an absolute sd <= 1e-15 pivot rejected distinct small-scale
+  // data (e.g. values ~1e-16) as zero-variance.
+  const ref = values[0];
+  let devs = values.map((v) => v - ref);
+  if (devs.some((d) => !Number.isFinite(d))) devs = values.map((v) => v / 2 - ref / 2);
+  const devScale = devs.reduce((m, d) => Math.max(m, Math.abs(d)), 0);
+  if (!(devScale > 0)) {
     return { ok: false, error: "Sample SD is zero; normality test is undefined." };
   }
-  const sorted = [...scaled].sort((a, b) => a - b);
+  const scaled = devs.map((d) => d / devScale);
+  const meanS = scaled.reduce((s, v) => s + v, 0) / n;
+  const sdS = Math.sqrt(
+    scaled.reduce((s, v) => s + (v - meanS) * (v - meanS), 0) / (n - 1));
+  if (!(sdS > 0)) {
+    return { ok: false, error: "Sample SD is zero; normality test is undefined." };
+  }
+  const sorted = [...scaled].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   let dStat = 0;
   for (let i = 0; i < n; i++) {
-    const phi = normalCdf((sorted[i] - mean) / sd);
+    const phi = normalCdf((sorted[i] - meanS) / sdS);
     const dPlus = Math.abs((i + 1) / n - phi);
     const dMinus = Math.abs(phi - i / n);
     if (dPlus > dStat) dStat = dPlus;

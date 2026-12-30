@@ -29,9 +29,9 @@ export function computeClsiEp19MethodEval(input: {
   const { measuredMean, referenceMean, sd, teaPct } = input ?? {};
   if (
     ![measuredMean, referenceMean, sd, teaPct].every(Number.isFinite) ||
-    measuredMean === 0 || referenceMean === 0 || sd < 0 || teaPct <= 0
+    measuredMean <= 0 || referenceMean <= 0 || sd < 0 || teaPct <= 0
   ) {
-    return { ok: false, error: "Require finite non-zero means, SD >= 0, and TEa % > 0." };
+    return { ok: false, error: "Require finite positive means, SD >= 0, and TEa % > 0." };
   }
   const biasPct = ((measuredMean - referenceMean) / Math.abs(referenceMean)) * 100;
   const cvPct = (sd / Math.abs(measuredMean)) * 100;
