@@ -634,6 +634,10 @@ import { computeTerryHoeffdingScores } from "../stats/column/terry-hoeffding-sco
 import { computeClsiEp18RiskControl } from "../stats/column/clsi-ep18-risk-control";
 import { computeMerfishCodebook, computeMerfishImaging, computeMerfishStorage } from "./merfish-seqfish-panel-calc";
 import { computePosaconazoleTrough, computePosaconazoleDoseAdj, computeItraconazoleSum } from "./posaconazole-itraconazole-pk-calc";
+import { computeBowmanShentonNormality } from "../stats/column/bowman-shenton-normality";
+import { computeTaroneWareLogrank } from "../stats/column/tarone-ware-logrank";
+import { computeRiboseqFramePeriodicity, computeRiboseqPsiteCoverage, computeRiboseqTeRatio } from "./riboseq-codon-periodicity-calc";
+import { computeCefepimeFtMic, computeCefepimeRenalRegimen, computeCefepimeNeurotoxTrough } from "./cefepime-pkpd-ft-mic-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2348,6 +2352,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "clsi-ep18-risk-control": { severity: 4, occurrenceProb: 0.2, harmProb: 0.5, detectionEfficacy: 0.8 },
   "merfish-seqfish-panel": { mode: "merfish-codebook", nBits: 16, targetGenes: 50 },
   "posaconazole-itraconazole-pk": { mode: "posaconazole-trough", cminMgL: 1.2, indication: "treatment" },
+  "bowman-shenton-normality": { values: [1.2, 1.8, 2.1, 2.0, 2.3, 1.9, 2.2, 2.4, 1.7, 2.5] },
+  "tarone-ware-logrank": { rows: [{ time: 2, status: 1, group: 0 }, { time: 4, status: 1, group: 0 }, { time: 5, status: 1, group: 0 }, { time: 6, status: 0, group: 0 }, { time: 8, status: 1, group: 1 }, { time: 10, status: 1, group: 1 }, { time: 12, status: 0, group: 1 }, { time: 14, status: 1, group: 1 }] },
+  "riboseq-codon-periodicity": { mode: "riboseq-frame-periodicity", frame0: 720, frame1: 150, frame2: 130 },
+  "cefepime-pkpd-ft-mic": { mode: "cefepime-ft-mic", doseMg: 2000, intervalHr: 8, infusionHr: 3, crclMlMin: 80, weightKg: 70, micMgL: 8 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4417,6 +4425,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "posaconazole-dose-adj") return computePosaconazoleDoseAdj(input as never);
         if (mode === "itraconazole-sum") return computeItraconazoleSum(input as never);
         return computePosaconazoleTrough(input as never);
+      }
+      case "bowman-shenton-normality": return computeBowmanShentonNormality(input as never);
+      case "tarone-ware-logrank": return computeTaroneWareLogrank(input as never);
+      case "riboseq-codon-periodicity": {
+        const mode = modeOf(input, ["riboseq-frame-periodicity", "riboseq-psite-coverage", "riboseq-te-ratio"], "riboseq-frame-periodicity");
+        if (mode === "riboseq-psite-coverage") return computeRiboseqPsiteCoverage(input as never);
+        if (mode === "riboseq-te-ratio") return computeRiboseqTeRatio(input as never);
+        return computeRiboseqFramePeriodicity(input as never);
+      }
+      case "cefepime-pkpd-ft-mic": {
+        const mode = modeOf(input, ["cefepime-ft-mic", "cefepime-renal-regimen", "cefepime-neurotox-trough"], "cefepime-ft-mic");
+        if (mode === "cefepime-renal-regimen") return computeCefepimeRenalRegimen(input as never);
+        if (mode === "cefepime-neurotox-trough") return computeCefepimeNeurotoxTrough(input as never);
+        return computeCefepimeFtMic(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

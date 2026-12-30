@@ -4850,6 +4850,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Antifungal steady-state trough check, proportional dose adjustment, and active moiety sum.",
     keywords: ["posaconazole", "itraconazole", "hydroxy", "antifungal", "tdm", "trough", "pk"],
   },
+  {
+    id: "bowman-shenton-normality",
+    title: "Bowman–Shenton Normality",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Finite-sample omnibus normality test using exact skewness and kurtosis variance moments.",
+    keywords: ["bowman", "shenton", "normality", "skewness", "kurtosis", "omnibus"],
+  },
+  {
+    id: "tarone-ware-logrank",
+    title: "Tarone–Ware Log-Rank",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Weighted survival test (w=sqrt(n_i)) balancing early and late hazards with hypergeometric variance.",
+    keywords: ["tarone", "ware", "logrank", "survival", "weighted", "hazard"],
+  },
+  {
+    id: "riboseq-codon-periodicity",
+    title: "Ribo-seq Codon Periodicity",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Ribosome profiling 3-nt frame periodicity QC, P-site coverage density, and translation efficiency.",
+    keywords: ["riboseq", "ribosome", "codon", "periodicity", "psite", "translation", "te"],
+  },
+  {
+    id: "cefepime-pkpd-ft-mic",
+    title: "Cefepime PK/PD fT > MIC",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Beta-lactam extended/intermittent infusion fT > MIC, renal regimen, and neurotoxicity trough watch.",
+    keywords: ["cefepime", "pkpd", "mic", "infusion", "renal", "neurotoxicity", "trough"],
+  },
 ];
 
 export function searchWorkbenchTools(
