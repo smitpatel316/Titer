@@ -743,7 +743,7 @@
     "test:sirolimus-everolimus-pk-calc": "node --import tsx tests/sirolimus-everolimus-pk-calc.ts",
     "test:sweep194": "node --import tsx tests/sweep194/audit-fixes.ts && node --import tsx tests/sweep194/b128-131.ts && node --import tsx tests/sweep194/c132-136.ts && node --import tsx tests/sweep194/d137-141.ts && node --import tsx tests/sweep194/e142-145.ts && node --import tsx tests/sweep194/wiring.ts",
     "test:sweep195": "node --import tsx tests/sweep195/b146-148.ts && node --import tsx tests/sweep195/c149-151.ts && node --import tsx tests/sweep195/d152-155.ts && node --import tsx tests/sweep195/e156-158-drain.ts && node --import tsx tests/sweep195/wiring.ts",
-    "test:sweep196": "node --import tsx tests/sweep196/audit-fixes.ts",
+    "test:sweep196": "node --import tsx tests/sweep196/audit-fixes.ts && node --import tsx tests/sweep196/b159-166.ts && node --import tsx tests/sweep196/c167-174.ts && node --import tsx tests/sweep196/d175-182.ts && node --import tsx tests/sweep196/e183-190.ts && node --import tsx tests/sweep196/wiring.ts",
     "test:spearman-footrule-rank": "node --import tsx tests/spearman-footrule-rank.ts",
     "test:clsi-ep29-traceability": "node --import tsx tests/clsi-ep29-traceability.ts",
     "test:crispr-prime-peg-rna-calc": "node --import tsx tests/crispr-prime-peg-rna-calc.ts",
