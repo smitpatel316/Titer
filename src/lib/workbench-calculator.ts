@@ -506,6 +506,10 @@ import { computeSavageExponentialScores } from "../stats/column/savage-exponenti
 import { computeClsiEp09BiasLimits } from "../stats/xy/clsi-ep09-bias-limits";
 import { computeChoFeedEnhancer, computePeiDnaComplexMix, computeTiterSpecificQp } from "./mammalian-cho-transient-calc";
 import { computeFitQualityFq, computeLeBeSeiMetrics, computeLleLipeLelp } from "./ligand-efficiency-metrics-calc";
+import { computeHotellingT2PairedProfile } from "../stats/multiple/hotelling-t2-paired-profile";
+import { computeSampleSizeIccPrecision } from "../stats/column/sample-size-icc-precision";
+import { computeC18StageTipLoad, computeDttIaaAlkylation, computeTrypsinRatioPrep } from "./digestion-trypsin-proteomics-calc";
+import { computeDialysisExtractionCl, computeFractionRemovedHd, computePostHdSupplement } from "./pk-renal-dialysis-extract-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2048,6 +2052,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "clsi-ep09-bias-limits": { ref: [50, 80, 100, 125, 160, 200], test: [51, 82, 103, 127, 165, 204], mdl: 125, cvPct: 3, teaPct: 15 },
   "mammalian-cho-transient": { mode: "pei-dna-complex-mix", cultureVolL: 1 },
   "ligand-efficiency-metrics": { mode: "le-be-sei-metrics", pIc50: 7.5, heavyAtoms: 25, mwDa: 350, tpsaA2: 75 },
+  "hotelling-t2-paired-profile": { matrix: [[10, 14, 19], [12, 15, 21], [9, 13, 18], [11, 16, 22], [13, 17, 24], [10, 15, 20], [14, 18, 25]] },
+  "sample-size-icc-precision": { iccTarget: 0.8, kRaters: 3, ciWidth: 0.2, iccNull: 0.5 },
+  "digestion-trypsin-proteomics": { mode: "trypsin-ratio-prep", proteinUg: 100 },
+  "pk-renal-dialysis-extract": { mode: "dialysis-extraction-cl", bloodFlowMlMin: 300, cArterial: 100, cVenous: 65 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3666,6 +3674,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "lle-lipe-lelp") return computeLleLipeLelp(input as never);
         if (mode === "fit-quality-fq") return computeFitQualityFq(input as never);
         return computeLeBeSeiMetrics(input as never);
+      }
+      case "hotelling-t2-paired-profile": return computeHotellingT2PairedProfile(input as never);
+      case "sample-size-icc-precision": return computeSampleSizeIccPrecision(input as never);
+      case "digestion-trypsin-proteomics": {
+        const mode = modeOf(input, ["trypsin-ratio-prep", "dtt-iaa-alkylation", "c18-stage-tip-load"], "trypsin-ratio-prep");
+        if (mode === "dtt-iaa-alkylation") return computeDttIaaAlkylation(input as never);
+        if (mode === "c18-stage-tip-load") return computeC18StageTipLoad(input as never);
+        return computeTrypsinRatioPrep(input as never);
+      }
+      case "pk-renal-dialysis-extract": {
+        const mode = modeOf(input, ["dialysis-extraction-cl", "fraction-removed-hd", "post-hd-supplement"], "dialysis-extraction-cl");
+        if (mode === "fraction-removed-hd") return computeFractionRemovedHd(input as never);
+        if (mode === "post-hd-supplement") return computePostHdSupplement(input as never);
+        return computeDialysisExtractionCl(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

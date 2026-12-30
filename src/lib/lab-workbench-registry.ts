@@ -3826,6 +3826,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Medicinal chemistry efficiency metrics: LE, BEI, SEI, lipophilic efficiency LLE/LipE, LELP, and Reynolds fit quality FQ.",
     keywords: ["ligand efficiency", "le", "bei", "sei", "lle", "lipe", "lelp", "fit quality", "medchem"],
   },
+  {
+    id: "hotelling-t2-paired-profile",
+    title: "Paired Hotelling's T^2 Profile Analysis",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Multivariate paired profile flatness test (H0: C*mu = 0, Hotelling T^2 and exact F) and zero-level test across timepoints.",
+    keywords: ["hotelling", "t2", "profile analysis", "multivariate", "paired", "flatness", "repeated measures"],
+  },
+  {
+    id: "sample-size-icc-precision",
+    title: "ICC Sample Size for CI Precision (Bonett)",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Bonett (2002) required subjects n for target ICC 95% CI width with k raters/replicates plus power against null ICC0.",
+    keywords: ["icc", "sample size", "bonett", "precision", "reliability", "raters", "ci width", "power"],
+  },
+  {
+    id: "digestion-trypsin-proteomics",
+    title: "Proteomics Trypsin Digestion & StageTip",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Trypsin-to-protein enzyme prep, DTT/IAA reduction-alkylation reagent volumes, and C18 StageTip membrane disk loading.",
+    keywords: ["trypsin", "proteomics", "dtt", "iaa", "alkylation", "stagetip", "c18", "digestion"],
+  },
+  {
+    id: "pk-renal-dialysis-extract",
+    title: "Hemodialysis PK Extraction & Supplement",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Dialyzer extraction clearance CL_HD, fraction removed during hemodialysis, and post-HD supplemental dose calculation.",
+    keywords: ["hemodialysis", "dialysis", "clhd", "extraction", "pk", "renal", "supplement dose"],
+  },
 ];
 
 export function searchWorkbenchTools(
