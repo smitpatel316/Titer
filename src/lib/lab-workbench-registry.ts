@@ -4626,6 +4626,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Busulfan weight-based starting dose (3.2 mg/kg q24h), AUC-targeted proportional dose adjustment, and 4-day cumulative exposure conversion.",
     keywords: ["busulfan", "auc", "conditioning", "hsct", "exposure", "pk", "dosing", "tdm"],
   },
+  {
+    id: "doornik-hansen-normality",
+    title: "Doornik-Hansen Normality Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Doornik-Hansen (2008) small-sample omnibus normality test combining transformed skewness and kurtosis into chi-square(2).",
+    keywords: ["doornik", "hansen", "normality", "skewness", "kurtosis", "omnibus", "chi-square"],
+  },
+  {
+    id: "clsi-ep39-surrogate-sample",
+    title: "CLSI EP39 Surrogate Sample",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "CLSI EP39 surrogate sample matrix-effect validation comparing measured surrogate value against native specimen prediction.",
+    keywords: ["clsi", "ep39", "surrogate", "matrix-effect", "bias", "validation", "clinical"],
+  },
+  {
+    id: "long-read-n50-nanopore",
+    title: "Long-Read N50 & Flowcell QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Nanopore and PacBio read-length QC (N50, L50, N90), flowcell coverage planner, and library pooling molarity calculator.",
+    keywords: ["long-read", "nanopore", "pacbio", "n50", "l50", "coverage", "sequencing", "qc"],
+  },
+  {
+    id: "linezolid-tdm-pk",
+    title: "Linezolid PK/TDM & AUC24/MIC",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Linezolid weight-based pediatric/adult dosing, proportional trough adjustment (2-8 mg/L), and AUC24/MIC target check.",
+    keywords: ["linezolid", "oxazolidinone", "trough", "tdm", "auc", "mic", "pk", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(
