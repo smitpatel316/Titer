@@ -338,6 +338,10 @@ import { NntArrPanel } from "./nnt-arr-panel";
 import { GlucoseLactatePanel } from "./glucose-lactate-panel";
 import { BenzoEquivDialog } from "./benzo-equiv-dialog";
 import { BarthelAdlDialog } from "./barthel-adl-dialog";
+import { KappasPrevalencePabakPanel } from "./kappas-prevalence-pabak-panel";
+import { KendallWConcordancePanel } from "./kendall-w-concordance-panel";
+import { SirnaKnockdownTransfectDialog } from "./sirna-knockdown-transfect-dialog";
+import { CnsMpoBbbScoreDialog } from "./cns-mpo-bbb-score-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -850,6 +854,10 @@ export function LabWorkbenchDialog({
         return <NntArrPanel onCreateTable={createTable("NNT from Event Rates")} />;
       case "glucose-lactate-flux":
         return <GlucoseLactatePanel onCreateTable={createTable("Glucose-Lactate Flux")} />;
+      case "kappas-prevalence-pabak":
+        return <KappasPrevalencePabakPanel onCreateTable={createTable("PABAK Kappa")} />;
+      case "kendall-w-concordance":
+        return <KendallWConcordancePanel onCreateTable={createTable("Kendall's W Concordance")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2200,6 +2208,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "barthel-adl-bands"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Barthel / Katz / Lawton ADL")}
+      />
+      <SirnaKnockdownTransfectDialog
+        open={openDialogId === "sirna-knockdown-transfect"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("siRNA Knockdown")}
+      />
+      <CnsMpoBbbScoreDialog
+        open={openDialogId === "cns-mpo-bbb-score"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CNS MPO & BBB")}
       />
     </>
   );
