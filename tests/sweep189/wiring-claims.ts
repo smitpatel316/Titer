@@ -34,19 +34,19 @@ const NEW_TOOLS = [
   "moisture-water-activity", "aa-gradient-pf-ratio",
 ];
 
-check("registry = hub dispatch = MCP cases/examples (516, kind-consistent)", () => {
+check("registry = hub dispatch = MCP cases/examples (520, kind-consistent)", () => {
   const ids = WORKBENCH_TOOLS.map((t) => t.id);
-  assert.equal(ids.length, 516);
-  assert.equal(new Set(ids).size, 516);
+  assert.equal(ids.length, 520);
+  assert.equal(new Set(ids).size, 520);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
   const dialogMounts = [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(panelCases.length, 287, "hub panel cases");
-  assert.equal(dialogMounts.length, 229, "hub dialog mounts");
+  assert.equal(panelCases.length, 289, "hub panel cases");
+  assert.equal(dialogMounts.length, 231, "hub dialog mounts");
   const calc = src("src/lib/workbench-calculator.ts");
   const mcpCases = [...calc.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
-  assert.equal(mcpCases.length, 516, "MCP adapter cases");
-  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 516, "MCP examples");
+  assert.equal(mcpCases.length, 520, "MCP adapter cases");
+  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 520, "MCP examples");
   const panelIds = WORKBENCH_TOOLS.filter((t) => t.kind === "panel").map((t) => t.id);
   const dialogIds = WORKBENCH_TOOLS.filter((t) => t.kind === "dialog").map((t) => t.id);
   assert.deepEqual([...panelCases].sort(), [...panelIds].sort(), "hub panel cases set-equal registry panels");

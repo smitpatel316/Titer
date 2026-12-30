@@ -4178,6 +4178,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Hartford extended-interval dosing and CrCl interval selection, two-point ke/Vd fit, and steady-state peak/trough prediction.",
     keywords: ["aminoglycoside", "gentamicin", "tobramycin", "hartford", "extended interval", "peak", "trough", "pk"],
   },
+  {
+    id: "fligner-policello-rank",
+    title: "Fligner-Policello Rank Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Shape-free two-sample nonparametric placement test (U_FP) and stochastic superiority P(X>Y).",
+    keywords: ["fligner", "policello", "nonparametric", "rank", "placement", "two-sample", "unequal", "shape"],
+  },
+  {
+    id: "clsi-ep35-sample-matrix-eq",
+    title: "CLSI EP35 Matrix Equivalence",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Serum-vs-plasma paired sample matrix mean % bias and confidence interval vs allowable limit.",
+    keywords: ["clsi", "ep35", "matrix", "equivalence", "serum", "plasma", "bias", "specimen", "bridge"],
+  },
+  {
+    id: "yeast-two-hybrid-mating",
+    title: "Yeast Two-Hybrid Mating & 3-AT",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Y2H mating efficiency, Clarke-Carbon library screen coverage, and 3-AT autoactivation plate prep.",
+    keywords: ["yeast", "two-hybrid", "y2h", "mating", "library", "coverage", "clarke", "carbon", "3-at", "bait", "prey"],
+  },
+  {
+    id: "phenytoin-sheiner-tozer-pk",
+    title: "Phenytoin Sheiner-Tozer PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Sheiner-Tozer hypoalbuminemia correction, Winter-Tozer ESRD adjustment, and free phenytoin fraction.",
+    keywords: ["phenytoin", "sheiner", "tozer", "winter", "albumin", "esrd", "renal", "free", "fraction", "pk", "tdm"],
+  },
 ];
 
 export function searchWorkbenchTools(

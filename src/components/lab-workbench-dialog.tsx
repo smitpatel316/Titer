@@ -390,6 +390,10 @@ import { CoxStuartTrendSignPanel } from "./cox-stuart-trend-sign-panel";
 import { ClsiEp24CutoffUtilityPanel } from "./clsi-ep24-cutoff-utility-panel";
 import { ImmunofluorescenceColocDialog } from "./immunofluorescence-coloc-dialog";
 import { AminoglycosideHartfordPkDialog } from "./aminoglycoside-hartford-pk-dialog";
+import { FlignerPolicelloRankPanel } from "./fligner-policello-rank-panel";
+import { ClsiEp35SampleMatrixEqPanel } from "./clsi-ep35-sample-matrix-eq-panel";
+import { YeastTwoHybridMatingDialog } from "./yeast-two-hybrid-mating-dialog";
+import { PhenytoinSheinerTozerPkDialog } from "./phenytoin-sheiner-tozer-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -954,6 +958,10 @@ export function LabWorkbenchDialog({
         return <CoxStuartTrendSignPanel onCreateTable={createTable("Cox-Stuart Trend")} />;
       case "clsi-ep24-cutoff-utility":
         return <ClsiEp24CutoffUtilityPanel onCreateTable={createTable("CLSI EP24 Cutoff")} />;
+      case "fligner-policello-rank":
+        return <FlignerPolicelloRankPanel onCreateTable={createTable("Fligner-Policello Rank")} />;
+      case "clsi-ep35-sample-matrix-eq":
+        return <ClsiEp35SampleMatrixEqPanel onCreateTable={createTable("CLSI EP35 Matrix")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2434,6 +2442,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "aminoglycoside-hartford-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Aminoglycoside PK")}
+      />
+      <YeastTwoHybridMatingDialog
+        open={openDialogId === "yeast-two-hybrid-mating"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Y2H Mating & 3-AT")}
+      />
+      <PhenytoinSheinerTozerPkDialog
+        open={openDialogId === "phenytoin-sheiner-tozer-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Phenytoin PK")}
       />
     </>
   );
