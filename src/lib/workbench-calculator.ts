@@ -806,6 +806,10 @@ import { computeDiceDistance } from "../stats/column/dice-distance-calc";
 import { computeGowerDist } from "../stats/column/gowers-distance-calc";
 import { computeDamDpniMix, computeDamLog2Ratio, computeDamGatcQc } from "./damid-seq-enrich-calc";
 import { computePasPacketDose, computePasRenalGate, computePasTshGiGate } from "./pas-tb-pk-dosing-calc";
+import { computeRogersTanimoto } from "../stats/column/rogers-tanimoto-sim";
+import { computeRusselRao } from "../stats/column/russel-rao-sim";
+import { computeMnaseDigestMix, computeMnaseMonoPct, computeMnaseFragQc } from "./mnase-seq-nuc-calc";
+import { computeMoxTbRegimen, computeMoxFaucMic, computeMoxQtcfGate } from "./moxifloxacin-tb-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2692,6 +2696,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "gowers-distance-calc": { groupA: [10, 20, 30], groupB: [12, 24, 25], ranges: [20, 40, 50] },
   "damid-seq-enrich-calc": { mode: "dam-dpni-mix", nSamples: 4 },
   "pas-tb-pk-dosing": { mode: "pas-packet-dose", weightKg: 60 },
+  "rogers-tanimoto-sim": { a: 10, b: 2, c: 2, d: 6 },
+  "russel-rao-sim": { a: 10, b: 2, c: 2, d: 6 },
+  "mnase-seq-nuc-calc": { mode: "mnase-digest-mix", nSamples: 4 },
+  "moxifloxacin-tb-pk-dosing": { mode: "mox-tb-regimen", doseMg: 400 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5363,6 +5371,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "pas-renal-gate") return computePasRenalGate(input as never);
         if (mode === "pas-tsh-gi-gate") return computePasTshGiGate(input as never);
         return computePasPacketDose(input as never);
+      }
+      case "rogers-tanimoto-sim": return computeRogersTanimoto(input as never);
+      case "russel-rao-sim": return computeRusselRao(input as never);
+      case "mnase-seq-nuc-calc": {
+        const mode = modeOf(input, ["mnase-digest-mix", "mnase-mono-pct", "mnase-frag-qc"], "mnase-digest-mix");
+        if (mode === "mnase-mono-pct") return computeMnaseMonoPct(input as never);
+        if (mode === "mnase-frag-qc") return computeMnaseFragQc(input as never);
+        return computeMnaseDigestMix(input as never);
+      }
+      case "moxifloxacin-tb-pk-dosing": {
+        const mode = modeOf(input, ["mox-tb-regimen", "mox-fauc-mic", "mox-qtcf-gate"], "mox-tb-regimen");
+        if (mode === "mox-fauc-mic") return computeMoxFaucMic(input as never);
+        if (mode === "mox-qtcf-gate") return computeMoxQtcfGate(input as never);
+        return computeMoxTbRegimen(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

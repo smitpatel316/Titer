@@ -646,6 +646,10 @@ import { DiceDistanceCalcPanel } from "./dice-distance-calc-panel";
 import { GowersDistanceCalcPanel } from "./gowers-distance-calc-panel";
 import { DamidSeqEnrichDialog } from "./damid-seq-enrich-dialog";
 import { PasTbPkDosingDialog } from "./pas-tb-pk-dosing-dialog";
+import { RogersTanimotoSimPanel } from "./rogers-tanimoto-sim-panel";
+import { RusselRaoSimPanel } from "./russel-rao-sim-panel";
+import { MnaseSeqNucDialog } from "./mnase-seq-nuc-dialog";
+import { MoxifloxacinTbPkDosingDialog } from "./moxifloxacin-tb-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1466,6 +1470,10 @@ export function LabWorkbenchDialog({
         return <DiceDistanceCalcPanel onCreateTable={createTable("Dice Distance")} />;
       case "gowers-distance-calc":
         return <GowersDistanceCalcPanel onCreateTable={createTable("Gower Dist")} />;
+      case "rogers-tanimoto-sim":
+        return <RogersTanimotoSimPanel onCreateTable={createTable("Rogers-Tanimoto")} />;
+      case "russel-rao-sim":
+        return <RusselRaoSimPanel onCreateTable={createTable("Russell-Rao")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3586,6 +3594,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pas-tb-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("PAS PK")}
+      />
+      <MnaseSeqNucDialog
+        open={openDialogId === "mnase-seq-nuc-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("MNase-seq")}
+      />
+      <MoxifloxacinTbPkDosingDialog
+        open={openDialogId === "moxifloxacin-tb-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Moxifloxacin TB PK")}
       />
     </>
   );

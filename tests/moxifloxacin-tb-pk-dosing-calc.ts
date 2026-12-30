@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeMoxFaucMic, computeMoxQtcfGate, computeMoxTbRegimen } from "../src/lib/moxifloxacin-tb-pk-dosing-calc";
+const d = computeMoxTbRegimen({ doseMg: 400 });
+assert.equal(d.ok, true); assert.ok(d.label.startsWith("STANDARD"));
+const f = computeMoxFaucMic({ fAuc24: 35, micMgL: 0.5 });
+assert.equal(f.ok, true); assert.ok(Math.abs(f.ratio - 70) < 1e-9); assert.ok(f.status.startsWith("TARGET"));
+const q = computeMoxQtcfGate({ qtcfMs: 430 });
+assert.equal(q.ok, true); assert.ok(q.status.startsWith("CONTINUE"));
+assert.equal(computeMoxQtcfGate({ qtcfMs: 900 }).ok, false);
+console.log("ok   moxifloxacin-tb-pk-dosing-calc tests passed");

@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeMnaseDigestMix, computeMnaseFragQc, computeMnaseMonoPct } from "../src/lib/mnase-seq-nuc-calc";
+const m = computeMnaseDigestMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 440) < 1e-9);
+const p = computeMnaseMonoPct({ monoReads: 82, totalReads: 100 });
+assert.equal(p.ok, true); assert.ok(Math.abs(p.monoPct - 82) < 1e-9);
+const q = computeMnaseFragQc({ peakBp: 147 });
+assert.equal(q.ok, true); assert.ok(q.status.startsWith("PASS"));
+assert.equal(computeMnaseFragQc({ peakBp: 2000 }).ok, false);
+console.log("ok   mnase-seq-nuc-calc tests passed");
