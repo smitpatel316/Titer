@@ -4018,6 +4018,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Total brain-to-plasma partition Kp, unbound Kp,uu BBB disposition tier, and CSF-to-unbound-plasma exposure ratio.",
     keywords: ["cns", "brain", "kpuu", "kp", "bbb", "csf", "unbound", "pk", "partition"],
   },
+  {
+    id: "power-noninferiority-means",
+    title: "Non-Inferiority Means Power",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Two-sample continuous non-inferiority sample size and achieved power for margin delta, SD, alpha, and power.",
+    keywords: ["non-inferiority", "sample size", "power", "continuous", "means", "margin", "trial design"],
+  },
+  {
+    id: "conover-squared-ranks",
+    title: "Conover Squared-Ranks Variance Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Nonparametric Conover squared-ranks k-sample test for equality of variances across independent groups.",
+    keywords: ["conover", "squared ranks", "variance", "homogeneity", "nonparametric", "k-sample", "dispersion"],
+  },
+  {
+    id: "gel-filtration-desalt-calc",
+    title: "Gel Filtration & Spin Desalting",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "PD-10/Zeba desalting sample load check, elution dilution and recovery factor, and cumulative salt removal percentage.",
+    keywords: ["gel filtration", "desalting", "pd-10", "zeba", "buffer exchange", "salt removal", "protein"],
+  },
+  {
+    id: "pk-pulmonary-inhaled-fp",
+    title: "Pulmonary Inhaled FPD & Absorption Split",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Inhaled fine-particle dose (FPD), lung-deposited dose (LDD), and pulmonary-versus-swallowed oral absorption split.",
+    keywords: ["pulmonary", "inhaled", "fpd", "fpf", "ldd", "aerosol", "lung deposition", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
