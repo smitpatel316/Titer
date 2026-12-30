@@ -5778,6 +5778,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Plazomicin 15 mg/kg dosing, CrCl renal adjustment gate, and trough <3 ug/mL TDM check.",
     keywords: ["plazomicin", "aminoglycoside", "tdm", "trough", "renal", "pk"],
   },
+  {
+    id: "molinari-evenness-calc",
+    title: "Molinari Evenness G2,1",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Molinari (1989) calibrated evenness G_{2,1} derived from Alatalo F_{2,1}.",
+    keywords: ["molinari", "evenness", "calibrated", "alatalo", "diversity", "ecology"],
+  },
+  {
+    id: "williams-beta-turn",
+    title: "Williams Beta Turnover",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Williams (1996) beta_{-3} turnover (1 - max(alpha)/gamma) and complementarity index.",
+    keywords: ["williams", "beta", "turnover", "complementarity", "gamma", "alpha"],
+  },
+  {
+    id: "m7g-seq-alk-calc",
+    title: "m7G-seq Alk Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "m7G-seq NaBH4 reduction + aniline cleavage mix, cleavage rate %, and delta QC.",
+    keywords: ["m7g", "nabh4", "aniline", "epitranscriptomics", "rna", "seq"],
+  },
+  {
+    id: "eravacycline-pk-dosing",
+    title: "Eravacycline PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Eravacycline 1 mg/kg q12h dosing, CYP3A4 inducer adjustment (1.5 mg/kg), and IV infusion rate.",
+    keywords: ["eravacycline", "fluorocycline", "cyp3a4", "inducer", "vial", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
