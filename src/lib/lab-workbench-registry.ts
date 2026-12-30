@@ -4146,6 +4146,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Sawchuk-Zaske two-sample ke and Vd estimation, 24-hour AUC24 calculation, and target-AUC24 dose adjustment.",
     keywords: ["vancomycin", "sawchuk-zaske", "auc24", "peak", "trough", "tdm", "dosing", "pk"],
   },
+  {
+    id: "cox-stuart-trend-sign",
+    title: "Cox-Stuart Trend Sign Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Exact binomial Cox-Stuart sign test for monotonic trend in an ordered sequence with log-gamma p-value.",
+    keywords: ["cox-stuart", "trend", "sign test", "exact binomial", "monotonic", "ordered series", "nonparametric"],
+  },
+  {
+    id: "clsi-ep24-cutoff-utility",
+    title: "CLSI EP24 Diagnostic Cutoff Utility",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Clinical cutoff utility table computing sensitivity, specificity, Youden J, PPV, NPV, likelihood ratios, and F1.",
+    keywords: ["clsi", "ep24", "cutoff", "youden", "sensitivity", "specificity", "ppv", "npv", "likelihood ratio"],
+  },
+  {
+    id: "immunofluorescence-coloc-calc",
+    title: "Confocal IF Pinhole, Nyquist & Manders",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Confocal Airy pinhole sizing in microns, Nyquist lateral pixel sampling limit, and Manders M1/M2 colocalization coefficients.",
+    keywords: ["immunofluorescence", "confocal", "airy", "pinhole", "nyquist", "pixel size", "manders", "colocalization"],
+  },
+  {
+    id: "aminoglycoside-hartford-pk",
+    title: "Aminoglycoside Hartford Extended-Interval PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Hartford extended-interval dosing and CrCl interval selection, two-point ke/Vd fit, and steady-state peak/trough prediction.",
+    keywords: ["aminoglycoside", "gentamicin", "tobramycin", "hartford", "extended interval", "peak", "trough", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

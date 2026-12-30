@@ -386,6 +386,10 @@ import { PowerDiagnosticSensSpecPanel } from "./power-diagnostic-sens-spec-panel
 import { SteelDwassAllPairsPanel } from "./steel-dwass-all-pairs-panel";
 import { LiposomeLnpNpRatioDialog } from "./liposome-lnp-np-ratio-dialog";
 import { VancomycinAucSawchukDialog } from "./vancomycin-auc-sawchuk-dialog";
+import { CoxStuartTrendSignPanel } from "./cox-stuart-trend-sign-panel";
+import { ClsiEp24CutoffUtilityPanel } from "./clsi-ep24-cutoff-utility-panel";
+import { ImmunofluorescenceColocDialog } from "./immunofluorescence-coloc-dialog";
+import { AminoglycosideHartfordPkDialog } from "./aminoglycoside-hartford-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -946,6 +950,10 @@ export function LabWorkbenchDialog({
         return <PowerDiagnosticSensSpecPanel onCreateTable={createTable("Buderer Diagnostic Power")} />;
       case "steel-dwass-all-pairs":
         return <SteelDwassAllPairsPanel onCreateTable={createTable("Steel-Dwass Post-Hoc")} />;
+      case "cox-stuart-trend-sign":
+        return <CoxStuartTrendSignPanel onCreateTable={createTable("Cox-Stuart Trend")} />;
+      case "clsi-ep24-cutoff-utility":
+        return <ClsiEp24CutoffUtilityPanel onCreateTable={createTable("CLSI EP24 Cutoff")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2416,6 +2424,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "vancomycin-auc-sawchuk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Vancomycin AUC24 PK")}
+      />
+      <ImmunofluorescenceColocDialog
+        open={openDialogId === "immunofluorescence-coloc-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Confocal IF & Manders")}
+      />
+      <AminoglycosideHartfordPkDialog
+        open={openDialogId === "aminoglycoside-hartford-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Aminoglycoside PK")}
       />
     </>
   );
