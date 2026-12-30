@@ -562,6 +562,10 @@ import { computeEppsSingletonEdf } from "../stats/column/epps-singleton-edf";
 import { computeClsiEp14Commutability } from "../stats/xy/clsi-ep14-commutability";
 import { computeHybridizationWashSsc, computeProbeMeltingTemp, computeProbeSpecificActivity } from "./southern-northern-probe-calc";
 import { computeLithiumMaintenanceDose, computeLithiumSteadyStateCss, computeLithiumZermattenCl } from "./lithium-pk-dosing-calc";
+import { computePowerWilcoxonNoether } from "../stats/column/power-wilcoxon-noether";
+import { computeClsiEp26LotReagentVerif } from "../stats/xy/clsi-ep26-lot-reagent-verif";
+import { computePfgeAgarosePlugCells, computePfgeFieldGradient, computePfgeSwitchTime } from "./pulse-field-gel-pfge-calc";
+import { computeAminophyllineSaltConv, computeTheophyllineInfusionRate, computeTheophyllineLoadingDose } from "./theophylline-pk-infusion-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2193,6 +2197,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "clsi-ep14-commutability": { pairs: [{ x: 10, y: 10.2 }, { x: 20, y: 19.8 }, { x: 30, y: 30.5 }, { x: 40, y: 39.6 }, { x: 50, y: 50.1 }, { x: 60, y: 60.4 }, { x: 70, y: 69.5 }, { x: 80, y: 80.3 }, { x: 90, y: 89.7 }, { x: 100, y: 100.2 }], xRm: 55, yRm: 55.2 },
   "southern-northern-probe-calc": { mode: "probe-melting-temp", gcPct: 50, lengthBp: 500 },
   "lithium-pk-dosing": { mode: "lithium-zermatten-cl", crclMlMin: 80 },
+  "power-wilcoxon-noether": { pSuperiority: 0.7, ratio: 1 },
+  "clsi-ep26-lot-reagent-verif": { pairs: [{ oldLot: 100, newLot: 100.8 }, { oldLot: 120, newLot: 120.5 }, { oldLot: 140, newLot: 141.1 }, { oldLot: 160, newLot: 160.2 }, { oldLot: 180, newLot: 180.9 }], criticalDiff: 5, repeatabilitySd: 1 },
+  "pulse-field-gel-pfge-calc": { mode: "pfge-switch-time", minSizeKb: 40, maxSizeKb: 600 },
+  "theophylline-pk-infusion": { mode: "theophylline-loading-dose", weightKg: 70 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4010,6 +4018,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "lithium-maintenance-dose") return computeLithiumMaintenanceDose(input as never);
         if (mode === "lithium-steady-state-css") return computeLithiumSteadyStateCss(input as never);
         return computeLithiumZermattenCl(input as never);
+      }
+      case "power-wilcoxon-noether": return computePowerWilcoxonNoether(input as never);
+      case "clsi-ep26-lot-reagent-verif": return computeClsiEp26LotReagentVerif(input as never);
+      case "pulse-field-gel-pfge-calc": {
+        const mode = modeOf(input, ["pfge-switch-time", "pfge-agarose-plug-cells", "pfge-field-gradient"], "pfge-switch-time");
+        if (mode === "pfge-agarose-plug-cells") return computePfgeAgarosePlugCells(input as never);
+        if (mode === "pfge-field-gradient") return computePfgeFieldGradient(input as never);
+        return computePfgeSwitchTime(input as never);
+      }
+      case "theophylline-pk-infusion": {
+        const mode = modeOf(input, ["theophylline-loading-dose", "theophylline-infusion-rate", "aminophylline-salt-conv"], "theophylline-loading-dose");
+        if (mode === "theophylline-infusion-rate") return computeTheophyllineInfusionRate(input as never);
+        if (mode === "aminophylline-salt-conv") return computeAminophyllineSaltConv(input as never);
+        return computeTheophyllineLoadingDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

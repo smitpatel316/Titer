@@ -860,6 +860,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/xy/clsi-ep14-commutability.ts:parseEp14PairsText": "one pasted panel table/list",
   "src/lib/southern-northern-probe-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/lithium-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/power-wilcoxon-noether.ts:parseStrictFinite": "one panel field",
+  "src/stats/xy/clsi-ep26-lot-reagent-verif.ts:parseEp26PairsText": "one pasted panel table/list",
+  "src/lib/pulse-field-gel-pfge-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/theophylline-pk-infusion-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
