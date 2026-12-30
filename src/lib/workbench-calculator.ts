@@ -534,6 +534,10 @@ import { computePowerNoninferiorityMeans } from "../stats/column/power-noninferi
 import { computeConoverSquaredRanks } from "../stats/grouped/conover-squared-ranks";
 import { computeBufferSaltRemoval, computeDesaltSampleLoad, computeDilutionRecoveryFactor } from "./gel-filtration-desalt-calc";
 import { computeFineParticleDose, computeLungDepositedDose, computePulmonaryAbsorptionSplit } from "./pk-pulmonary-inhaled-fp-calc";
+import { computeBartelsRankRandomness } from "../stats/column/bartels-rank-randomness";
+import { computeClsiEp21TotalAnalyticalErr } from "../stats/xy/clsi-ep21-total-analytical-err";
+import { computeChromatinInputScale, computeShearingYieldCheck, computeSonicationCycles } from "./chromatin-sonication-shearing-calc";
+import { computeRenalClearanceAe, computeRenalFractionFe, computeSigmaMinusKe } from "./pk-urinary-excretion-fe-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2130,6 +2134,14 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "conover-squared-ranks": { groups: [[10, 10.1, 9.9, 10.2, 9.8, 10], [1, 5, 10, 15, 20, 25]] },
   "gel-filtration-desalt-calc": { mode: "desalt-sample-load", sampleVolMl: 2 },
   "pk-pulmonary-inhaled-fp": { mode: "fine-particle-dose", emittedDoseUg: 100, fpfPct: 40 },
+  "bartels-rank-randomness": { values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+  "clsi-ep21-total-analytical-err": {
+    pairs: Array.from({ length: 12 }, (_, i) => ({ candidate: 100 + (i % 3) - 1, comparative: 100 })),
+    teaLimit: 2,
+    mode: "absolute",
+  },
+  "chromatin-sonication-shearing": { mode: "sonication-cycles", cycles: 10 },
+  "pk-urinary-excretion-fe": { mode: "renal-fraction-fe", aeInfMg: 60, doseMg: 100 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3846,6 +3858,23 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "lung-deposited-dose") return computeLungDepositedDose(input as never);
         if (mode === "pulmonary-absorption-split") return computePulmonaryAbsorptionSplit(input as never);
         return computeFineParticleDose(input as never);
+      }
+      case "bartels-rank-randomness": return computeBartelsRankRandomness(input as never);
+      case "clsi-ep21-total-analytical-err": {
+        const mode = modeOf(input, ["absolute", "percent"], "absolute");
+        return computeClsiEp21TotalAnalyticalErr({ ...(input as Record<string, unknown>), mode } as never);
+      }
+      case "chromatin-sonication-shearing": {
+        const mode = modeOf(input, ["sonication-cycles", "chromatin-input-scale", "shearing-yield-check"], "sonication-cycles");
+        if (mode === "chromatin-input-scale") return computeChromatinInputScale(input as never);
+        if (mode === "shearing-yield-check") return computeShearingYieldCheck(input as never);
+        return computeSonicationCycles(input as never);
+      }
+      case "pk-urinary-excretion-fe": {
+        const mode = modeOf(input, ["renal-fraction-fe", "renal-clearance-ae", "sigma-minus-ke"], "renal-fraction-fe");
+        if (mode === "renal-clearance-ae") return computeRenalClearanceAe(input as never);
+        if (mode === "sigma-minus-ke") return computeSigmaMinusKe(input as never);
+        return computeRenalFractionFe(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

@@ -4050,6 +4050,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Inhaled fine-particle dose (FPD), lung-deposited dose (LDD), and pulmonary-versus-swallowed oral absorption split.",
     keywords: ["pulmonary", "inhaled", "fpd", "fpf", "ldd", "aerosol", "lung deposition", "pk"],
   },
+  {
+    id: "bartels-rank-randomness",
+    title: "Bartels Rank Randomness Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Bartels rank version of von Neumann's ratio test for trend or autocorrelation in an ordered sequence.",
+    keywords: ["bartels", "randomness", "von neumann", "autocorrelation", "rank test", "runs", "trend"],
+  },
+  {
+    id: "clsi-ep21-total-analytical-err",
+    title: "CLSI EP21 Total Analytical Error",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Nonparametric 95% total analytical error interval (2.5th to 97.5th percentile) evaluated against allowable TE_a.",
+    keywords: ["clsi", "ep21", "tae", "tea", "total analytical error", "method comparison", "bias"],
+  },
+  {
+    id: "chromatin-sonication-shearing",
+    title: "Chromatin Sonication & Shearing QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "ChIP sonication cycle and energy budget, chromatin DNA cell input scaling, and shearing recovery yield check.",
+    keywords: ["chromatin", "sonication", "shearing", "chip", "fragment size", "energy", "dna yield"],
+  },
+  {
+    id: "pk-urinary-excretion-fe",
+    title: "Urinary Excretion PK (fe, CL_R & Sigma-Minus)",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Renal excretion fraction fe, renal clearance CL_R versus GFR, and sigma-minus elimination rate constant ke.",
+    keywords: ["urinary", "excretion", "renal clearance", "fe", "sigma-minus", "ae", "pk", "gfr"],
+  },
 ];
 
 export function searchWorkbenchTools(
