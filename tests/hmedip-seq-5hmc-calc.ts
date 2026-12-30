@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import { computeHmedipAbMix, computeHmedipCrossReactivity, computeHmedipShearDilution } from "../src/lib/hmedip-seq-5hmc-calc";
+const a = computeHmedipAbMix({ dnaUg: 2 });
+assert.equal(a.ok, true);
+assert.equal(a.abUl, 3);
+const c = computeHmedipCrossReactivity({ hmcRecoveryPct: 50, mcRecoveryPct: 0.5 });
+assert.equal(c.ok, true);
+assert.equal(c.specificityRatio, 100);
+const s = computeHmedipShearDilution({ dnaUg: 2, stockNgUl: 100 });
+assert.equal(s.ok, true);
+assert.equal(s.dnaUl, 20);
+assert.equal(s.bufferUl, 110);
+assert.equal(computeHmedipShearDilution({ dnaUg: 20, stockNgUl: 100 }).ok, false);
+console.log("ok   hmedip-seq-5hmc-calc tests passed");

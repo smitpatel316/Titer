@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import { computeCosineSimilarity, parseCosineText } from "../src/stats/column/cosine-similarity-calc";
+const p = parseCosineText("1 2 3\n2 4 6");
+assert.equal(p.ok, true);
+const r = computeCosineSimilarity(p);
+assert.equal(r.ok, true);
+assert.ok(Math.abs(r.cosineSim - 1) < 1e-9);
+assert.ok(Math.abs(r.angularDist) < 1e-9);
+const huge = computeCosineSimilarity({ vecA: [1e200, 0], vecB: [0, 1e200] });
+assert.equal(huge.ok, true);
+assert.ok(Math.abs(huge.cosineSim) < 1e-9);
+assert.ok(Math.abs(huge.angularDist - 0.5) < 1e-9);
+assert.equal(computeCosineSimilarity({ vecA: [0, 0], vecB: [1, 2] }).ok, false);
+console.log("ok   cosine-similarity-calc tests passed");

@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computePielouEvenness, parsePielouText } from "../src/stats/column/pielou-evenness-calc";
+const p = parsePielouText("25 25 25 25");
+assert.equal(p.ok, true);
+const r = computePielouEvenness(p);
+assert.equal(r.ok, true);
+assert.ok(Math.abs(r.evennessJ - 1) < 1e-9);
+assert.ok(Math.abs(r.effectiveSpecies - 4) < 1e-9);
+assert.equal(parsePielouText("10 0").ok, false);
+console.log("ok   pielou-evenness-calc tests passed");

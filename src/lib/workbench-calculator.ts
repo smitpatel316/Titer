@@ -694,6 +694,10 @@ import { computeBergerParkerDominance } from "../stats/column/berger-parker-domi
 import { computeCanberraDistance } from "../stats/column/canberra-distance-calc";
 import { computeMedipAbMix, computeMedipSpikeEnrichment, computeMedipAdapterMolar } from "./medip-seq-ip-calc";
 import { computeTmpSmxWeightDose, computeTmpSmxRenalBand, computeTmpSmxTablets } from "./trimethoprim-smx-pk-calc";
+import { computePielouEvenness } from "../stats/column/pielou-evenness-calc";
+import { computeCosineSimilarity } from "../stats/column/cosine-similarity-calc";
+import { computeHmedipAbMix, computeHmedipCrossReactivity, computeHmedipShearDilution } from "./hmedip-seq-5hmc-calc";
+import { computeMetroRegimen, computeMetroInfusionRate, computeMetroAucMic } from "./metronidazole-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2468,6 +2472,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "canberra-distance-calc": { vecA: [1, 2, 3, 0], vecB: [2, 2, 6, 0] },
   "medip-seq-ip-calc": { mode: "medip-ab-mix", dnaUg: 1 },
   "trimethoprim-smx-pk": { mode: "tmpsmx-weight-dose", weightKg: 64 },
+  "pielou-evenness-calc": { counts: [25, 25, 25, 25] },
+  "cosine-similarity-calc": { vecA: [1, 2, 3], vecB: [2, 4, 6] },
+  "hmedip-seq-5hmc-calc": { mode: "hmedip-ab-mix", dnaUg: 2 },
+  "metronidazole-pk-dosing": { mode: "metro-regimen", indication: "anaerobic" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4747,6 +4755,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "tmpsmx-renal-band") return computeTmpSmxRenalBand(input as never);
         if (mode === "tmpsmx-tablets") return computeTmpSmxTablets(input as never);
         return computeTmpSmxWeightDose(input as never);
+      }
+      case "pielou-evenness-calc": return computePielouEvenness(input as never);
+      case "cosine-similarity-calc": return computeCosineSimilarity(input as never);
+      case "hmedip-seq-5hmc-calc": {
+        const mode = modeOf(input, ["hmedip-ab-mix", "hmedip-cross-reactivity", "hmedip-shear-dilution"], "hmedip-ab-mix");
+        if (mode === "hmedip-cross-reactivity") return computeHmedipCrossReactivity(input as never);
+        if (mode === "hmedip-shear-dilution") return computeHmedipShearDilution(input as never);
+        return computeHmedipAbMix(input as never);
+      }
+      case "metronidazole-pk-dosing": {
+        const mode = modeOf(input, ["metro-regimen", "metro-infusion-rate", "metro-auc-mic"], "metro-regimen");
+        if (mode === "metro-infusion-rate") return computeMetroInfusionRate(input as never);
+        if (mode === "metro-auc-mic") return computeMetroAucMic(input as never);
+        return computeMetroRegimen(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

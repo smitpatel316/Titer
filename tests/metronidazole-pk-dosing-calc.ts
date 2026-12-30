@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeMetroAucMic, computeMetroInfusionRate, computeMetroRegimen } from "../src/lib/metronidazole-pk-dosing-calc";
+const r = computeMetroRegimen({ indication: "hepatic-c" });
+assert.equal(r.ok, true);
+assert.equal(r.dailyMg, 1000);
+const i = computeMetroInfusionRate({ durationMin: 60 });
+assert.equal(i.ok, true);
+assert.ok(Math.abs(i.rateMlHr - 100) < 1e-9);
+const a = computeMetroAucMic({ dailyMg: 1500, micMgL: 2, clearanceLh: 4.5 });
+assert.equal(a.ok, true);
+assert.equal(a.targetMet, true);
+console.log("ok   metronidazole-pk-dosing-calc tests passed");

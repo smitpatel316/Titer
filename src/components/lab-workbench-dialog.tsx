@@ -534,6 +534,10 @@ import { BergerParkerDominancePanel } from "./berger-parker-dominance-panel";
 import { CanberraDistanceCalcPanel } from "./canberra-distance-calc-panel";
 import { MedipSeqIpDialog } from "./medip-seq-ip-dialog";
 import { TrimethoprimSmxPkDialog } from "./trimethoprim-smx-pk-dialog";
+import { PielouEvennessCalcPanel } from "./pielou-evenness-calc-panel";
+import { CosineSimilarityCalcPanel } from "./cosine-similarity-calc-panel";
+import { HmedipSeq5hmcDialog } from "./hmedip-seq-5hmc-dialog";
+import { MetronidazolePkDosingDialog } from "./metronidazole-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1242,6 +1246,10 @@ export function LabWorkbenchDialog({
         return <BergerParkerDominancePanel onCreateTable={createTable("Berger-Parker")} />;
       case "canberra-distance-calc":
         return <CanberraDistanceCalcPanel onCreateTable={createTable("Canberra Distance")} />;
+      case "pielou-evenness-calc":
+        return <PielouEvennessCalcPanel onCreateTable={createTable("Pielou Evenness")} />;
+      case "cosine-similarity-calc":
+        return <CosineSimilarityCalcPanel onCreateTable={createTable("Cosine Similarity")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3082,6 +3090,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "trimethoprim-smx-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("TMP-SMX PK")}
+      />
+      <HmedipSeq5hmcDialog
+        open={openDialogId === "hmedip-seq-5hmc-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("hMeDIP-seq 5hmC")}
+      />
+      <MetronidazolePkDosingDialog
+        open={openDialogId === "metronidazole-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Metronidazole PK")}
       />
     </>
   );
