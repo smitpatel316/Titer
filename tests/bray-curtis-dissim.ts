@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeBrayCurtis, parseBrayCurtisText } from "../src/stats/column/bray-curtis-dissim";
+assert.equal(parseBrayCurtisText("10 20 30\n10 20 30").ok, true);
+const eq = computeBrayCurtis({ groupA: [10, 20, 30], groupB: [10, 20, 30] });
+assert.equal(eq.ok, true); assert.ok(Math.abs(eq.brayCurtisDist) < 1e-12);
+const d = computeBrayCurtis({ groupA: [1, 0], groupB: [0, 1] });
+assert.equal(d.ok, true); assert.ok(Math.abs(d.brayCurtisDist - 1) < 1e-12);
+const sc = computeBrayCurtis({ groupA: [1e307, 2e307], groupB: [1e307, 2e307] });
+assert.equal(sc.ok, true); assert.ok(Math.abs(sc.brayCurtisDist) < 1e-12);
+assert.equal(computeBrayCurtis({ groupA: [0, 0], groupB: [0, 0] }).ok, false);
+console.log("ok   bray-curtis-dissim tests passed");

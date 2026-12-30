@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeExoBgQc, computeExoDigestMix, computeExoPeakRatio } from "../src/lib/chip-exo-peak-calc";
+const m = computeExoDigestMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 220) < 1e-9);
+const p = computeExoPeakRatio({ peakReads: 120, bgReads: 12 });
+assert.equal(p.ok, true); assert.ok(Math.abs(p.snRatio - 10) < 1e-9);
+const q = computeExoBgQc({ fripPct: 12 });
+assert.equal(q.ok, true); assert.ok(q.status.startsWith("PASS"));
+assert.equal(computeExoBgQc({ fripPct: 120 }).ok, false);
+console.log("ok   chip-exo-peak-calc tests passed");

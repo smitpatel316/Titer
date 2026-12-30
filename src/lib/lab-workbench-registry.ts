@@ -6162,6 +6162,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Capreomycin 15 mg/kg IM/IV dosing, CrCl interval adjustment, and K+/auditory gate.",
     keywords: ["capreomycin", "mdr-tb", "crcl", "potassium", "ototoxicity", "pk"],
   },
+  {
+    id: "bray-curtis-dissim",
+    title: "Bray-Curtis Dissimilarity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Bray-Curtis quantitative dissimilarity sum(|a-b|) / sum(a+b) between vectors.",
+    keywords: ["bray-curtis", "dissimilarity", "distance", "community", "ecology"],
+  },
+  {
+    id: "sorensen-beta-turn",
+    title: "Sørensen Beta Partition",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Baselga (2010) Sørensen beta diversity partition into turnover and nestedness.",
+    keywords: ["sorensen", "beta", "baselga", "turnover", "nestedness", "partition"],
+  },
+  {
+    id: "chip-exo-peak-calc",
+    title: "ChIP-exo Peak QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "ChIP-exo lambda-exonuclease digest mix, footprint peak ratio, and FRiP QC.",
+    keywords: ["chip-exo", "exonuclease", "footprint", "frip", "chromatin", "qc"],
+  },
+  {
+    id: "kanamycin-tb-pk-dosing",
+    title: "Kanamycin TB PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Kanamycin 15 mg/kg MDR-TB IM/IV dosing, CrCl interval, and peak TDM (35-45 µg/mL).",
+    keywords: ["kanamycin", "mdr-tb", "crcl", "tdm", "ototoxicity", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

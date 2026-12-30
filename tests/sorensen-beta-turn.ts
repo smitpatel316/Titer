@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeSorensenBeta, parseSorensenBetaText } from "../src/stats/column/sorensen-beta-turn";
+assert.equal(parseSorensenBetaText("10 4 2").ok, true);
+const r = computeSorensenBeta({ sharedA: 10, uniqueB: 4, uniqueC: 2 });
+assert.equal(r.ok, true);
+assert.ok(Math.abs(r.betaSor - 6 / 26) < 1e-12);
+assert.ok(Math.abs(r.betaSim - 2 / 12) < 1e-12);
+assert.ok(Math.abs(r.betaSne - (r.betaSor - r.betaSim)) < 1e-12);
+const nest = computeSorensenBeta({ sharedA: 5, uniqueB: 5, uniqueC: 0 });
+assert.equal(nest.ok, true); assert.ok(Math.abs(nest.betaSim) < 1e-12); assert.ok(Math.abs(nest.betaSne - 5 / 15) < 1e-12);
+assert.equal(computeSorensenBeta({ sharedA: 0, uniqueB: 0, uniqueC: 0 }).ok, false);
+console.log("ok   sorensen-beta-turn tests passed");
