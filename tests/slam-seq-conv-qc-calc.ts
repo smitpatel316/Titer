@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeSlmBgQc, computeSlmIaaMix, computeSlmTcQc } from "../src/lib/slam-seq-conv-qc-calc";
+const m = computeSlmIaaMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 220) < 1e-9);
+const t = computeSlmTcQc({ tcRatePct: 2.8 });
+assert.equal(t.ok, true); assert.ok(t.status.startsWith("PASS"));
+const b = computeSlmBgQc({ nonTcRatePct: 0.08 });
+assert.equal(b.ok, true); assert.ok(b.status.startsWith("PASS"));
+assert.equal(computeSlmBgQc({ nonTcRatePct: 50 }).ok, false);
+console.log("ok   slam-seq-conv-qc-calc tests passed");
