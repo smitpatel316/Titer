@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeClrNtmDose, computeClrQtcGate, computeClrRenalGate } from "../src/lib/clarithromycin-ntm-pk-dosing-calc";
+const d = computeClrNtmDose({ regimen: "daily", weightKg: 65 });
+assert.equal(d.ok, true); assert.equal(d.doseMg, 1000);
+assert.equal(computeClrNtmDose({ regimen: "bad" }).ok, false);
+const r = computeClrRenalGate({ crClMlMin: 22 });
+assert.equal(r.ok, true); assert.ok(r.adjustment.startsWith("REDUCE"));
+const q = computeClrQtcGate({ qtcMs: 430, cypRisk: "none" });
+assert.equal(q.ok, true); assert.ok(q.status.startsWith("PROCEED"));
+assert.equal(computeClrQtcGate({ qtcMs: 430, cypRisk: "bad" }).ok, false);
+assert.equal(computeClrQtcGate({ qtcMs: 900 }).ok, false);
+console.log("ok   clarithromycin-ntm-pk-dosing-calc tests passed");

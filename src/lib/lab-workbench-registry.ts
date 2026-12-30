@@ -6546,6 +6546,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Amikacin NTM 15 mg/kg daily / 25 mg/kg TIW dosing, peak/trough TDM, and audiometry gate.",
     keywords: ["amikacin", "ntm", "mac", "aminoglycoside", "tdm", "audiometry", "pk"],
   },
+  {
+    id: "sokal-sneath5-sim",
+    title: "Sokal-Sneath-5 Similarity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Sokal-Sneath-5 geometric mean conditional similarity a*d/sqrt((a+b)(a+c)(b+d)(c+d)).",
+    keywords: ["sokal", "sneath", "binary", "similarity", "geometric", "contingency"],
+  },
+  {
+    id: "peirce-skill-index",
+    title: "Peirce Skill Score (TSS)",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Peirce Skill Score (Hanssen-Kuipers / True Skill Statistic) a/(a+c) - b/(b+d).",
+    keywords: ["peirce", "tss", "hanssen-kuipers", "skill", "classification", "qc"],
+  },
+  {
+    id: "slam-seq-conv-qc",
+    title: "SLAM-seq Alkylation & T>C QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "SLAM-seq IAA alkylation mix, 4sU T>C conversion rate % QC, and background mismatch QC.",
+    keywords: ["slam-seq", "4su", "iaa", "alkylation", "nascent", "qc"],
+  },
+  {
+    id: "clarithromycin-ntm-pk-dosing",
+    title: "Clarithromycin NTM PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Clarithromycin NTM daily/TIW dosing, CrCl <30 renal reduction gate, and QTc/CYP3A4 gate.",
+    keywords: ["clarithromycin", "macrolide", "ntm", "mac", "qtc", "cyp3a4", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

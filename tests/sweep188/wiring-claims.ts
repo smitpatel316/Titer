@@ -34,19 +34,19 @@ const NEW_TOOLS = [
   "her2-fish-ratio", "pet-suv-percist",
 ];
 
-check("registry = hub dispatch = MCP cases/examples (812, kind-consistent)", () => {
+check("registry = hub dispatch = MCP cases/examples (816, kind-consistent)", () => {
   const ids = WORKBENCH_TOOLS.map((t) => t.id);
-  assert.equal(ids.length, 812);
-  assert.equal(new Set(ids).size, 812);
+  assert.equal(ids.length, 816);
+  assert.equal(new Set(ids).size, 816);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const panelCases = [...hub.matchAll(/case "([^\"]+)":/g)].map((m) => m[1]);
   const dialogMounts = [...hub.matchAll(/openDialogId === "([^\"]+)"/g)].map((m) => m[1]);
-  assert.equal(panelCases.length, 435, "hub panel cases");
-  assert.equal(dialogMounts.length, 377, "hub dialog mounts");
+  assert.equal(panelCases.length, 437, "hub panel cases");
+  assert.equal(dialogMounts.length, 379, "hub dialog mounts");
   const calc = src("src/lib/workbench-calculator.ts");
   const mcpCases = [...calc.matchAll(/case "([^\"]+)":/g)].map((m) => m[1]);
-  assert.equal(mcpCases.length, 812, "MCP adapter cases");
-  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 812, "MCP examples");
+  assert.equal(mcpCases.length, 816, "MCP adapter cases");
+  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 816, "MCP examples");
   const panelIds = WORKBENCH_TOOLS.filter((t) => t.kind === "panel").map((t) => t.id);
   const dialogIds = WORKBENCH_TOOLS.filter((t) => t.kind === "dialog").map((t) => t.id);
   assert.deepEqual([...panelCases].sort(), [...panelIds].sort(), "hub panel cases set-equal registry panels");
@@ -79,8 +79,8 @@ check("mode typos in Batches 108-111 dialogs fail loudly", () => {
 
 check("caps, finite guards and header-swallow refusals hold", () => {
   assert.ok(!computeCliffDelta({
-    a: Array.from({ length: 8120 }, (_, i) => i),
-    b: Array.from({ length: 8120 }, (_, i) => i),
+    a: Array.from({ length: 8160 }, (_, i) => i),
+    b: Array.from({ length: 8160 }, (_, i) => i),
   }).ok, "cliff-delta pairwise cap");
   assert.ok(!computeQ3dLimit({ dailyDoseG: 1e-308, pdeUgDay: 1e308 }).ok, "q3d finite guard");
   assert.ok(!computeSuv({ activityKbqMl: 1e308, injectedMbq: 1e-308, weightKg: 1e308 }).ok, "suv finite guard");
