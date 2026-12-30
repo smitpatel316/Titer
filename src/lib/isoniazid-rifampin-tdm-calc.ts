@@ -77,10 +77,11 @@ export function computeTbWeightBand(input: {
   if (!Number.isFinite(w) || w < 25) {
     return { ok: false, error: "Adult weight band requires weightKg >= 25 kg." };
   }
-  const [inhMg, rifMg] =
-    w < 55 ? [300, 450]
-      : w <= 70 ? [300, 600]
-      : [300, 600];
+  // sweep196: flat bands overdosed light adults (25 kg -> RIF 450 mg =
+  // 18 mg/kg) and the >70 branch was dead. Use standard mg/kg with caps:
+  // INH 5 mg/kg (max 300), RIF 10 mg/kg (max 600).
+  const inhMg = Math.min(300, Math.round(5 * w));
+  const rifMg = Math.min(600, Math.round(10 * w));
   const tableData: TableData = {
     columns: ["Adult TB Weight Band", "Daily Dose"],
     rows: [

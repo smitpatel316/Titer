@@ -36,25 +36,27 @@ export function computeRenyiDivergenceDiscrete(input: { distP: number[]; distQ: 
     return { ok: false, error: "Provide two equal-length arrays (>=2) of strictly positive finite weights." };
   }
   if (!Number.isFinite(alpha) || alpha <= 0) return { ok: false, error: "Order alpha must be finite and > 0." };
-  const sp = distP.reduce((s, v) => s + v, 0);
-  const sq = distQ.reduce((s, v) => s + v, 0);
+  const mp = distP.reduce((m, v) => Math.max(m, v), 0);
+  const mq = distQ.reduce((m, v) => Math.max(m, v), 0);
+  const sp = distP.reduce((s, v) => s + v / mp, 0);
+  const sq = distQ.reduce((s, v) => s + v / mq, 0);
   let bc = 0;
   let maxRatio = 0;
   let dAlphaNats = 0;
   for (let i = 0; i < distP.length; i++) {
-    const p = distP[i] / sp; const q = distQ[i] / sq;
+    const p = distP[i] / mp / sp; const q = distQ[i] / mq / sq;
     bc += Math.sqrt(p * q);
     if (p / q > maxRatio) maxRatio = p / q;
   }
   if (Math.abs(alpha - 1) < 1e-6) {
     for (let i = 0; i < distP.length; i++) {
-      const p = distP[i] / sp; const q = distQ[i] / sq;
+      const p = distP[i] / mp / sp; const q = distQ[i] / mq / sq;
       dAlphaNats += p * Math.log(p / q);
     }
   } else {
     let s = 0;
     for (let i = 0; i < distP.length; i++) {
-      const p = distP[i] / sp; const q = distQ[i] / sq;
+      const p = distP[i] / mp / sp; const q = distQ[i] / mq / sq;
       s += Math.pow(p, alpha) * Math.pow(q, 1 - alpha);
     }
     dAlphaNats = Math.log(s) / (alpha - 1);

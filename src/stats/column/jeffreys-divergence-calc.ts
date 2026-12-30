@@ -24,10 +24,11 @@ export function computeJeffreysDivergence(input: { distP: number[]; distQ: numbe
   if (!Array.isArray(distP) || !Array.isArray(distQ) || distP.length < 2 || distP.length !== distQ.length || distP.some((v) => !Number.isFinite(v) || v <= 0) || distQ.some((v) => !Number.isFinite(v) || v <= 0)) {
     return { ok: false, error: "Provide two equal-length arrays (>=2) of strictly positive finite weights." };
   }
-  const sp = distP.reduce((s, v) => s + v, 0), sq = distQ.reduce((s, v) => s + v, 0);
+  const mp = distP.reduce((m, v) => Math.max(m, v), 0), mq = distQ.reduce((m, v) => Math.max(m, v), 0);
+  const sp = distP.reduce((s, v) => s + v / mp, 0), sq = distQ.reduce((s, v) => s + v / mq, 0);
   let psiNats = 0, topVal = -1, topBinIndex = 1;
   for (let i = 0; i < distP.length; i++) {
-    const p = distP[i] / sp, q = distQ[i] / sq;
+    const p = distP[i] / mp / sp, q = distQ[i] / mq / sq;
     const c = (p - q) * Math.log(p / q);
     psiNats += c;
     if (c > topVal) { topVal = c; topBinIndex = i + 1; }

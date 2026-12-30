@@ -64,7 +64,7 @@ export function computeBhattacharyyaDistance(input: {
     return { ok: false, error: "Both groups must have strictly positive variance." };
   }
   const meanTerm = 0.25 * Math.pow(a.m - b.m, 2) / (a.v + b.v);
-  const varTerm = 0.5 * Math.log(0.5 * (a.v / b.v + b.v / a.v + 2));
+  const varTerm = 0.5 * Math.log((a.v + b.v) / (2 * Math.sqrt(a.v * b.v))); // sweep196: was 0.5*ln(0.5*(vA/vB+vB/vA+2)), giving D=0.347 for identical distributions
   const distance = meanTerm + varTerm;
   const coefficient = Math.exp(-distance);
   const bayesErrorBound = 0.5 * coefficient;

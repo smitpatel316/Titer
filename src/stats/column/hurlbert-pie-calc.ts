@@ -19,7 +19,7 @@ export function parseHurlbertPieText(raw: string): Result<{ counts: number[] }> 
 }
 
 export function computeHurlbertPie(input: { counts: number[] }): Result<{
-  pie: number; simpsonD: number; effectiveSpecies: number; sObs: number; totalN: number; tableData: TableData;
+  pie: number; simpsonD: number; effectiveSpecies: number | null; sObs: number; totalN: number; tableData: TableData;
 }> {
   const counts = input?.counts;
   if (!Array.isArray(counts) || counts.length < 2 || counts.some((v) => !Number.isFinite(v) || !Number.isInteger(v) || v < 0)) {
@@ -29,11 +29,11 @@ export function computeHurlbertPie(input: { counts: number[] }): Result<{
   const totalN = pos.reduce((s, c) => s + c, 0);
   if (pos.length < 2 || totalN < 2) return { ok: false, error: "Require >=2 positive taxa and total N >= 2." };
   const simpsonD = pos.reduce((s, c) => { const p = c / totalN; return s + p * p; }, 0);
-  const pie = (totalN / (totalN - 1)) * (1 - simpsonD);
-  if (!Number.isFinite(pie) || pie >= 1) {
-    return { ok: false, error: "PIE is >= 1 (all individuals distinct singletons); effective species 1/(1-PIE) is undefined." };
-  }
-  const effectiveSpecies = 1 / (1 - pie);
+  const pieRaw = (totalN / (totalN - 1)) * (1 - simpsonD);
+  const pie = Math.min(1, pieRaw);
+  // All-singleton samples give PIE = 1 exactly; that is a valid
+  // result, only ENS = 1/(1-PIE) is undefined there.
+  const effectiveSpecies: number | null = pie >= 1 ? null : 1 / (1 - pie);
   return finiteOk({
     ok: true, pie, simpsonD, effectiveSpecies, sObs: pos.length, totalN,
     tableData: {
@@ -41,7 +41,7 @@ export function computeHurlbertPie(input: { counts: number[] }): Result<{
       rows: [
         ["PIE", pie.toFixed(4), "Unbiased Gini-Simpson"],
         ["Simpson D", simpsonD.toFixed(4), "sum(p_i^2)"],
-        ["ENS_PIE", effectiveSpecies.toFixed(3), "1 / (1 - PIE)"],
+        ["ENS_PIE", effectiveSpecies === null ? "undefined (PIE = 1)" : effectiveSpecies.toFixed(3), "1 / (1 - PIE)"],
       ],
     },
   });

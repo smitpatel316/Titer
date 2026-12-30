@@ -11,7 +11,7 @@ export function parseWhittakerText(raw: string): Result<{ gamma: number; siteAlp
     return { ok: false, error: "Gamma and all site alphas must be positive integers." };
   }
   const [gamma, ...siteAlphas] = vals;
-  const maxA = Math.max(...siteAlphas);
+  const maxA = siteAlphas.reduce((m, v) => Math.max(m, v), -Infinity);
   const sumA = siteAlphas.reduce((s, a) => s + a, 0);
   if (gamma < maxA || gamma > sumA) return { ok: false, error: `Gamma must lie in [${maxA}, ${sumA}].` };
   return { ok: true, gamma, siteAlphas };
@@ -28,7 +28,7 @@ export function computeWhittakerBeta(input: { gamma: number; siteAlphas: number[
   if (!Array.isArray(siteAlphas) || siteAlphas.length < 2 || siteAlphas.some((a) => !Number.isFinite(a) || !Number.isInteger(a) || a < 1)) {
     return { ok: false, error: "Provide at least 2 positive finite integer site alphas." };
   }
-  const maxA = Math.max(...siteAlphas);
+  const maxA = siteAlphas.reduce((m, v) => Math.max(m, v), -Infinity);
   const sumA = siteAlphas.reduce((s, a) => s + a, 0);
   if (gamma < maxA || gamma > sumA) return { ok: false, error: `Gamma must lie in [${maxA}, ${sumA}].` };
   const meanAlpha = sumA / siteAlphas.length;

@@ -35,20 +35,24 @@ export function computeClsiEp33DriftVerify(input: { values: number[]; allowableD
     return { ok: false, error: "Allowable drift limit (%) must be finite and > 0." };
   }
   const n = values.length;
-  const meanY = values.reduce((s, v) => s + v, 0) / n;
-  if (!Number.isFinite(meanY) || meanY === 0) {
+  const scale = values.reduce((m, v) => Math.max(m, Math.abs(v)), 0) || 1;
+  const scaled = values.map((v) => v / scale);
+  const meanYScaled = scaled.reduce((s, v) => s + v, 0) / n;
+  const meanY = meanYScaled * scale;
+  if (!Number.isFinite(meanY) || meanYScaled === 0) {
     return { ok: false, error: "Mean measurement is zero; percent drift is undefined." };
   }
   const meanX = (n - 1) / 2;
   let sxy = 0, sxx = 0;
   for (let i = 0; i < n; i++) {
     const dx = i - meanX;
-    sxy += dx * (values[i] - meanY);
+    sxy += dx * (scaled[i] - meanYScaled);
     sxx += dx * dx;
   }
-  const slopePerRun = sxy / sxx;
+  const slopeScaled = sxy / sxx;
+  const slopePerRun = slopeScaled * scale;
   const totalDrift = slopePerRun * (n - 1);
-  const driftPct = (Math.abs(totalDrift) / Math.abs(meanY)) * 100;
+  const driftPct = (Math.abs(slopeScaled * (n - 1)) / Math.abs(meanYScaled)) * 100;
   const verdict: Ep33DriftResult["verdict"] = driftPct <= limit ? "Pass" : "Fail (Exceeds Limit)";
   const tableData: TableData = {
     columns: ["CLSI EP33 Drift Metric", "Value", "Notes"],

@@ -14,8 +14,8 @@ export function computeFidaxoRegimen(input: { regimen?: "standard" | "extended" 
 export function computeFidaxoCourseTabs(input: { days?: number; dosesPerDay?: number; mgPerDose?: number }): Result<{ totalTabs: number; tableData: TableData }> {
   const d = input?.days ?? 10; const dpd = input?.dosesPerDay ?? 2; const mg = input?.mgPerDose ?? 200;
   if (![d, dpd, mg].every(Number.isFinite) || d <= 0 || dpd <= 0 || mg <= 0) return { ok: false, error: "Days, doses/day, and mg/dose must be > 0." };
-  const totalTabs = (d * dpd * mg) / 200;
-  return finiteOk({ ok: true, totalTabs, tableData: { columns: ["Fidaxomicin Course", "Value"], rows: [["200 mg Tablets Needed", totalTabs.toFixed(1)]] } });
+  const totalTabs = Math.ceil((d * dpd * mg) / 200 - 1e-9);
+  return finiteOk({ ok: true, totalTabs, tableData: { columns: ["Fidaxomicin Course", "Value"], rows: [["200 mg Tablets Needed (whole)", String(totalTabs)]] } });
 }
 
 export function computeFidaxoFecalMic(input: { fecalConcUgG?: number; micUgMl?: number }): Result<{ ratio: number; tableData: TableData }> {

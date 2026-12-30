@@ -22,7 +22,7 @@ export function computeMnaseMonoFraction(input: {
   totalReads: number;
 }): Result<MnaseMonoResult> {
   const { monoReads, totalReads } = input ?? {};
-  if (![monoReads, totalReads].every(Number.isFinite) || monoReads < 0 || totalReads <= 0 || monoReads > totalReads) {
+  if (![monoReads, totalReads].every(Number.isFinite) || monoReads < 0 || totalReads <= 0 || monoReads > totalReads || !Number.isInteger(monoReads) || !Number.isInteger(totalReads)) {
     return { ok: false, error: "Require 0 <= monoReads <= totalReads and totalReads > 0." };
   }
   const monoFractionPct = (monoReads / totalReads) * 100;

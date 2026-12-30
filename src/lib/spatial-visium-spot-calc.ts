@@ -28,7 +28,7 @@ export function computeVisiumSpotCoverage(input: {
   if (
     !Number.isFinite(tissueAreaMm2) || tissueAreaMm2 <= 0 ||
     !Number.isFinite(captureAreaMm2) || captureAreaMm2 <= 0 ||
-    !Number.isFinite(totalSpots) || totalSpots <= 0
+    !Number.isFinite(totalSpots) || totalSpots <= 0 || !Number.isInteger(totalSpots)
   ) {
     return { ok: false, error: "Require tissue area, capture area, and total spots > 0." };
   }
@@ -55,7 +55,7 @@ export function computeVisiumReadBudget(input: {
 }): Result<VisiumReadResult> {
   const spotsUnderTissue = input?.spotsUnderTissue;
   const readsPerSpot = input?.readsPerSpot ?? 50000;
-  if (!Number.isFinite(spotsUnderTissue) || spotsUnderTissue <= 0 || !Number.isFinite(readsPerSpot) || readsPerSpot <= 0) {
+  if (!Number.isFinite(spotsUnderTissue) || spotsUnderTissue <= 0 || !Number.isInteger(spotsUnderTissue) || !Number.isFinite(readsPerSpot) || readsPerSpot <= 0) {
     return { ok: false, error: "Require spots under tissue and reads per spot > 0." };
   }
   const totalReadsM = (spotsUnderTissue * readsPerSpot) / 1e6;

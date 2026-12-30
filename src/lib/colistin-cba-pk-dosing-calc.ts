@@ -39,6 +39,7 @@ export function computeColistinLoadCba(input: {
 }
 
 export interface ColistinMaintResult {
+  rawDailyCbaMg: number;
   dailyCbaMg: number;
   q12hCbaMg: number;
   tableData: TableData;
@@ -53,16 +54,20 @@ export function computeColistinMaintCrcl(input: {
   if (!Number.isFinite(crclMlMin) || crclMlMin < 0 || !Number.isFinite(cssAvgMgL) || cssAvgMgL <= 0) {
     return { ok: false, error: "Require CrCl >= 0 mL/min and target Css,avg > 0 mg/L." };
   }
-  const dailyCbaMg = cssAvgMgL * (1.5 * crclMlMin + 30);
+  const rawDailyCbaMg = cssAvgMgL * (1.5 * crclMlMin + 30);
+  // sweep196: cap at the consensus maximum 360 mg CBA/day; the raw
+  // formula is unbounded in CrCl/Css (e.g. CrCl 300 -> 960 mg/day).
+  const dailyCbaMg = Math.min(360, rawDailyCbaMg);
   const q12hCbaMg = dailyCbaMg / 2;
   const tableData: TableData = {
     columns: ["Colistin Daily Maintenance (CBA)", "Value"],
     rows: [
-      ["Total Daily Dose", `${dailyCbaMg.toFixed(1)} mg CBA/day`],
+      ["Uncapped Formula Dose", `${rawDailyCbaMg.toFixed(1)} mg CBA/day`],
+      ["Total Daily Dose (cap 360)", `${dailyCbaMg.toFixed(1)} mg CBA/day`],
       ["Split q12h Dose", `${q12hCbaMg.toFixed(1)} mg CBA q12h`],
     ],
   };
-  return finiteOk({ ok: true, dailyCbaMg, q12hCbaMg, tableData });
+  return finiteOk({ ok: true, rawDailyCbaMg, dailyCbaMg, q12hCbaMg, tableData });
 }
 
 export interface ColistinMuResult {

@@ -32,12 +32,14 @@ export function computeTotalVariationDistance(input: { distP: number[]; distQ: n
   if (!Array.isArray(distP) || !Array.isArray(distQ) || distP.length < 2 || distP.length !== distQ.length || distP.some((v) => !Number.isFinite(v) || v < 0) || distQ.some((v) => !Number.isFinite(v) || v < 0)) {
     return { ok: false, error: "Provide two equal-length arrays (>=2) of non-negative finite weights." };
   }
-  const sumP = distP.reduce((s, v) => s + v, 0);
-  const sumQ = distQ.reduce((s, v) => s + v, 0);
-  if (sumP <= 0 || sumQ <= 0) return { ok: false, error: "Both distributions must have positive total weight." };
+  const mp = distP.reduce((m, v) => Math.max(m, v), 0);
+  const mq = distQ.reduce((m, v) => Math.max(m, v), 0);
+  if (mp <= 0 || mq <= 0) return { ok: false, error: "Both distributions must have positive total weight." };
+  const sumP = distP.reduce((s, v) => s + v / mp, 0);
+  const sumQ = distQ.reduce((s, v) => s + v / mq, 0);
   let sumAbs = 0, lInfGap = 0;
   for (let i = 0; i < distP.length; i++) {
-    const gap = Math.abs(distP[i] / sumP - distQ[i] / sumQ);
+    const gap = Math.abs(distP[i] / mp / sumP - distQ[i] / mq / sumQ);
     sumAbs += gap;
     if (gap > lInfGap) lInfGap = gap;
   }

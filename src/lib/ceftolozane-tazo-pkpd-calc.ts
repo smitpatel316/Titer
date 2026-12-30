@@ -14,18 +14,27 @@ export function computeCeftoloFtMic(input: { doseG: number; intervalHr: number; 
   const rate = ceftMg / infusionHr;
   const cmaxFree = (rate / clLh) * ((1 - Math.exp(-keHr * infusionHr)) / (1 - Math.exp(-keHr * intervalHr))) * fu;
   const cminFree = cmaxFree * Math.exp(-keHr * (intervalHr - infusionHr));
+  const cssFree = (rate / clLh) * fu;
   let ftAboveMicPct = 0;
   if (cminFree >= micMgL) ftAboveMicPct = 100;
-  else if (cmaxFree > micMgL) ftAboveMicPct = Math.min(100, Math.max(0, ((infusionHr + Math.log(cmaxFree / micMgL) / keHr) / intervalHr) * 100));
+  else if (cmaxFree > micMgL) {
+    const tUpHr = Math.log((cssFree - cminFree) / (cssFree - micMgL)) / keHr;
+    const tDownHr = Math.log(cmaxFree / micMgL) / keHr;
+    ftAboveMicPct = Math.min(100, Math.max(0, (((infusionHr - tUpHr) + tDownHr) / intervalHr) * 100));
+  }
   return finiteOk({ ok: true, keHr, halfLifeHr, ftAboveMicPct, tableData: { columns: ["C/T PK/PD Metric", "Value"], rows: [["ke / t½", `${keHr.toFixed(3)} h⁻¹ / ${halfLifeHr.toFixed(2)} h`], ["fT > MIC (%)", `${ftAboveMicPct.toFixed(1)}%`]] } });
 }
 export function computeCeftoloRenalDose(input: { crclMlMin: number; indication?: "pneumonia" | "cuti" }): Result<{ recommendedRegimen: string; tableData: TableData }> {
   const c = input?.crclMlMin; const ind = input?.indication ?? "pneumonia";
+  // Sweep196: an indication typo must not silently take the cUTI
+  // branch (half the pneumonia dose) via the ternary else.
+  if (ind !== "pneumonia" && ind !== "cuti") return { ok: false, error: `Unknown indication "${String(ind)}".` };
   if (!Number.isFinite(c) || c < 0) return { ok: false, error: "CrCl must be finite and >= 0." };
+  if (ind !== "pneumonia" && ind !== "cuti") return { ok: false, error: `Unknown indication "${String(ind)}".` };
   const recommendedRegimen = ind === "pneumonia"
-    ? (c > 50 ? "3 g q8h" : c >= 30 ? "1.5 g q8h" : c >= 15 ? "750 mg q8h" : "2.25 g load then 450 mg q8h")
-    : (c > 50 ? "1.5 g q8h" : c >= 30 ? "750 mg q8h" : c >= 15 ? "375 mg q8h" : "750 mg load then 150 mg q8h");
-  return finiteOk({ ok: true, recommendedRegimen, tableData: { columns: ["C/T Renal Band", "Regimen"], rows: [[`CrCl ${c.toFixed(0)} (${ind})`, recommendedRegimen]] } });
+    ? (c > 50 ? "3 g q8h" : c >= 30 ? "1.5 g q8h" : c >= 15 ? "750 mg q8h" : "ESRD on HD: 2.25 g load then 450 mg q8h")
+    : (c > 50 ? "1.5 g q8h" : c >= 30 ? "750 mg q8h" : c >= 15 ? "375 mg q8h" : "ESRD on HD: 750 mg load then 150 mg q8h");
+  return finiteOk({ ok: true, recommendedRegimen, tableData: { columns: ["C/T Renal Band", "Regimen"], rows: [[`CrCl ${Number(c.toFixed(2))} (${ind})`, recommendedRegimen]] } });
 }
 export function computeCeftoloInfusionRate(input: { bagVolumeMl: number; durationHr: number }): Result<{ rateMlHr: number; tableData: TableData }> {
   const { bagVolumeMl, durationHr } = input ?? {};

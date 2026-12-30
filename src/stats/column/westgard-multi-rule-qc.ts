@@ -47,7 +47,7 @@ export function computeWestgardMultiRuleQc(input: {
   let ruleR4s = false;
   for (let i = 1; i < n; i++) {
     if ((z[i] > 2 && z[i - 1] > 2) || (z[i] < -2 && z[i - 1] < -2)) rule22s = true;
-    if (Math.abs(z[i] - z[i - 1]) > 4) ruleR4s = true;
+    if ((z[i] > 2 && z[i - 1] < -2) || (z[i] < -2 && z[i - 1] > 2)) ruleR4s = true; // sweep196: R_4s is one value >+2s and the other <-2s, not any >4s jump (e.g. 4.5 -> 0.4)
   }
   let rule41s = false;
   for (let i = 3; i < n; i++) {

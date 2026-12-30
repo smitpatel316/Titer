@@ -18,9 +18,14 @@ export function computeAztreonamFtMic(input: { doseG: number; intervalHr: number
   const rate = (doseG * 1000) / infusionHr;
   const cmaxFree = (rate / clLh) * ((1 - Math.exp(-keHr * infusionHr)) / (1 - Math.exp(-keHr * intervalHr))) * fu;
   const cminFree = cmaxFree * Math.exp(-keHr * (intervalHr - infusionHr));
+  const cssFree = (rate / clLh) * fu;
   let ftAboveMicPct = 0;
   if (cminFree >= micMgL) ftAboveMicPct = 100;
-  else if (cmaxFree > micMgL) ftAboveMicPct = Math.min(100, Math.max(0, ((infusionHr + Math.log(cmaxFree / micMgL) / keHr) / intervalHr) * 100));
+  else if (cmaxFree > micMgL) {
+    const tUpHr = Math.log((cssFree - cminFree) / (cssFree - micMgL)) / keHr;
+    const tDownHr = Math.log(cmaxFree / micMgL) / keHr;
+    ftAboveMicPct = Math.min(100, Math.max(0, (((infusionHr - tUpHr) + tDownHr) / intervalHr) * 100));
+  }
   const tableData: TableData = { columns: ["Aztreonam PK/PD Metric", "Value"], rows: [["ke / t½", `${keHr.toFixed(3)} h⁻¹ / ${halfLifeHr.toFixed(2)} h`], ["fT > MIC (%)", `${ftAboveMicPct.toFixed(1)}%`]] };
   return finiteOk({ ok: true, keHr, halfLifeHr, ftAboveMicPct, tableData });
 }
@@ -29,7 +34,7 @@ export function computeAztreonamRenalDose(input: { crclMlMin: number }): Result<
   const c = input?.crclMlMin;
   if (!Number.isFinite(c) || c < 0) return { ok: false, error: "CrCl must be finite and >= 0 mL/min." };
   const recommendedRegimen = c > 30 ? "2 g q8h (load 2 g)" : c >= 10 ? "1 g q8h (50% maint)" : "500 mg q8h (25% maint)";
-  const tableData: TableData = { columns: ["Aztreonam Renal Band", "Regimen"], rows: [[`CrCl ${c.toFixed(0)} mL/min`, recommendedRegimen]] };
+  const tableData: TableData = { columns: ["Aztreonam Renal Band", "Regimen"], rows: [[`CrCl ${Number(c.toFixed(2))} mL/min`, recommendedRegimen]] };
   return finiteOk({ ok: true, recommendedRegimen, tableData });
 }
 

@@ -47,6 +47,7 @@ export function computePosaconazoleTrough(input: {
 }
 
 export interface PosaconazoleDoseAdjResult {
+  rawSuggestedDoseMg: number;
   suggestedDoseMg: number;
   ratio: number;
   nonlinearCaution: boolean;
@@ -63,18 +64,23 @@ export function computePosaconazoleDoseAdj(input: {
     return { ok: false, error: "Current dose, measured trough, and target trough must be finite and > 0." };
   }
   const ratio = targetMgL / cminMgL;
-  const suggestedDoseMg = doseMg * ratio;
+  const rawSuggestedDoseMg = doseMg * ratio;
+  // sweep196: cap the suggested dose at 300 mg/day (standard DR-tablet/IV
+  // maximum); the raw proportion is unbounded as trough -> 0
+  // (300 mg at Cmin 0.01 targeting 1.0 suggested 30,000 mg/day).
+  const suggestedDoseMg = Math.min(300, rawSuggestedDoseMg);
   const nonlinearCaution = ratio > 2 || ratio < 0.5;
 
   const tableData: TableData = {
     columns: ["Posaconazole Dose Adjustment", "Value"],
     rows: [
       ["Proportional Ratio", `${ratio.toFixed(2)}x`],
-      ["Suggested Daily Dose", `${suggestedDoseMg.toFixed(0)} mg/day`],
+      ["Uncapped Proportion", `${rawSuggestedDoseMg.toFixed(0)} mg/day`],
+      ["Suggested Daily Dose (cap 300)", `${suggestedDoseMg.toFixed(0)} mg/day`],
       ["PK Caution", nonlinearCaution ? "Large adjustment; verify absorption/formulation" : "Within linear check range"],
     ],
   };
-  return finiteOk({ ok: true, suggestedDoseMg, ratio, nonlinearCaution, tableData });
+  return finiteOk({ ok: true, rawSuggestedDoseMg, suggestedDoseMg, ratio, nonlinearCaution, tableData });
 }
 
 export interface ItraconazoleSumResult {

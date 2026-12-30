@@ -3,7 +3,7 @@ import { computePiptazoFtMic, computePiptazoInfusionRate, computePiptazoRenalDos
 
 const ft = computePiptazoFtMic({ doseG: 4.5, intervalHr: 8, infusionHr: 4, crclMlMin: 80, weightKg: 70, micMgL: 16 });
 assert.equal(ft.ok, true);
-assert.ok(ft.ftAboveMicPct > 80);
+assert.ok(Math.abs(ft.ftAboveMicPct - 79.52) < 0.1); // sweep196 up-crossing correction (was >80 crediting whole infusion)
 
 const ren = computePiptazoRenalDose({ crclMlMin: 30 });
 assert.equal(ren.ok, true);

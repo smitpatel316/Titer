@@ -22,6 +22,7 @@ export function computeDripRnasehEnrichment(input: { ipPctInput: number; rnasehP
 export function computeDripGcSkew(input: { gCount: number; cCount: number }): Result<{ gcSkew: number; tableData: TableData }> {
   const g = input?.gCount; const c = input?.cCount;
   if (![g, c].every(Number.isFinite) || g < 0 || c < 0 || g + c <= 0) return { ok: false, error: "Require non-negative G and C counts with G + C > 0." };
-  const gcSkew = (g - c) / (g + c);
+  const mx = Math.max(g, c);
+  const gcSkew = (g / mx - c / mx) / (g / mx + c / mx);
   return finiteOk({ ok: true, gcSkew, tableData: { columns: ["DRIP-seq GC-Skew", "Value"], rows: [["(G - C) / (G + C)", gcSkew.toFixed(4)]] } });
 }

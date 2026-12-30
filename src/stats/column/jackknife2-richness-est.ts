@@ -30,7 +30,7 @@ export function computeJackknife2Richness(input: { sObs: number; q1: number; q2:
   const jack1 = sObs + (q1 * (k - 1)) / k;
   const jack2 = sObs + (q1 * (2 * k - 3)) / k - (q2 * (k - 2) * (k - 2)) / (k * (k - 1));
   if (!Number.isFinite(jack2) || jack2 <= 0) return { ok: false, error: "Jackknife-2 estimate must be positive." };
-  const completenessPct = (sObs / jack2) * 100;
+  const completenessPct = Math.min(100, (sObs / jack2) * 100);
   return finiteOk({
     ok: true, jack2, jack1, completenessPct,
     tableData: {

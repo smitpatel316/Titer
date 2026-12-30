@@ -43,8 +43,9 @@ export function computeMmdRbfTwoSample(input: { groupA: number[]; groupB: number
   dists.sort((a, b) => a - b);
   const mid = Math.floor(dists.length / 2);
   const sigma = dists.length % 2 === 1 ? dists[mid] : 0.5 * (dists[mid - 1] + dists[mid]);
-  const inv2s2 = 1 / (2 * sigma * sigma);
-  const k = (x: number, y: number) => Math.exp(-(x - y) * (x - y) * inv2s2);
+  // (x-y)/sigma form: sigma^2 over/underflows at extreme scales even
+  // though the kernel value is scale-invariant.
+  const k = (x: number, y: number) => { const z = (x - y) / sigma; return Math.exp(-0.5 * z * z); };
   const m = groupA.length, n = groupB.length;
   let sumXX = 0, sumYY = 0, sumXY = 0;
   for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) if (i !== j) sumXX += k(groupA[i], groupA[j]);

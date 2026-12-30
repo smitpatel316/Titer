@@ -38,12 +38,19 @@ export function computeBowmanShentonNormality(input: {
     return { ok: false, error: "Provide at least 8 finite observations." };
   }
   const n = values.length;
+  // sweep196: scale by max |value| before summing; raw sum overflows to
+  // Infinity for values near 1e308, falsely reporting zero variance.
+  const rawScale = values.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  if (!Number.isFinite(rawScale) || rawScale === 0) {
+    return { ok: false, error: "Sample variance is zero; normality test is undefined." };
+  }
+  const scaled = values.map((v) => v / rawScale);
   let mean = 0;
-  for (const v of values) mean += v;
+  for (const v of scaled) mean += v;
   mean /= n;
   // Scale by max |x - mean| for overflow safety at extreme magnitudes.
   let maxAbs = 0;
-  for (const v of values) {
+  for (const v of scaled) {
     const d = Math.abs(v - mean);
     if (d > maxAbs) maxAbs = d;
   }
@@ -51,7 +58,7 @@ export function computeBowmanShentonNormality(input: {
     return { ok: false, error: "Sample variance is zero; normality test is undefined." };
   }
   let m2 = 0, m3 = 0, m4 = 0;
-  for (const v of values) {
+  for (const v of scaled) {
     const z = (v - mean) / maxAbs;
     const z2 = z * z;
     m2 += z2;

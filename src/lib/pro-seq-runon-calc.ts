@@ -30,7 +30,7 @@ export function computeProseqBiotinNtp(input: {
   const overage = 1.1;
   const totalVolumeUl = nReactions * rxnVolumeUl * overage;
   const nroBufferUl = totalVolumeUl * 0.5;
-  const biotinNtpUlEach = nReactions * 2.5 * overage;
+  const biotinNtpUlEach = nReactions * 2.5 * (rxnVolumeUl / 100) * overage; // sweep196: scale per-100uL volume with rxnVolumeUl
   const tableData: TableData = {
     columns: ["PRO-seq 4-Biotin-NTP Mix (1.1x)", "Volume"],
     rows: [
@@ -52,7 +52,7 @@ export function computeProseqSpikeinNorm(input: {
   sampleSpikeReads: number;
 }): Result<ProseqSpikeResult> {
   const { refSpikeReads, sampleSpikeReads } = input ?? {};
-  if (![refSpikeReads, sampleSpikeReads].every(Number.isFinite) || refSpikeReads <= 0 || sampleSpikeReads <= 0) {
+  if (![refSpikeReads, sampleSpikeReads].every(Number.isFinite) || refSpikeReads <= 0 || sampleSpikeReads <= 0 || !Number.isInteger(refSpikeReads) || !Number.isInteger(sampleSpikeReads)) {
     return { ok: false, error: "Reference and sample spike-in reads must be finite and > 0." };
   }
   const scaleFactor = refSpikeReads / sampleSpikeReads;

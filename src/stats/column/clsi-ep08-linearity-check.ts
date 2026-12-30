@@ -37,26 +37,39 @@ export function computeClsiEp08LinearityCheck(input: { pairs: XyPair[]; limitPct
   }
   if (!Number.isFinite(limitPct) || limitPct <= 0) return { ok: false, error: "Nonlinearity limit (%) must be > 0." };
   const n = pairs.length;
-  const mx = pairs.reduce((s, p) => s + p.x, 0) / n;
-  const my = pairs.reduce((s, p) => s + p.y, 0) / n;
-  let sxx = 0, sxy = 0; for (const p of pairs) { sxx += (p.x - mx) ** 2; sxy += (p.x - mx) * (p.y - my); }
-  if (sxx <= 0) return { ok: false, error: "X values must vary." };
-  const slope = sxy / sxx; const intercept = my - slope * mx;
-  // Fit quadratic in centered u = x - mx for stability.
+  // Work in scaled coordinates: the absolute 1e-12 pivot in solve3 and
+  // an absolute denominator floor made the verdict depend on the units
+  // of x/y (tiny-scale data read as singular, or deviation understated
+  // into a false Pass).
+  const x0 = pairs[0].x;
+  const xScale = pairs.reduce((m, p) => Math.max(m, Math.abs(p.x - x0)), 0);
+  if (xScale <= 0) return { ok: false, error: "X values must vary." };
+  const yScale = pairs.reduce((m, p) => Math.max(m, Math.abs(p.y)), 0) || 1;
+  const us = pairs.map((p) => (p.x - x0) / xScale);
+  const ys = pairs.map((p) => p.y / yScale);
+  const mu = us.reduce((s, u) => s + u, 0) / n;
+  const my = ys.reduce((s, y) => s + y, 0) / n;
+  let suu = 0, suyLin = 0;
+  for (let i = 0; i < n; i++) { suu += (us[i] - mu) ** 2; suyLin += (us[i] - mu) * (ys[i] - my); }
+  const slopeScaled = suyLin / suu;
+  const slope = slopeScaled * (yScale / xScale);
+  const intercept = yScale * (my - slopeScaled * mu) - slope * x0;
+  // Fit quadratic in centered scaled u for stability.
   let su2 = 0, su3 = 0, su4 = 0, sy = 0, suy = 0, su2y = 0;
-  for (const p of pairs) {
-    const u = p.x - mx, u2 = u * u;
+  for (let i = 0; i < n; i++) {
+    const u = us[i] - mu, u2 = u * u;
     su2 += u2; su3 += u2 * u; su4 += u2 * u2;
-    sy += p.y; suy += u * p.y; su2y += u2 * p.y;
+    sy += ys[i]; suy += u * ys[i]; su2y += u2 * ys[i];
   }
   const coef = solve3([[n, 0, su2], [0, su2, su3], [su2, su3, su4]], [sy, suy, su2y]);
   if (!coef) return { ok: false, error: "Design matrix is singular (need >=3 distinct x levels)." };
   let maxRelDevPct = 0;
-  for (const p of pairs) {
-    const u = p.x - mx;
-    const yLin = intercept + slope * p.x;
+  for (let i = 0; i < n; i++) {
+    const u = us[i] - mu;
+    const yLin = my + slopeScaled * u;
     const yQuad = coef[0] + coef[1] * u + coef[2] * u * u;
-    const rel = (Math.abs(yQuad - yLin) / Math.max(Math.abs(yLin), 1e-9)) * 100;
+    const denom = Math.abs(yLin);
+    const rel = denom > 0 ? (Math.abs(yQuad - yLin) / denom) * 100 : (yQuad === yLin ? 0 : 1e6);
     if (rel > maxRelDevPct) maxRelDevPct = rel;
   }
   const verdict = maxRelDevPct <= limitPct ? "Pass" : "Non-Linear (Fail)";
