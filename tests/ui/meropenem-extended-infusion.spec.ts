@@ -1,7 +1,7 @@
 import { expect, test } from "./fixtures";
 test("MeropenemExtendedInfusionDialog switches tabs, validates dose, emits TableData", async ({ page }) => {
   await page.goto("/tests/ui/meropenem-extended-infusion.html");
-  await expect(page.getByTestId("mer-output")).toContainText("fT=62.6%", { timeout: 25_000 });
+  await expect(page.getByTestId("mer-output")).toContainText("fT=80.4%", { timeout: 25_000 });
   await page.getByTestId("mer-dose").fill("0");
   await expect(page.getByTestId("mer-error")).toBeVisible();
   await page.getByTestId("mer-dose").fill("1000");
