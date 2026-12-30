@@ -3,6 +3,14 @@ import type { TableData } from "../../store/types";
 import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Display helper: a small nonzero value must not render as zero
+// (sweep195 display-zeroing bundle); fall back to 3 significant
+// figures when fixed decimals would erase it.
+function fmt(v: number, digits: number): string {
+  if (v !== 0 && Math.abs(v) < 0.5 * 10 ** -digits) return v.toPrecision(3);
+  return v.toFixed(digits);
+}
+
 
 export function parseStrictFinite(raw: string): number | null {
   const s = raw.trim();
@@ -37,24 +45,31 @@ export function computeClsiEp29Traceability(input: {
   ) {
     return { ok: false, error: "Require uRw/uCal/uBias >= 0, TEa > 0, and coverage factor k > 0." };
   }
-  const vTot = uRw * uRw + uCal * uCal + uBias * uBias;
-  if (vTot <= 0) {
+  // Sweep195: unscaled squares underflow (u=1e-200 read "at least
+  // one component must be > 0") and overflow (u=1e200). Scale by
+  // the largest component; shares are scale invariant.
+  const uScale = Math.max(uRw, uCal, uBias);
+  if (uScale <= 0) {
     return { ok: false, error: "At least one uncertainty component must be > 0." };
   }
-  const combinedU = Math.sqrt(vTot);
+  const sRw = uRw / uScale;
+  const sCal = uCal / uScale;
+  const sBias = uBias / uScale;
+  const vTot = sRw * sRw + sCal * sCal + sBias * sBias;
+  const combinedU = uScale * Math.sqrt(vTot);
   const expandedU = k * combinedU;
-  const pctRw = ((uRw * uRw) / vTot) * 100;
-  const pctCal = ((uCal * uCal) / vTot) * 100;
-  const pctBias = ((uBias * uBias) / vTot) * 100;
+  const pctRw = ((sRw * sRw) / vTot) * 100;
+  const pctCal = ((sCal * sCal) / vTot) * 100;
+  const pctBias = ((sBias * sBias) / vTot) * 100;
   const pctTea = (expandedU / tea) * 100;
   const pass = expandedU <= tea;
 
   const tableData: TableData = {
     columns: ["CLSI EP29 Uncertainty Budget", "Value", "Share / Criterion"],
     rows: [
-      ["u_Rw / u_cal / u_bias", `${uRw.toFixed(3)} / ${uCal.toFixed(3)} / ${uBias.toFixed(3)}`, `${pctRw.toFixed(0)}% / ${pctCal.toFixed(0)}% / ${pctBias.toFixed(0)}% var`],
-      ["Combined u_c", combinedU.toFixed(4), "RSS propagation"],
-      [`Expanded U (k=${k})`, expandedU.toFixed(4), `${pctTea.toFixed(1)}% of TEa (${tea})`],
+      ["u_Rw / u_cal / u_bias", `${fmt(uRw, 3)} / ${fmt(uCal, 3)} / ${fmt(uBias, 3)}`, `${fmt(pctRw, 1)}% / ${fmt(pctCal, 1)}% / ${fmt(pctBias, 1)}% var`],
+      ["Combined u_c", fmt(combinedU, 4), "RSS propagation"],
+      [`Expanded U (k=${k})`, fmt(expandedU, 4), `${fmt(pctTea, 1)}% of TEa (${tea})`],
       ["Budget Verdict", pass ? "PASS" : "EXCEEDS TEa", pass ? "U <= TEa" : "U > TEa"],
     ],
   };

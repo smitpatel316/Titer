@@ -48,6 +48,7 @@ export function computeMtorStartDose(input: {
 export interface MtorTroughAdjustResult {
   newDoseMg: number;
   ratio: number;
+  warning: string | null;
   tableData: TableData;
 }
 
@@ -68,14 +69,22 @@ export function computeMtorTroughAdjust(input: {
   }
   const ratio = targetTroughNgMl / measuredTroughNgMl;
   const newDoseMg = currentDoseMg * ratio;
+  // Sweep195: proportional adjustment was uncapped and silent (a
+  // 0.1 ng/mL trough suggested 80x the dose). Defaults in this tool
+  // are sirolimus values; everolimus half-life/targets differ.
+  const warning =
+    ratio > 2 || ratio < 0.5
+      ? "Large proportional change: verify trough timing/adherence and recheck levels before applying; defaults are sirolimus values (everolimus half-life and targets differ)."
+      : null;
   const tableData: TableData = {
     columns: ["mTOR Trough Proportional Adjustment", "Value"],
     rows: [
       ["Current → New Dose", `${currentDoseMg.toFixed(2)} → ${newDoseMg.toFixed(2)} mg/day`],
       ["Measured → Target Cmin", `${measuredTroughNgMl.toFixed(1)} → ${targetTroughNgMl.toFixed(1)} ng/mL`],
+      ...(warning ? [["Warning", warning] as [string, string]] : []),
     ],
   };
-  return finiteOk({ ok: true, newDoseMg, ratio, tableData });
+  return finiteOk({ ok: true, newDoseMg, ratio, warning, tableData });
 }
 
 export interface MtorSteadyStateResult {

@@ -83,8 +83,8 @@ export function computeBuCumulativeExposure(input: {
 }): Result<BuCumResult> {
   const dailyAucUmMin = input?.dailyAucUmMin;
   const days = input?.days ?? 4;
-  if (!Number.isFinite(dailyAucUmMin) || dailyAucUmMin <= 0 || !Number.isFinite(days) || days <= 0) {
-    return { ok: false, error: "Require daily AUC and conditioning days > 0." };
+  if (!Number.isFinite(dailyAucUmMin) || dailyAucUmMin <= 0 || !Number.isFinite(days) || days <= 0 || !Number.isInteger(days)) {
+    return { ok: false, error: "Require daily AUC > 0 and a whole number of conditioning days > 0." };
   }
   const cumUmMin = dailyAucUmMin * days;
   const cumMgHrL = (cumUmMin * BUSULFAN_MW) / 60000;

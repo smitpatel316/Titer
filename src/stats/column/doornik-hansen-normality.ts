@@ -43,10 +43,16 @@ export function computeDoornikHansenNormality(input: {
     return { ok: false, error: "All observations must be finite numbers." };
   }
   const n = values.length;
-  // Scale-normalize by max |value| so moments neither overflow at
-  // 1e200 magnitudes nor underflow at 1e-200 (skewness/kurtosis are
-  // scale-invariant).
-  const scale = Math.max(...values.map((v) => Math.abs(v)));
+  // Sweep195: skewness/kurtosis are scale invariant, but the
+  // absolute m2 <= 1e-15 pivot rejected dispersed tiny-scale data
+  // and unscaled moments overflow to NaN at 1e200 magnitudes
+  // (returned ok:true; this Batch 155 engine also lacked the
+  // finiteOk guard its Batch 152-154 siblings received). Centre
+  // and scale before taking moments.
+  const scale = values.reduce((mx, v) => Math.max(mx, Math.abs(v)), 0);
+  if (scale === 0) {
+    return { ok: false, error: "Sample variance is zero; normality test is undefined." };
+  }
   const scaled = values.map((v) => v / scale);
   const mean = scaled.reduce((s, v) => s + v, 0) / n;
   let m2 = 0;
@@ -96,7 +102,7 @@ export function computeDoornikHansenNormality(input: {
       ["Sample Size (n)", String(n), "Small-sample omnibus"],
       ["Skewness √b₁ / Kurtosis b₂", `${skewness.toFixed(4)} / ${kurtosis.toFixed(4)}`, "Normal: 0 / 3"],
       ["z₁ (skew) / z₂ (kurt)", `${z1.toFixed(4)} / ${z2.toFixed(4)}`, `E = z₁² + z₂² = ${statisticE.toFixed(4)}`],
-      ["Two-sided p-value (χ²₂)", pValue < 1e-6 ? "< 0.000001" : pValue.toFixed(6), pValue < 0.05 ? "Reject normality (α=0.05)" : "Consistent with normal"],
+      ["p-value (χ²₂ upper tail)", pValue < 1e-6 ? "< 0.000001" : pValue.toFixed(6), pValue < 0.05 ? "Reject normality (α=0.05)" : "Consistent with normal"],
     ],
   };
 
