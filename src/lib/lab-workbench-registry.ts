@@ -6034,6 +6034,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Cycloserine 10-15 mg/kg dosing, CrCl renal gate, and peak TDM (20-35 µg/mL).",
     keywords: ["cycloserine", "mdr-tb", "crcl", "tdm", "pk", "dosing"],
   },
+  {
+    id: "magurran-alpha-div",
+    title: "Kempton-Taylor Q Diversity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Kempton-Taylor interquartile slope Q-statistic from species abundance counts.",
+    keywords: ["kempton-taylor", "magurran", "alpha", "diversity", "interquartile", "slope"],
+  },
+  {
+    id: "simberloff-rarefaction",
+    title: "Simberloff Rarefaction SE",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Rarefaction expected richness E(S_m) and analytical hypergeometric standard error.",
+    keywords: ["simberloff", "rarefaction", "heck", "hypergeometric", "richness", "se"],
+  },
+  {
+    id: "dnam-mod-enrichment",
+    title: "DNA 6mA/4mC IP Enrichment",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "DNA 6mA/4mC IP/Input enrichment master mix, fold enrichment, and background QC.",
+    keywords: ["6ma", "4mc", "dnam", "ip", "enrichment", "epigenetics"],
+  },
+  {
+    id: "ethionamide-pk-dosing",
+    title: "Ethionamide PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Ethionamide 15-20 mg/kg MDR-TB dosing, 250 mg tablet count, and TSH/LFT gate.",
+    keywords: ["ethionamide", "mdr-tb", "tsh", "lft", "pk", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(

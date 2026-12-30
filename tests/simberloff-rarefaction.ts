@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeSimberloffRarefaction, parseSimberloffText } from "../src/stats/column/simberloff-rarefaction";
+assert.equal(parseSimberloffText("50 30 15 5\n40").ok, true);
+const r1 = computeSimberloffRarefaction({ counts: [50, 30, 15, 5], m: 1 });
+assert.equal(r1.ok, true); assert.ok(Math.abs(r1.expectedRichness - 1) < 1e-9); assert.ok(r1.seRichness < 1e-6);
+const rFull = computeSimberloffRarefaction({ counts: [50, 30, 15, 5], m: 100 });
+assert.equal(rFull.ok, true); assert.ok(Math.abs(rFull.expectedRichness - 4) < 1e-9); assert.ok(rFull.seRichness < 1e-6);
+const rMid = computeSimberloffRarefaction({ counts: [50, 30, 15, 5], m: 40 });
+assert.equal(rMid.ok, true); assert.ok(rMid.expectedRichness > 3 && rMid.expectedRichness < 4); assert.ok(rMid.seRichness > 0);
+assert.equal(computeSimberloffRarefaction({ counts: [50, 30], m: 100 }).ok, false);
+console.log("ok   simberloff-rarefaction tests passed");

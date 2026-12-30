@@ -782,6 +782,10 @@ import { computeTanimotoSim } from "../stats/column/tanimoto-sim-calc";
 import { computeCzekanowskiSim } from "../stats/column/czekanowski-sim-calc";
 import { computeGlcBgtMix, computeGlcProtPct, computeGlcSpikeQc } from "./glc-seq-5hmc-calc";
 import { computeCycWeightDose, computeCycRenalGate, computeCycPeakTdm } from "./cycloserine-pk-dosing-calc";
+import { computeMagurranQ } from "../stats/column/magurran-alpha-div";
+import { computeSimberloffRarefaction } from "../stats/column/simberloff-rarefaction";
+import { computeDnamIpMix, computeDnamFoldEnrich, computeDnamBgQc } from "./dnam-mod-enrichment-calc";
+import { computeEthWeightDose, computeEthTabCount, computeEthTshLftGate } from "./ethionamide-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2644,6 +2648,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "czekanowski-sim-calc": { groupA: [10, 20, 30], groupB: [10, 20, 30] },
   "glc-seq-5hmc-calc": { mode: "glc-bgt-mix", nSamples: 4 },
   "cycloserine-pk-dosing": { mode: "cyc-weight-dose", weightKg: 60 },
+  "magurran-alpha-div": { counts: [2, 5, 10, 20, 40, 80] },
+  "simberloff-rarefaction": { counts: [50, 30, 15, 5], m: 40 },
+  "dnam-mod-enrichment": { mode: "dnam-ip-mix", nSamples: 4 },
+  "ethionamide-pk-dosing": { mode: "eth-weight-dose", weightKg: 60 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5231,6 +5239,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "cyc-renal-gate") return computeCycRenalGate(input as never);
         if (mode === "cyc-peak-tdm") return computeCycPeakTdm(input as never);
         return computeCycWeightDose(input as never);
+      }
+      case "magurran-alpha-div": return computeMagurranQ(input as never);
+      case "simberloff-rarefaction": return computeSimberloffRarefaction(input as never);
+      case "dnam-mod-enrichment": {
+        const mode = modeOf(input, ["dnam-ip-mix", "dnam-fold-enrich", "dnam-bg-qc"], "dnam-ip-mix");
+        if (mode === "dnam-fold-enrich") return computeDnamFoldEnrich(input as never);
+        if (mode === "dnam-bg-qc") return computeDnamBgQc(input as never);
+        return computeDnamIpMix(input as never);
+      }
+      case "ethionamide-pk-dosing": {
+        const mode = modeOf(input, ["eth-weight-dose", "eth-tab-count", "eth-tsh-lft-gate"], "eth-weight-dose");
+        if (mode === "eth-tab-count") return computeEthTabCount(input as never);
+        if (mode === "eth-tsh-lft-gate") return computeEthTshLftGate(input as never);
+        return computeEthWeightDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

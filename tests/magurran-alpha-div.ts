@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeMagurranQ, parseMagurranQText } from "../src/stats/column/magurran-alpha-div";
+assert.equal(parseMagurranQText("2 5 10 20 40 80").ok, true);
+const r = computeMagurranQ({ counts: [2, 5, 10, 20, 40, 80] });
+assert.equal(r.ok, true); assert.ok(r.qStat > 0 && r.r2 > r.r1);
+const s1 = computeMagurranQ({ counts: [1e-10, 2e-10, 4e-10, 8e-10] });
+const s2 = computeMagurranQ({ counts: [1e10, 2e10, 4e10, 8e10] });
+assert.equal(s1.ok, true); assert.equal(s2.ok, true);
+assert.ok(Math.abs(s1.qStat - s2.qStat) < 1e-9);
+assert.equal(computeMagurranQ({ counts: [5, 5, 5, 5] }).ok, false);
+assert.equal(computeMagurranQ({ counts: [1, 2, 3] }).ok, false);
+console.log("ok   magurran-alpha-div tests passed");

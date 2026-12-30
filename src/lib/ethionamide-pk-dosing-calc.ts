@@ -1,0 +1,33 @@
+// Ethionamide 15-20 mg/kg MDR-TB dosing, 250 mg tablet count, and TSH/LFT gate (Roadmap D4-349).
+import { finiteOk } from "./finite-result";
+import type { TableData } from "../store/types";
+export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
+
+export function computeEthWeightDose(input: { weightKg?: number; mgPerKg?: number }): Result<{ dailyMg: number; tabs250: number; tableData: TableData }> {
+  const w = input?.weightKg ?? 60;
+  const dose = input?.mgPerKg ?? 15;
+  if (!Number.isFinite(w) || w < 20 || w > 200) return { ok: false, error: "Weight must be finite in [20, 200] kg." };
+  if (!Number.isFinite(dose) || dose < 15 || dose > 20) return { ok: false, error: "Target dose must be in [15, 20] mg/kg/day." };
+  const dailyMg = Math.min(1000, w * dose);
+  const tabs250 = Math.max(1, Math.round(dailyMg / 250));
+  return finiteOk({ ok: true, dailyMg, tabs250, tableData: { columns: ["Ethionamide Dosing", "Value"], rows: [["Weight (kg)", w.toFixed(1)], ["Target daily dose", `${dailyMg.toFixed(0)} mg/day (max 1000)`], ["250 mg tablets", `${tabs250} tabs/day`]] } });
+}
+
+export function computeEthTabCount(input: { dailyMg?: number; days?: number }): Result<{ totalTabs: number; tableData: TableData }> {
+  const mg = input?.dailyMg ?? 750;
+  const days = input?.days ?? 180;
+  if (!Number.isFinite(mg) || mg < 250 || mg > 1000) return { ok: false, error: "dailyMg must be in [250, 1000] mg." };
+  if (!Number.isFinite(days) || !Number.isInteger(days) || days < 1 || days > 730) return { ok: false, error: "days must be integer in [1, 730]." };
+  const totalTabs = Math.ceil((mg / 250) * days);
+  return finiteOk({ ok: true, totalTabs, tableData: { columns: ["Ethionamide Supply", "Value"], rows: [["Daily dose (mg)", mg.toFixed(0)], ["Course (days)", String(days)], ["250 mg tablets", String(totalTabs)]] } });
+}
+
+export function computeEthTshLftGate(input: { tshMiul?: number; altUln?: number }): Result<{ tshMiul: number; altUln: number; status: string; tableData: TableData }> {
+  const tsh = input?.tshMiul ?? 2.5;
+  const alt = input?.altUln ?? 1.0;
+  if (!Number.isFinite(tsh) || tsh < 0 || tsh > 200) return { ok: false, error: "TSH must be finite in [0, 200] mIU/L." };
+  if (!Number.isFinite(alt) || alt < 0 || alt > 50) return { ok: false, error: "ALT/ULN must be finite in [0, 50]." };
+  const status = alt >= 5 ? "HOLD (ALT >=5x ULN hepatotoxicity)" : (alt >= 3 || tsh > 10) ? "MONITOR (LFT/TSH elevation)" : "CONTINUE (routine TSH/LFT monitoring)";
+  return finiteOk({ ok: true, tshMiul: tsh, altUln: alt, status, tableData: { columns: ["Ethionamide TSH/LFT Gate", "Value"], rows: [["TSH (mIU/L)", tsh.toFixed(2)], ["ALT (x ULN)", alt.toFixed(2)], ["Status", status]] } });
+}
