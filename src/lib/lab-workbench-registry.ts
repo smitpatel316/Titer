@@ -4338,6 +4338,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "High-dose methotrexate elimination half-life, 24/48/72 hr nomogram risk tier, and stratified leucovorin rescue dose.",
     keywords: ["methotrexate", "hdmtx", "leucovorin", "rescue", "nomogram", "half-life", "pk", "oncology"],
   },
+  {
+    id: "cochran-c-outlier-var",
+    title: "Cochran's C Outlier-Variance Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Tests whether the largest sample variance among k groups is an outlier using F-transformed Bonferroni p-value.",
+    keywords: ["cochran", "outlier", "variance", "homoscedasticity", "dispersion", "k-group", "qc"],
+  },
+  {
+    id: "clsi-ep27-error-grid",
+    title: "CLSI EP27 Glucose Error Grid",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Consensus error grid zone counts (A-E) plus ISO 15197:2013 accuracy pass rate for paired glucose measurements.",
+    keywords: ["clsi", "ep27", "glucose", "error grid", "iso 15197", "zones", "meter", "poct"],
+  },
+  {
+    id: "histology-paraffin-fixation",
+    title: "Histology Fixation & Paraffin Prep",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "10% NBF formalin fixation time & 10:1 volume, ethanol dehydration dilutions, and paraffin block section yield.",
+    keywords: ["histology", "formalin", "nbf", "fixation", "ethanol", "dehydration", "paraffin", "microtome"],
+  },
+  {
+    id: "carbamazepine-autoinduction-pk",
+    title: "Carbamazepine Autoinduction PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Initial vs autoinduced carbamazepine clearance and half-life, daily maintenance dose, and steady-state Css.",
+    keywords: ["carbamazepine", "cbz", "autoinduction", "clearance", "half-life", "css", "pk", "tdm"],
+  },
 ];
 
 export function searchWorkbenchTools(

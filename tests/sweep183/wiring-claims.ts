@@ -21,28 +21,28 @@ function check(name: string, fn: () => void) {
 const src = (rel: string) =>
   readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 
-check("registry = hub dispatch = MCP cases/examples (536, kind-consistent)", () => {
+check("registry = hub dispatch = MCP cases/examples (540, kind-consistent)", () => {
   const ids = WORKBENCH_TOOLS.map((t) => t.id);
-  assert.equal(ids.length, 536);
-  assert.equal(new Set(ids).size, 536);
+  assert.equal(ids.length, 540);
+  assert.equal(new Set(ids).size, 540);
   const byCategory = new Map<string, number>();
   for (const tool of WORKBENCH_TOOLS) {
     byCategory.set(tool.category, (byCategory.get(tool.category) ?? 0) + 1);
   }
-  assert.equal(byCategory.get("Pharmacology & Assays"), 100);
-  assert.equal(byCategory.get("Molecular & Wet Lab"), 148);
-  assert.equal(byCategory.get("Clinical & Method Comparison"), 80);
-  assert.equal(byCategory.get("Statistics & Power"), 180);
+  assert.equal(byCategory.get("Pharmacology & Assays"), 101);
+  assert.equal(byCategory.get("Molecular & Wet Lab"), 149);
+  assert.equal(byCategory.get("Clinical & Method Comparison"), 81);
+  assert.equal(byCategory.get("Statistics & Power"), 181);
   assert.equal(byCategory.get("Publishing & QC"), 28);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
   const dialogMounts = [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(panelCases.length, 297, "hub panel cases");
-  assert.equal(dialogMounts.length, 239, "hub dialog mounts");
+  assert.equal(panelCases.length, 299, "hub panel cases");
+  assert.equal(dialogMounts.length, 241, "hub dialog mounts");
   const calc = src("src/lib/workbench-calculator.ts");
   const mcpCases = [...calc.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
-  assert.equal(mcpCases.length, 536, "MCP adapter cases");
-  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 536, "MCP examples");
+  assert.equal(mcpCases.length, 540, "MCP adapter cases");
+  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 540, "MCP examples");
   for (const tool of WORKBENCH_TOOLS) {
     if (tool.kind === "panel") assert.ok(panelCases.includes(tool.id), `hub panel ${tool.id}`);
     else assert.ok(dialogMounts.includes(tool.id), `hub dialog ${tool.id}`);

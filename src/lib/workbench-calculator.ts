@@ -570,6 +570,10 @@ import { computePowerKappaDonner } from "../stats/contingency/power-kappa-donner
 import { computeClsiEp10PrelimEval } from "../stats/column/clsi-ep10-prelim-eval";
 import { computeLampBstReactionSetup, computeLampColorimetricLod, computeLampPrimerMastermix } from "./isothermal-lamp-primer-mix-calc";
 import { computeLeucovorinRescueDose, computeMtxEliminationHalfLife, computeMtxNomogramRisk } from "./methotrexate-leucovorin-pk-calc";
+import { computeCochranCOutlierVar } from "../stats/column/cochran-c-outlier-var";
+import { computeClsiEp27ErrorGrid } from "../stats/xy/clsi-ep27-error-grid";
+import { computeEthanolDehydrationSeries, computeFormalinFixationTime, computeParaffinBlockTrimYield } from "./histology-paraffin-fixation-calc";
+import { computeCbzInitialVsInducedCl, computeCbzMaintenanceDose, computeCbzSteadyStateCss } from "./carbamazepine-autoinduction-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2209,6 +2213,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "clsi-ep10-prelim-eval": { runs: [[50.1, 100.2, 10.1, 50.0, 49.9, 10.0, 9.9, 100.1, 99.8, 50.2]], lowTarget: 10, midTarget: 50, highTarget: 100 },
   "isothermal-lamp-primer-mix": { mode: "lamp-primer-mastermix", nReactions: 10 },
   "methotrexate-leucovorin-pk": { mode: "mtx-elimination-half-life", c1Um: 10, c2Um: 1, deltaTHr: 24 },
+  "cochran-c-outlier-var": { groups: [[10, 11, 10, 9], [12, 11, 13, 12], [2, 10, 18, 26]] },
+  "clsi-ep27-error-grid": { pairs: [{ ref: 65, test: 62 }, { ref: 95, test: 102 }, { ref: 140, test: 135 }, { ref: 210, test: 225 }, { ref: 300, test: 280 }] },
+  "histology-paraffin-fixation": { mode: "formalin-fixation-time", thicknessMm: 4 },
+  "carbamazepine-autoinduction-pk": { mode: "cbz-initial-vs-induced-cl", weightKg: 70 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4054,6 +4062,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "mtx-nomogram-risk") return computeMtxNomogramRisk(input as never);
         if (mode === "leucovorin-rescue-dose") return computeLeucovorinRescueDose(input as never);
         return computeMtxEliminationHalfLife(input as never);
+      }
+      case "cochran-c-outlier-var": return computeCochranCOutlierVar(input as never);
+      case "clsi-ep27-error-grid": return computeClsiEp27ErrorGrid(input as never);
+      case "histology-paraffin-fixation": {
+        const mode = modeOf(input, ["formalin-fixation-time", "ethanol-dehydration-series", "paraffin-block-trim-yield"], "formalin-fixation-time");
+        if (mode === "ethanol-dehydration-series") return computeEthanolDehydrationSeries(input as never);
+        if (mode === "paraffin-block-trim-yield") return computeParaffinBlockTrimYield(input as never);
+        return computeFormalinFixationTime(input as never);
+      }
+      case "carbamazepine-autoinduction-pk": {
+        const mode = modeOf(input, ["cbz-initial-vs-induced-cl", "cbz-maintenance-dose", "cbz-steady-state-css"], "cbz-initial-vs-induced-cl");
+        if (mode === "cbz-maintenance-dose") return computeCbzMaintenanceDose(input as never);
+        if (mode === "cbz-steady-state-css") return computeCbzSteadyStateCss(input as never);
+        return computeCbzInitialVsInducedCl(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
