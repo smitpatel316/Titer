@@ -642,6 +642,10 @@ import { BrayCurtisDissimPanel } from "./bray-curtis-dissim-panel";
 import { SorensenBetaTurnPanel } from "./sorensen-beta-turn-panel";
 import { ChipExoPeakDialog } from "./chip-exo-peak-dialog";
 import { KanamycinTbPkDosingDialog } from "./kanamycin-tb-pk-dosing-dialog";
+import { DiceDistanceCalcPanel } from "./dice-distance-calc-panel";
+import { GowersDistanceCalcPanel } from "./gowers-distance-calc-panel";
+import { DamidSeqEnrichDialog } from "./damid-seq-enrich-dialog";
+import { PasTbPkDosingDialog } from "./pas-tb-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1458,6 +1462,10 @@ export function LabWorkbenchDialog({
         return <BrayCurtisDissimPanel onCreateTable={createTable("Bray-Curtis")} />;
       case "sorensen-beta-turn":
         return <SorensenBetaTurnPanel onCreateTable={createTable("Sorensen Beta")} />;
+      case "dice-distance-calc":
+        return <DiceDistanceCalcPanel onCreateTable={createTable("Dice Distance")} />;
+      case "gowers-distance-calc":
+        return <GowersDistanceCalcPanel onCreateTable={createTable("Gower Dist")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3568,6 +3576,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "kanamycin-tb-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Kanamycin PK")}
+      />
+      <DamidSeqEnrichDialog
+        open={openDialogId === "damid-seq-enrich-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DamID-seq")}
+      />
+      <PasTbPkDosingDialog
+        open={openDialogId === "pas-tb-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("PAS PK")}
       />
     </>
   );

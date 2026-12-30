@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computePasPacketDose, computePasRenalGate, computePasTshGiGate } from "../src/lib/pas-tb-pk-dosing-calc";
+const w = computePasPacketDose({ weightKg: 60 });
+assert.equal(w.ok, true); assert.ok(Math.abs(w.dailyG - 9) < 1e-9); assert.equal(w.packets4g, 2);
+const r = computePasRenalGate({ crcl: 80 });
+assert.equal(r.ok, true); assert.ok(r.guidance.startsWith("STANDARD"));
+const g = computePasTshGiGate({ tshMiul: 2.5, giGrade: 1 });
+assert.equal(g.ok, true); assert.ok(g.status.startsWith("CONTINUE"));
+assert.equal(computePasTshGiGate({ tshMiul: 250 }).ok, false);
+console.log("ok   pas-tb-pk-dosing-calc tests passed");

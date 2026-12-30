@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeDamDpniMix, computeDamGatcQc, computeDamLog2Ratio } from "../src/lib/damid-seq-enrich-calc";
+const m = computeDamDpniMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 88) < 1e-9);
+const r = computeDamLog2Ratio({ damSignal: 8, ctrlSignal: 2 });
+assert.equal(r.ok, true); assert.ok(Math.abs(r.log2Ratio - 2) < 1e-12);
+const q = computeDamGatcQc({ gatcCovPct: 75 });
+assert.equal(q.ok, true); assert.ok(q.status.startsWith("PASS"));
+assert.equal(computeDamGatcQc({ gatcCovPct: 120 }).ok, false);
+console.log("ok   damid-seq-enrich-calc tests passed");
