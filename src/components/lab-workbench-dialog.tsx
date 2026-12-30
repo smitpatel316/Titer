@@ -674,6 +674,10 @@ import { KulczynskiBinarySimPanel } from "./kulczynski-binary-sim-panel";
 import { BraunBlanquetSimPanel } from "./braun-blanquet-sim-panel";
 import { ProSeqPauseQcDialog } from "./pro-seq-pause-qc-dialog";
 import { IsoniazidTbPkDosingDialog } from "./isoniazid-tb-pk-dosing-dialog";
+import { SimpsonBetaDivPanel } from "./simpson-beta-div-panel";
+import { AnderbergDissimPanel } from "./anderberg-dissim-panel";
+import { GroSeqRunonQcDialog } from "./gro-seq-runon-qc-dialog";
+import { RifampinTbPkDosingDialog } from "./rifampin-tb-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1522,6 +1526,10 @@ export function LabWorkbenchDialog({
         return <KulczynskiBinarySimPanel onCreateTable={createTable("Binary Kulczynski-2")} />;
       case "braun-blanquet-sim":
         return <BraunBlanquetSimPanel onCreateTable={createTable("Braun-Blanquet")} />;
+      case "simpson-beta-div":
+        return <SimpsonBetaDivPanel onCreateTable={createTable("Simpson Beta")} />;
+      case "anderberg-dissim":
+        return <AnderbergDissimPanel onCreateTable={createTable("Anderberg")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3712,6 +3720,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "isoniazid-tb-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Isoniazid TB PK")}
+      />
+      <GroSeqRunonQcDialog
+        open={openDialogId === "gro-seq-runon-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("GRO-seq QC")}
+      />
+      <RifampinTbPkDosingDialog
+        open={openDialogId === "rifampin-tb-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Rifampin TB PK")}
       />
     </>
   );

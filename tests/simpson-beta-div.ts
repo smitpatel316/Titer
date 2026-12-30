@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeSimpsonBeta, parseSimpsonBetaText } from "../src/stats/column/simpson-beta-div";
+assert.equal(parseSimpsonBetaText("8 2 6").ok, true);
+const r = computeSimpsonBeta({ a: 8, b: 2, c: 6 });
+assert.equal(r.ok, true);
+assert.ok(Math.abs(r.betaSim - 0.2) < 1e-12);
+assert.ok(Math.abs(r.betaSor - 1 / 3) < 1e-12);
+assert.ok(Math.abs(r.betaSim + r.betaSne - r.betaSor) < 1e-12);
+assert.equal(computeSimpsonBeta({ a: 0, b: 0, c: 5 }).ok, false);
+console.log("ok   simpson-beta-div tests passed");
