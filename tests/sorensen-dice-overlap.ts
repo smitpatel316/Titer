@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeSorensenDiceOverlap, parseSorensenDiceText } from "../src/stats/column/sorensen-dice-overlap";
+const p = parseSorensenDiceText("10 20 0 10\n10 10 20 0");
+assert.equal(p.ok, true);
+const r = computeSorensenDiceOverlap(p);
+assert.equal(r.ok, true);
+assert.ok(Math.abs(r.quantDice - 0.5) < 1e-9);
+assert.equal(r.sharedFeatures, 2);
+assert.ok(Math.abs(r.binaryDice - 4 / 6) < 1e-9);
+assert.equal(parseSorensenDiceText("0 0\n1 2").ok, false);
+console.log("ok   sorensen-dice-overlap tests passed");

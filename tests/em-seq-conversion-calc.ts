@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { computeEmseqLambdaQc, computeEmseqMasterMix, computeEmseqPuc19Qc } from "../src/lib/em-seq-conversion-calc";
+const m = computeEmseqMasterMix({ nSamples: 10, overagePct: 10 });
+assert.equal(m.ok, true);
+assert.ok(Math.abs(m.tet2Ul - 44) < 1e-9);
+const l = computeEmseqLambdaQc({ unmethConvertedPct: 99.5 });
+assert.equal(l.ok, true);
+assert.equal(l.pass, true);
+const p = computeEmseqPuc19Qc({ methProtectedPct: 92 });
+assert.equal(p.ok, true);
+assert.equal(p.pass, false);
+assert.equal(computeEmseqLambdaQc({ unmethConvertedPct: 101 }).ok, false);
+console.log("ok   em-seq-conversion-calc tests passed");

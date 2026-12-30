@@ -5362,6 +5362,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Nitroimidazole regimen (anaerobic/C. diff/hepatic C), infusion rate, and AUC24/MIC check.",
     keywords: ["metronidazole", "nitroimidazole", "anaerobic", "cdiff", "hepatic", "pk"],
   },
+  {
+    id: "margalef-menhinick-richness",
+    title: "Margalef & Menhinick Richness",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Margalef (S-1)/ln(N) and Menhinick S/sqrt(N) sample-size-adjusted species richness indices.",
+    keywords: ["margalef", "menhinick", "richness", "diversity", "ecology", "species"],
+  },
+  {
+    id: "sorensen-dice-overlap",
+    title: "Sørensen–Dice Overlap",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Quantitative and binary Sørensen–Dice similarity overlap indices with shared feature count.",
+    keywords: ["sorensen", "dice", "overlap", "similarity", "binary", "ecology"],
+  },
+  {
+    id: "em-seq-conversion-calc",
+    title: "EM-seq Conversion QC Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Enzymatic Methyl-seq TET2/APOBEC master mix, lambda conversion QC (>=99%), and pUC19 protection QC (>=95%).",
+    keywords: ["emseq", "methylation", "tet2", "apobec", "lambda", "puc19", "qc"],
+  },
+  {
+    id: "doxycycline-pk-dosing",
+    title: "Doxycycline PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Tetracycline adult/pediatric dosing, IV phlebitis concentration check (0.1–1.0 mg/mL), and fAUC24/MIC.",
+    keywords: ["doxycycline", "tetracycline", "phlebitis", "fauc", "mic", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

@@ -698,6 +698,10 @@ import { computePielouEvenness } from "../stats/column/pielou-evenness-calc";
 import { computeCosineSimilarity } from "../stats/column/cosine-similarity-calc";
 import { computeHmedipAbMix, computeHmedipCrossReactivity, computeHmedipShearDilution } from "./hmedip-seq-5hmc-calc";
 import { computeMetroRegimen, computeMetroInfusionRate, computeMetroAucMic } from "./metronidazole-pk-dosing-calc";
+import { computeMargalefMenhinick } from "../stats/column/margalef-menhinick-richness";
+import { computeSorensenDiceOverlap } from "../stats/column/sorensen-dice-overlap";
+import { computeEmseqMasterMix, computeEmseqLambdaQc, computeEmseqPuc19Qc } from "./em-seq-conversion-calc";
+import { computeDoxyRegimen, computeDoxyIvConc, computeDoxyFaucMic } from "./doxycycline-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2476,6 +2480,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "cosine-similarity-calc": { vecA: [1, 2, 3], vecB: [2, 4, 6] },
   "hmedip-seq-5hmc-calc": { mode: "hmedip-ab-mix", dnaUg: 2 },
   "metronidazole-pk-dosing": { mode: "metro-regimen", indication: "anaerobic" },
+  "margalef-menhinick-richness": { counts: [10, 20, 30, 40] },
+  "sorensen-dice-overlap": { sampleA: [10, 20, 0, 10], sampleB: [10, 10, 20, 0] },
+  "em-seq-conversion-calc": { mode: "emseq-master-mix", nSamples: 10 },
+  "doxycycline-pk-dosing": { mode: "doxy-regimen", indication: "adult" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4769,6 +4777,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "metro-infusion-rate") return computeMetroInfusionRate(input as never);
         if (mode === "metro-auc-mic") return computeMetroAucMic(input as never);
         return computeMetroRegimen(input as never);
+      }
+      case "margalef-menhinick-richness": return computeMargalefMenhinick(input as never);
+      case "sorensen-dice-overlap": return computeSorensenDiceOverlap(input as never);
+      case "em-seq-conversion-calc": {
+        const mode = modeOf(input, ["emseq-master-mix", "emseq-lambda-qc", "emseq-puc19-qc"], "emseq-master-mix");
+        if (mode === "emseq-lambda-qc") return computeEmseqLambdaQc(input as never);
+        if (mode === "emseq-puc19-qc") return computeEmseqPuc19Qc(input as never);
+        return computeEmseqMasterMix(input as never);
+      }
+      case "doxycycline-pk-dosing": {
+        const mode = modeOf(input, ["doxy-regimen", "doxy-iv-conc", "doxy-fauc-mic"], "doxy-regimen");
+        if (mode === "doxy-iv-conc") return computeDoxyIvConc(input as never);
+        if (mode === "doxy-fauc-mic") return computeDoxyFaucMic(input as never);
+        return computeDoxyRegimen(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

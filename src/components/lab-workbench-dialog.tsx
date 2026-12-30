@@ -538,6 +538,10 @@ import { PielouEvennessCalcPanel } from "./pielou-evenness-calc-panel";
 import { CosineSimilarityCalcPanel } from "./cosine-similarity-calc-panel";
 import { HmedipSeq5hmcDialog } from "./hmedip-seq-5hmc-dialog";
 import { MetronidazolePkDosingDialog } from "./metronidazole-pk-dosing-dialog";
+import { MargalefMenhinickRichnessPanel } from "./margalef-menhinick-richness-panel";
+import { SorensenDiceOverlapPanel } from "./sorensen-dice-overlap-panel";
+import { EmSeqConversionDialog } from "./em-seq-conversion-dialog";
+import { DoxycyclinePkDosingDialog } from "./doxycycline-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1250,6 +1254,10 @@ export function LabWorkbenchDialog({
         return <PielouEvennessCalcPanel onCreateTable={createTable("Pielou Evenness")} />;
       case "cosine-similarity-calc":
         return <CosineSimilarityCalcPanel onCreateTable={createTable("Cosine Similarity")} />;
+      case "margalef-menhinick-richness":
+        return <MargalefMenhinickRichnessPanel onCreateTable={createTable("Margalef-Menhinick")} />;
+      case "sorensen-dice-overlap":
+        return <SorensenDiceOverlapPanel onCreateTable={createTable("Sorensen-Dice")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3100,6 +3108,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "metronidazole-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Metronidazole PK")}
+      />
+      <EmSeqConversionDialog
+        open={openDialogId === "em-seq-conversion-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("EM-seq QC")}
+      />
+      <DoxycyclinePkDosingDialog
+        open={openDialogId === "doxycycline-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Doxycycline PK")}
       />
     </>
   );
