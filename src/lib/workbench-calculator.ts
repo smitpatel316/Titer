@@ -750,6 +750,10 @@ import { computeAlataloEvenness } from "../stats/column/alatalo-evenness-calc";
 import { computeHarrisonBeta } from "../stats/column/harrison-beta-turn";
 import { computeM1aDimrothMix, computeM1aRtMismatch, computeM1aAlkbDelta } from "./m1a-seq-rt-calc";
 import { computePlazoDose, computePlazoRenalGate, computePlazoTroughTdm } from "./plazomicin-tdm-pk-calc";
+import { computeMolinariEvenness } from "../stats/column/molinari-evenness-calc";
+import { computeWilliamsBeta } from "../stats/column/williams-beta-turn";
+import { computeM7gRedMix, computeM7gCleavageRate, computeM7gDeltaQc } from "./m7g-seq-alk-calc";
+import { computeEravaDose, computeEravaCypGate, computeEravaInfusion } from "./eravacycline-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2580,6 +2584,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "harrison-beta-turn": { gamma: 24, siteAlphas: [10, 12, 14] },
   "m1a-seq-rt-calc": { mode: "m1a-dimroth-mix", nSamples: 4 },
   "plazomicin-tdm-pk": { mode: "plazo-dose", weightKg: 70 },
+  "molinari-evenness-calc": { abundances: [10, 10, 10, 10] },
+  "williams-beta-turn": { gamma: 24, siteAlphas: [10, 12, 14] },
+  "m7g-seq-alk-calc": { mode: "m7g-red-mix", nSamples: 4 },
+  "eravacycline-pk-dosing": { mode: "erava-dose", weightKg: 70 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5055,6 +5063,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "plazo-renal-gate") return computePlazoRenalGate(input as never);
         if (mode === "plazo-trough-tdm") return computePlazoTroughTdm(input as never);
         return computePlazoDose(input as never);
+      }
+      case "molinari-evenness-calc": return computeMolinariEvenness(input as never);
+      case "williams-beta-turn": return computeWilliamsBeta(input as never);
+      case "m7g-seq-alk-calc": {
+        const mode = modeOf(input, ["m7g-red-mix", "m7g-cleavage-rate", "m7g-delta-qc"], "m7g-red-mix");
+        if (mode === "m7g-cleavage-rate") return computeM7gCleavageRate(input as never);
+        if (mode === "m7g-delta-qc") return computeM7gDeltaQc(input as never);
+        return computeM7gRedMix(input as never);
+      }
+      case "eravacycline-pk-dosing": {
+        const mode = modeOf(input, ["erava-dose", "erava-cyp-gate", "erava-infusion-rate"], "erava-dose");
+        if (mode === "erava-cyp-gate") return computeEravaCypGate(input as never);
+        if (mode === "erava-infusion-rate") return computeEravaInfusion(input as never);
+        return computeEravaDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

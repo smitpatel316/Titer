@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeEravaCypGate, computeEravaDose, computeEravaInfusion } from "../src/lib/eravacycline-pk-dosing-calc";
+const d1 = computeEravaDose({ weightKg: 70, strongCyp3a4Inducer: false });
+assert.equal(d1.ok, true); assert.equal(d1.doseMg, 70); assert.equal(d1.vials50, 2);
+const d2 = computeEravaDose({ weightKg: 70, strongCyp3a4Inducer: true });
+assert.equal(d2.ok, true); assert.equal(d2.doseMg, 105);
+const c = computeEravaCypGate({ inducer: "strong" });
+assert.equal(c.ok, true); assert.equal(c.mgPerKg, 1.5);
+const i = computeEravaInfusion({ bagMl: 250, durationMin: 60 });
+assert.equal(i.ok, true); assert.ok(Math.abs(i.rateMlHr - 250) < 1e-9);
+assert.equal(computeEravaInfusion({ durationMin: 30 }).ok, false);
+console.log("ok   eravacycline-pk-dosing-calc tests passed");

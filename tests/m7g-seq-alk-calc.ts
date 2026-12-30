@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeM7gCleavageRate, computeM7gDeltaQc, computeM7gRedMix } from "../src/lib/m7g-seq-alk-calc";
+const m = computeM7gRedMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 220) < 1e-9);
+const c = computeM7gCleavageRate({ cleavedReads: 45, totalReads: 200 });
+assert.equal(c.ok, true); assert.ok(Math.abs(c.cleavagePct - 22.5) < 1e-9);
+const d = computeM7gDeltaQc({ treatedPct: 22.5, mockPct: 2.5 });
+assert.equal(d.ok, true); assert.ok(Math.abs(d.deltaPct - 20) < 1e-9);
+assert.equal(computeM7gCleavageRate({ cleavedReads: 250, totalReads: 200 }).ok, false);
+console.log("ok   m7g-seq-alk-calc tests passed");

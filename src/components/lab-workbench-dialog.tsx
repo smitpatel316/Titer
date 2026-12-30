@@ -590,6 +590,10 @@ import { AlataloEvennessCalcPanel } from "./alatalo-evenness-calc-panel";
 import { HarrisonBetaTurnPanel } from "./harrison-beta-turn-panel";
 import { M1aSeqRtDialog } from "./m1a-seq-rt-dialog";
 import { PlazomicinTdmPkDialog } from "./plazomicin-tdm-pk-dialog";
+import { MolinariEvennessCalcPanel } from "./molinari-evenness-calc-panel";
+import { WilliamsBetaTurnPanel } from "./williams-beta-turn-panel";
+import { M7gSeqAlkDialog } from "./m7g-seq-alk-dialog";
+import { EravacyclinePkDosingDialog } from "./eravacycline-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1354,6 +1358,10 @@ export function LabWorkbenchDialog({
         return <AlataloEvennessCalcPanel onCreateTable={createTable("Alatalo F21")} />;
       case "harrison-beta-turn":
         return <HarrisonBetaTurnPanel onCreateTable={createTable("Harrison Beta")} />;
+      case "molinari-evenness-calc":
+        return <MolinariEvennessCalcPanel onCreateTable={createTable("Molinari G21")} />;
+      case "williams-beta-turn":
+        return <WilliamsBetaTurnPanel onCreateTable={createTable("Williams Beta")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3334,6 +3342,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "plazomicin-tdm-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Plazomicin PK")}
+      />
+      <M7gSeqAlkDialog
+        open={openDialogId === "m7g-seq-alk-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("m7G-seq Alk")}
+      />
+      <EravacyclinePkDosingDialog
+        open={openDialogId === "eravacycline-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Eravacycline PK")}
       />
     </>
   );
