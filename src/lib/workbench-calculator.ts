@@ -550,6 +550,10 @@ import { computeCoxStuartTrendSign } from "../stats/column/cox-stuart-trend-sign
 import { computeClsiEp24CutoffUtility } from "../stats/contingency/clsi-ep24-cutoff-utility";
 import { computeAiryPinholeUm, computeMandersOverlap, computeNyquistPixelNm } from "./immunofluorescence-coloc-calc";
 import { computeAminoglycosideKeVd, computeHartfordDoseInterval, computePeakTroughPredict } from "./aminoglycoside-hartford-pk-calc";
+import { computeFlignerPolicelloRank } from "../stats/column/fligner-policello-rank";
+import { computeClsiEp35SampleMatrixEq } from "../stats/xy/clsi-ep35-sample-matrix-eq";
+import { computeLibraryScreenCoverage, computeThreeAtTitration, computeY2hMatingEfficiency } from "./yeast-two-hybrid-mating-calc";
+import { computePhenytoinFreeFraction, computeSheinerTozerCorrected, computeWinterTozerRenal } from "./phenytoin-sheiner-tozer-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2169,6 +2173,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "clsi-ep24-cutoff-utility": { tp: 90, fp: 10, fn: 10, tn: 90 },
   "immunofluorescence-coloc-calc": { mode: "airy-pinhole-um", wavelengthEmNm: 520, na: 1.4 },
   "aminoglycoside-hartford-pk": { mode: "hartford-dose-interval", weightKg: 70, crclMlMin: 80 },
+  "fligner-policello-rank": { x: [1, 2, 3, 4, 6, 7], y: [5, 8, 9, 10, 11, 12] },
+  "clsi-ep35-sample-matrix-eq": { pairs: [{ alternate: 101, reference: 100 }, { alternate: 99, reference: 100 }, { alternate: 100.5, reference: 100 }, { alternate: 99.5, reference: 100 }, { alternate: 100, reference: 100 }], allowablePct: 5 },
+  "yeast-two-hybrid-mating": { mode: "y2h-mating-efficiency", diploidsPerMl: 5e6, baitPerMl: 1e8, preyPerMl: 5e7 },
+  "phenytoin-sheiner-tozer-pk": { mode: "sheiner-tozer-corrected", measuredTotalMcgMl: 10, albuminGDl: 2.0 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3944,6 +3952,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "aminoglycoside-ke-vd") return computeAminoglycosideKeVd(input as never);
         if (mode === "peak-trough-predict") return computePeakTroughPredict(input as never);
         return computeHartfordDoseInterval(input as never);
+      }
+      case "fligner-policello-rank": return computeFlignerPolicelloRank(input as never);
+      case "clsi-ep35-sample-matrix-eq": return computeClsiEp35SampleMatrixEq(input as never);
+      case "yeast-two-hybrid-mating": {
+        const mode = modeOf(input, ["y2h-mating-efficiency", "library-screen-coverage", "three-at-titration"], "y2h-mating-efficiency");
+        if (mode === "library-screen-coverage") return computeLibraryScreenCoverage(input as never);
+        if (mode === "three-at-titration") return computeThreeAtTitration(input as never);
+        return computeY2hMatingEfficiency(input as never);
+      }
+      case "phenytoin-sheiner-tozer-pk": {
+        const mode = modeOf(input, ["sheiner-tozer-corrected", "winter-tozer-renal", "phenytoin-free-fraction"], "sheiner-tozer-corrected");
+        if (mode === "winter-tozer-renal") return computeWinterTozerRenal(input as never);
+        if (mode === "phenytoin-free-fraction") return computePhenytoinFreeFraction(input as never);
+        return computeSheinerTozerCorrected(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
