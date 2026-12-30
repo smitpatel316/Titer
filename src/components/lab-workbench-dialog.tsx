@@ -658,6 +658,10 @@ import { SokalSneathSimPanel } from "./sokal-sneath-sim-panel";
 import { PhiBinaryCorrPanel } from "./phi-binary-corr-panel";
 import { CutntagPeakQcDialog } from "./cutntag-peak-qc-dialog";
 import { PyzTbPkDosingDialog } from "./pyz-tb-pk-dosing-dialog";
+import { BaroniUrbaniBuserPanel } from "./baroni-urbani-buser-panel";
+import { HamannSimCalcPanel } from "./hamann-sim-calc-panel";
+import { FaireSeqEnrichDialog } from "./faire-seq-enrich-dialog";
+import { RifabutinTbPkDosingDialog } from "./rifabutin-tb-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1490,6 +1494,10 @@ export function LabWorkbenchDialog({
         return <SokalSneathSimPanel onCreateTable={createTable("Sokal-Sneath")} />;
       case "phi-binary-corr":
         return <PhiBinaryCorrPanel onCreateTable={createTable("Phi Binary")} />;
+      case "baroni-urbani-buser":
+        return <BaroniUrbaniBuserPanel onCreateTable={createTable("Baroni-Urbani & Buser")} />;
+      case "hamann-sim-calc":
+        return <HamannSimCalcPanel onCreateTable={createTable("Hamann")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3640,6 +3648,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pyz-tb-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Pyrazinamide TB PK")}
+      />
+      <FaireSeqEnrichDialog
+        open={openDialogId === "faire-seq-enrich-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("FAIRE-seq")}
+      />
+      <RifabutinTbPkDosingDialog
+        open={openDialogId === "rifabutin-tb-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Rifabutin TB PK")}
       />
     </>
   );

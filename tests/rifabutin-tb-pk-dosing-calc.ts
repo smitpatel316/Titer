@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeRbtCbcGate, computeRbtCypDose, computeRbtPeakTdm } from "../src/lib/rifabutin-tb-pk-dosing-calc";
+const d = computeRbtCypDose({ cypMode: "inhibitor" });
+assert.equal(d.ok, true); assert.equal(d.doseMg, 150);
+const c = computeRbtCbcGate({ ancCells: 3000, pltK: 220 });
+assert.equal(c.ok, true); assert.ok(c.status.startsWith("CONTINUE"));
+const t = computeRbtPeakTdm({ peakUgMl: 0.6 });
+assert.equal(t.ok, true); assert.ok(t.status.startsWith("TARGET"));
+assert.equal(computeRbtPeakTdm({ peakUgMl: 20 }).ok, false);
+console.log("ok   rifabutin-tb-pk-dosing-calc tests passed");
