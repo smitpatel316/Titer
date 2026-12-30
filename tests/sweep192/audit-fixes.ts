@@ -31,8 +31,10 @@ check("Seahorse spare capacity finite at extreme phases; negative spare warns", 
 });
 
 check("cleanroom under first limit is 'or cleaner', tabulated classes exact", () => {
+  // Sweep190 lane C added the ISO 2 limit (4/m3 at >=0.5 um, the
+  // first tabulated class there), superseding the ISO 3 start.
   const a = computeIsoClass05({ particlesPerM3: 0 });
-  assert.ok(a.ok && a.band === "ISO 3 or cleaner" && a.isoClass === 3);
+  assert.ok(a.ok && a.band === "ISO 2 or cleaner" && a.isoClass === 2);
   const b = computeIsoClass5({ particlesPerM3: 0 });
   assert.ok(b.ok && b.band === "ISO 5 or cleaner");
   const c = computeIsoClass05({ particlesPerM3: 3520 });

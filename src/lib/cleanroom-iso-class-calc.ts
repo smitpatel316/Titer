@@ -13,7 +13,7 @@ function isoFromLimits(v: number, limits: [number, number][], sizeLabel: string,
   if (!nonNeg(v)) return { ok: false, error: "Particle concentration must be non-negative (per m3)." };
   for (let i = 0; i < limits.length; i++) {
     const [cls, limit] = limits[i];
-    // Sweep192: the table starts at ISO 3 (0.5 um) / ISO 5 (5 um), so a
+    // Sweep192: the table starts at ISO 2 (0.5 um) / ISO 5 (5 um), so a
     // count under the first limit may be a cleaner class than tabulated.
     const label = i === 0 ? `ISO ${cls} or cleaner` : `ISO ${cls}`;
     if (v <= limit) return { ok: true, isoClass: cls, band: label, tableData: {
