@@ -17,14 +17,14 @@ function check(name: string, fn: () => void) {
 const src = (rel: string) =>
   readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 
-check("registry = hub panel cases + dialog mounts = MCP cases/examples (584, kind-consistent)", () => {
+check("registry = hub panel cases + dialog mounts = MCP cases/examples (588, kind-consistent)", () => {
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const calc = src("src/lib/workbench-calculator.ts");
   const panelCases = new Set([...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]));
   const dialogMounts = new Set(
     [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]),
   );
-  assert.equal(WORKBENCH_TOOLS.length, 584);
+  assert.equal(WORKBENCH_TOOLS.length, 588);
   for (const tool of WORKBENCH_TOOLS) {
     if (tool.kind === "panel") assert.ok(panelCases.has(tool.id), `hub panel case missing ${tool.id}`);
     else assert.ok(dialogMounts.has(tool.id), `hub dialog mount missing ${tool.id}`);

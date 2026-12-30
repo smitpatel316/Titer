@@ -618,6 +618,10 @@ import { computeLillieforsKsNormal } from "../stats/column/lilliefors-ks-normal"
 import { computeClsiEp16Uncertainty } from "../stats/column/clsi-ep16-uncertainty";
 import { computeClipIpEnrichment, computeClipRnaseDilution, computeClipUvFluence } from "./clip-seq-crosslink-calc";
 import { computeAmikCmaxMic, computeAmikStartDose, computeAmikTwoPointKe } from "./amikacin-interval-pk-calc";
+import { computeKolmogorovSmirnovTwo } from "../stats/column/kolmogorov-smirnov-two";
+import { computeClsiEp19MethodEval } from "../stats/column/clsi-ep19-method-eval";
+import { computeHicCisTransQc, computeHicMatrixBins, computeHicReadDepth } from "./hi-c-contact-matrix-calc";
+import { computeMeroFtMic, computeMeroInfusionRate, computeMeroRenalCrcl } from "./meropenem-extended-infusion-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2316,6 +2320,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "clsi-ep16-uncertainty": { cvI: 5.0, cvG: 10.0, teaPct: 15.0, measuredCv: 2.0, measuredBiasPct: 1.5 },
   "clip-seq-crosslink-calc": { mode: "clip-rnase-dilution", stockUnitsPerUl: 100, targetUnitsPerUl: 0.5 },
   "amikacin-interval-pk": { mode: "amik-start-dose", weightKg: 70 },
+  "kolmogorov-smirnov-two": { groupX: [1, 2, 3, 4, 5, 6], groupY: [10, 11, 12, 13, 14, 15] },
+  "clsi-ep19-method-eval": { measuredMean: 102, referenceMean: 100, sd: 2.0, teaPct: 10.0 },
+  "hi-c-contact-matrix-calc": { mode: "hic-matrix-bins", genomeMb: 3000, binKb: 100 },
+  "meropenem-extended-infusion": { mode: "mero-ft-mic", doseMg: 1000 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4329,6 +4337,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "amik-two-point-ke") return computeAmikTwoPointKe(input as never);
         if (mode === "amik-cmax-mic") return computeAmikCmaxMic(input as never);
         return computeAmikStartDose(input as never);
+      }
+      case "kolmogorov-smirnov-two": return computeKolmogorovSmirnovTwo(input as never);
+      case "clsi-ep19-method-eval": return computeClsiEp19MethodEval(input as never);
+      case "hi-c-contact-matrix-calc": {
+        const mode = modeOf(input, ["hic-matrix-bins", "hic-read-depth", "hic-cis-trans-qc"], "hic-matrix-bins");
+        if (mode === "hic-read-depth") return computeHicReadDepth(input as never);
+        if (mode === "hic-cis-trans-qc") return computeHicCisTransQc(input as never);
+        return computeHicMatrixBins(input as never);
+      }
+      case "meropenem-extended-infusion": {
+        const mode = modeOf(input, ["mero-ft-mic", "mero-renal-crcl", "mero-infusion-rate"], "mero-ft-mic");
+        if (mode === "mero-renal-crcl") return computeMeroRenalCrcl(input as never);
+        if (mode === "mero-infusion-rate") return computeMeroInfusionRate(input as never);
+        return computeMeroFtMic(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

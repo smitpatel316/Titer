@@ -4722,6 +4722,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Amikacin 15 mg/kg starting dose, two-point first-order k_e / t1/2 / peak extrapolation, and Cmax/MIC >= 10 check.",
     keywords: ["amikacin", "aminoglycoside", "pk", "tdm", "cmax", "mic", "half-life", "dosing"],
   },
+  {
+    id: "kolmogorov-smirnov-two",
+    title: "Two-Sample KS EDF Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Two-sample Kolmogorov-Smirnov empirical distribution test with Stephens finite-sample shift and asymptotic Kolmogorov series p-value.",
+    keywords: ["kolmogorov", "smirnov", "ks", "two-sample", "edf", "cdf", "nonparametric"],
+  },
+  {
+    id: "clsi-ep19-method-eval",
+    title: "CLSI EP19 Total Error Check",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "CLSI EP19 analytical performance summary reporting bias %, CV %, recovery %, total error (|bias| + 1.65*CV), and TEa verdict.",
+    keywords: ["clsi", "ep19", "bias", "recovery", "total-error", "tea", "imprecision"],
+  },
+  {
+    id: "hi-c-contact-matrix-calc",
+    title: "Hi-C Contact Matrix Planner",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Hi-C chromatin contact matrix bin-pair count, expected pairs per bin-pair depth planner, and cis/trans ratio QC.",
+    keywords: ["hic", "chromatin", "matrix", "bins", "cis", "trans", "depth", "genomics"],
+  },
+  {
+    id: "meropenem-extended-infusion",
+    title: "Meropenem Extended-Infusion PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Meropenem one-compartment fT > MIC %, CrCl-stratified renal regimen, and extended-infusion pump rate calculator.",
+    keywords: ["meropenem", "carbapenem", "ft-mic", "infusion", "renal", "crcl", "pk", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(
