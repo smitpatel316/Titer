@@ -478,6 +478,10 @@ import { BowmanShentonNormalityPanel } from "./bowman-shenton-normality-panel";
 import { TaroneWareLogrankPanel } from "./tarone-ware-logrank-panel";
 import { RiboseqCodonPeriodicityDialog } from "./riboseq-codon-periodicity-dialog";
 import { CefepimePkpdFtMicDialog } from "./cefepime-pkpd-ft-mic-dialog";
+import { HenzeZirklerNormalityPanel } from "./henze-zirkler-normality-panel";
+import { PetoPrenticeLogrankPanel } from "./peto-prentice-logrank-panel";
+import { MnaseSeqNucleosomeDialog } from "./mnase-seq-nucleosome-dialog";
+import { DaptomycinAucPkDosingDialog } from "./daptomycin-auc-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1130,6 +1134,10 @@ export function LabWorkbenchDialog({
         return <BowmanShentonNormalityPanel onCreateTable={createTable("Bowman-Shenton")} />;
       case "tarone-ware-logrank":
         return <TaroneWareLogrankPanel onCreateTable={createTable("Tarone-Ware")} />;
+      case "henze-zirkler-normality":
+        return <HenzeZirklerNormalityPanel onCreateTable={createTable("Henze-Zirkler")} />;
+      case "peto-prentice-logrank":
+        return <PetoPrenticeLogrankPanel onCreateTable={createTable("Peto-Prentice")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2830,6 +2838,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "cefepime-pkpd-ft-mic"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Cefepime PK/PD")}
+      />
+      <MnaseSeqNucleosomeDialog
+        open={openDialogId === "mnase-seq-nucleosome"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("MNase-seq QC")}
+      />
+      <DaptomycinAucPkDosingDialog
+        open={openDialogId === "daptomycin-auc-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Daptomycin PK")}
       />
     </>
   );
