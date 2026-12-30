@@ -4498,6 +4498,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "UFH 80/18 weight-based start protocol, anti-Xa titration adjustment, and renal-adjusted enoxaparin dosing.",
     keywords: ["heparin", "ufh", "anti-xa", "lmwh", "enoxaparin", "renal", "titration", "anticoagulation"],
   },
+  {
+    id: "tukey-trimean-midhinge",
+    title: "Tukey Trimean & Midhinge",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Resistant location and spread summary reporting Q1/median/Q3, IQR, midhinge, trimean, Gastwirth estimator, and inner/outer Tukey fence outliers.",
+    keywords: ["tukey", "trimean", "midhinge", "gastwirth", "iqr", "fences", "outliers", "robust"],
+  },
+  {
+    id: "o-brien-rank-sum",
+    title: "O'Brien Global Rank-Sum Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "O'Brien (1984) multivariate rank-sum test pooling mid-ranks across endpoints with Welch t-test inference.",
+    keywords: ["obrien", "global", "multi-endpoint", "rank-sum", "welch", "nonparametric", "multivariate"],
+  },
+  {
+    id: "phage-lambda-packaging-calc",
+    title: "Phage Lambda Titer & Packaging",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Bacteriophage lambda PFU/mL plaque titer, packaging efficiency (PFU/µg DNA), and MOI lysate prep volume calculator.",
+    keywords: ["phage", "lambda", "pfu", "titer", "packaging", "moi", "lysate", "molecular"],
+  },
+  {
+    id: "warfarin-inr-maintenance",
+    title: "Warfarin INR Adjustment & TTR",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Warfarin weekly dose % adjustment for INR 2-3, 7-day tablet split schedule, and Rosendaal linear interpolation TTR.",
+    keywords: ["warfarin", "inr", "ttr", "rosendaal", "anticoagulation", "dosing", "pk", "tdm"],
+  },
 ];
 
 export function searchWorkbenchTools(
