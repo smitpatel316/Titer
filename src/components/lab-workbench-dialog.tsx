@@ -550,6 +550,10 @@ import { OchiaiSimilarityIndexPanel } from "./ochiai-similarity-index-panel";
 import { KulczynskiSimilarityCalcPanel } from "./kulczynski-similarity-calc-panel";
 import { RrbsSeqDigestDialog } from "./rrbs-seq-digest-dialog";
 import { TigecyclinePkDosingDialog } from "./tigecycline-pk-dosing-dialog";
+import { SimpsonEvennessCalcPanel } from "./simpson-evenness-calc-panel";
+import { ManhattanDistanceCalcPanel } from "./manhattan-distance-calc-panel";
+import { WgbsSeqDepthDialog } from "./wgbs-seq-depth-dialog";
+import { TedizolidPkDosingDialog } from "./tedizolid-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1274,6 +1278,10 @@ export function LabWorkbenchDialog({
         return <OchiaiSimilarityIndexPanel onCreateTable={createTable("Ochiai Similarity")} />;
       case "kulczynski-similarity-calc":
         return <KulczynskiSimilarityCalcPanel onCreateTable={createTable("Kulczynski")} />;
+      case "simpson-evenness-calc":
+        return <SimpsonEvennessCalcPanel onCreateTable={createTable("Simpson Evenness")} />;
+      case "manhattan-distance-calc":
+        return <ManhattanDistanceCalcPanel onCreateTable={createTable("Manhattan Distance")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3154,6 +3162,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "tigecycline-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Tigecycline PK")}
+      />
+      <WgbsSeqDepthDialog
+        open={openDialogId === "wgbs-seq-depth-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("WGBS Depth")}
+      />
+      <TedizolidPkDosingDialog
+        open={openDialogId === "tedizolid-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Tedizolid PK")}
       />
     </>
   );

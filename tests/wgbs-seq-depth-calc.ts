@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { computeWgbsDupEff, computeWgbsLambdaQc, computeWgbsReadsNeeded } from "../src/lib/wgbs-seq-depth-calc";
+const r = computeWgbsReadsNeeded({ genomeGb: 3.1, targetCov: 30, readLenBp: 150, paired: true });
+assert.equal(r.ok, true);
+assert.ok(Math.abs(r.readPairsM - 310) < 1e-9);
+const d = computeWgbsDupEff({ rawCov: 30, dupRatePct: 20 });
+assert.equal(d.ok, true);
+assert.ok(Math.abs(d.effCov - 24) < 1e-9);
+const q = computeWgbsLambdaQc({ unmethConvertedPct: 99.5 });
+assert.equal(q.ok, true);
+assert.equal(q.pass, true);
+assert.equal(computeWgbsDupEff({ rawCov: 30, dupRatePct: 100 }).ok, false);
+console.log("ok   wgbs-seq-depth-calc tests passed");

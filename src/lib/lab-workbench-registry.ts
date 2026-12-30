@@ -5458,6 +5458,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Glycylcycline standard/high-dose/Child-Pugh C dosing, IV concentration cap (<=1.0 mg/mL), and fAUC/MIC.",
     keywords: ["tigecycline", "glycylcycline", "hepatic", "fauc", "mic", "pk"],
   },
+  {
+    id: "simpson-evenness-calc",
+    title: "Simpson Evenness Index",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Simpson evenness E_{1/D} = (1/D)/S with dominance D and inverse Simpson effective species.",
+    keywords: ["simpson", "evenness", "dominance", "diversity", "ecology", "species"],
+  },
+  {
+    id: "manhattan-distance-calc",
+    title: "Manhattan L1 Distance",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Manhattan L_1 taxicab distance, mean absolute difference, and L_1-normalized dissimilarity.",
+    keywords: ["manhattan", "taxicab", "l1", "mad", "distance", "qc"],
+  },
+  {
+    id: "wgbs-seq-depth-calc",
+    title: "WGBS Depth & QC Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Whole-genome bisulfite sequencing read-pair sizing, deduplicated coverage, and lambda QC.",
+    keywords: ["wgbs", "bisulfite", "coverage", "dedup", "lambda", "methylation"],
+  },
+  {
+    id: "tedizolid-pk-dosing",
+    title: "Tedizolid PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Oxazolidinone IV/PO 200 mg q24h regimen, infusion rate, and fAUC24/MIC target check (>=3).",
+    keywords: ["tedizolid", "oxazolidinone", "fauc", "mic", "infusion", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeSimpsonEvenness, parseSimpsonEvennessText } from "../src/stats/column/simpson-evenness-calc";
+const p = parseSimpsonEvennessText("25 25 25 25");
+assert.equal(p.ok, true);
+const r = computeSimpsonEvenness(p);
+assert.equal(r.ok, true);
+assert.ok(Math.abs(r.evenness - 1) < 1e-9);
+assert.ok(Math.abs(r.inverseSimpson - 4) < 1e-9);
+assert.equal(parseSimpsonEvennessText("10 0").ok, false);
+console.log("ok   simpson-evenness-calc tests passed");
