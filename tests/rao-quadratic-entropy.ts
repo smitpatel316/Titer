@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeRaoQ, parseRaoText } from "../src/stats/column/rao-quadratic-entropy";
+assert.equal(parseRaoText("10 20 30\n0 0.5 1\n0.5 0 0.8\n1 0.8 0").ok, true);
+const r0 = computeRaoQ({ abundances: [50, 50] });
+assert.equal(r0.ok, true); assert.ok(Math.abs(r0.raoQ - 0.5) < 1e-12); assert.ok(Math.abs(r0.raoQ - r0.giniSimpson) < 1e-12);
+const r1 = computeRaoQ({ abundances: [10, 20, 30], distances: [[0, 0.5, 1], [0.5, 0, 0.8], [1, 0.8, 0]] });
+assert.equal(r1.ok, true); assert.ok(r1.raoQ > 0 && r1.raoQ < 1);
+const sc = computeRaoQ({ abundances: [1e307, 1e307] });
+assert.equal(sc.ok, true); assert.ok(Math.abs(sc.raoQ - 0.5) < 1e-12);
+assert.equal(computeRaoQ({ abundances: [10, 20], distances: [[0, 1], [0.2, 0]] }).ok, false);
+console.log("ok   rao-quadratic-entropy tests passed");

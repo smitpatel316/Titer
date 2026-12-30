@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeJaccardBeta, parseJaccardBetaText } from "../src/stats/column/jaccard-beta-turn";
+assert.equal(parseJaccardBetaText("10 4 2").ok, true);
+const r = computeJaccardBeta({ sharedA: 10, uniqueB: 4, uniqueC: 2 });
+assert.equal(r.ok, true);
+assert.ok(Math.abs(r.betaJac - 6 / 16) < 1e-12);
+assert.ok(Math.abs(r.betaJtu - 4 / 14) < 1e-12);
+assert.ok(Math.abs(r.betaJne - (r.betaJac - r.betaJtu)) < 1e-12);
+const nest = computeJaccardBeta({ sharedA: 5, uniqueB: 5, uniqueC: 0 });
+assert.equal(nest.ok, true); assert.ok(Math.abs(nest.betaJtu) < 1e-12); assert.ok(Math.abs(nest.betaJne - 0.5) < 1e-12);
+assert.equal(computeJaccardBeta({ sharedA: 0, uniqueB: 0, uniqueC: 0 }).ok, false);
+console.log("ok   jaccard-beta-turn tests passed");

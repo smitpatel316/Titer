@@ -626,6 +626,10 @@ import { MagurranAlphaDivPanel } from "./magurran-alpha-div-panel";
 import { SimberloffRarefactionPanel } from "./simberloff-rarefaction-panel";
 import { DnamModEnrichmentDialog } from "./dnam-mod-enrichment-dialog";
 import { EthionamidePkDosingDialog } from "./ethionamide-pk-dosing-dialog";
+import { RaoQuadraticEntropyPanel } from "./rao-quadratic-entropy-panel";
+import { JaccardBetaTurnPanel } from "./jaccard-beta-turn-panel";
+import { BisSeqMethylQcDialog } from "./bis-seq-methyl-qc-dialog";
+import { ProthionamidePkDosingDialog } from "./prothionamide-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1426,6 +1430,10 @@ export function LabWorkbenchDialog({
         return <MagurranAlphaDivPanel onCreateTable={createTable("Kempton-Taylor Q")} />;
       case "simberloff-rarefaction":
         return <SimberloffRarefactionPanel onCreateTable={createTable("Simberloff Rarefaction")} />;
+      case "rao-quadratic-entropy":
+        return <RaoQuadraticEntropyPanel onCreateTable={createTable("Rao Entropy")} />;
+      case "jaccard-beta-turn":
+        return <JaccardBetaTurnPanel onCreateTable={createTable("Jaccard Beta")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3496,6 +3504,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "ethionamide-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Ethionamide PK")}
+      />
+      <BisSeqMethylQcDialog
+        open={openDialogId === "bis-seq-methyl-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Bisulfite QC")}
+      />
+      <ProthionamidePkDosingDialog
+        open={openDialogId === "prothionamide-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Prothionamide PK")}
       />
     </>
   );

@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeBisConvMix, computeBisCpgQc, computeBisLambdaConv } from "../src/lib/bis-seq-methyl-qc-calc";
+const m = computeBisConvMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 660) < 1e-9);
+const l = computeBisLambdaConv({ ctReads: 992, totalReads: 1000 });
+assert.equal(l.ok, true); assert.ok(Math.abs(l.convPct - 99.2) < 1e-9);
+const q = computeBisCpgQc({ convPct: 99.2 });
+assert.equal(q.ok, true); assert.ok(q.status.startsWith("PASS"));
+assert.equal(computeBisCpgQc({ convPct: 120 }).ok, false);
+console.log("ok   bis-seq-methyl-qc-calc tests passed");

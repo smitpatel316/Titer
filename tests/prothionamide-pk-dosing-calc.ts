@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeProSafetyGate, computeProTabCourse, computeProWeightDose } from "../src/lib/prothionamide-pk-dosing-calc";
+const w = computeProWeightDose({ weightKg: 60, mgPerKg: 15 });
+assert.equal(w.ok, true); assert.ok(Math.abs(w.dailyMg - 900) < 1e-9); assert.equal(w.tabs250, 4);
+const c = computeProTabCourse({ dailyMg: 750, days: 180 });
+assert.equal(c.ok, true); assert.equal(c.totalTabs, 540);
+const g = computeProSafetyGate({ altUln: 1.2, tshMiul: 3.0 });
+assert.equal(g.ok, true); assert.ok(g.status.startsWith("CONTINUE"));
+assert.equal(computeProSafetyGate({ altUln: 100 }).ok, false);
+console.log("ok   prothionamide-pk-dosing-calc tests passed");
