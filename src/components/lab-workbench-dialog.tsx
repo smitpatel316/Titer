@@ -454,6 +454,10 @@ import { KendallTauAExactPanel } from "./kendall-tau-a-exact-panel";
 import { ClsiEp31VerificationPanel } from "./clsi-ep31-verification-panel";
 import { InSituHybridizationIshDialog } from "./in-situ-hybridization-ish-dialog";
 import { MycophenolateMpaAucDialog } from "./mycophenolate-mpa-auc-dialog";
+import { LillieforsKsNormalPanel } from "./lilliefors-ks-normal-panel";
+import { ClsiEp16UncertaintyPanel } from "./clsi-ep16-uncertainty-panel";
+import { ClipSeqCrosslinkDialog } from "./clip-seq-crosslink-dialog";
+import { AmikacinIntervalPkDialog } from "./amikacin-interval-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1082,6 +1086,10 @@ export function LabWorkbenchDialog({
         return <KendallTauAExactPanel onCreateTable={createTable("Kendall Tau-a")} />;
       case "clsi-ep31-verification":
         return <ClsiEp31VerificationPanel onCreateTable={createTable("CLSI EP31 Verification")} />;
+      case "lilliefors-ks-normal":
+        return <LillieforsKsNormalPanel onCreateTable={createTable("Lilliefors Test")} />;
+      case "clsi-ep16-uncertainty":
+        return <ClsiEp16UncertaintyPanel onCreateTable={createTable("CLSI EP16 Six-Sigma")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2722,6 +2730,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "mycophenolate-mpa-auc"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Mycophenolate AUC")}
+      />
+      <ClipSeqCrosslinkDialog
+        open={openDialogId === "clip-seq-crosslink-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CLIP-seq Workflow")}
+      />
+      <AmikacinIntervalPkDialog
+        open={openDialogId === "amikacin-interval-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Amikacin PK")}
       />
     </>
   );

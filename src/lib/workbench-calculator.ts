@@ -614,6 +614,10 @@ import { computeKendallTauAExact } from "../stats/column/kendall-tau-a-exact";
 import { computeClsiEp31Verification } from "../stats/column/clsi-ep31-verification";
 import { computeIshFormamideTm, computeIshProbeDilution, computeIshSnr } from "./in-situ-hybridization-ish-calc";
 import { computeMpaDoseAdjust, computeMpaLssAuc, computeMpaSaltConvert } from "./mycophenolate-mpa-auc-calc";
+import { computeLillieforsKsNormal } from "../stats/column/lilliefors-ks-normal";
+import { computeClsiEp16Uncertainty } from "../stats/column/clsi-ep16-uncertainty";
+import { computeClipIpEnrichment, computeClipRnaseDilution, computeClipUvFluence } from "./clip-seq-crosslink-calc";
+import { computeAmikCmaxMic, computeAmikStartDose, computeAmikTwoPointKe } from "./amikacin-interval-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2308,6 +2312,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "clsi-ep31-verification": { ref: [100, 120, 140, 160, 180, 200], test: [101, 119, 142, 161, 179, 202] },
   "in-situ-hybridization-ish": { mode: "ish-probe-dilution", stockNm: 1000, targetNm: 50, finalVolUl: 200 },
   "mycophenolate-mpa-auc": { mode: "mpa-lss-auc", c0MgL: 2.0, c05MgL: 8.0, c2MgL: 6.0 },
+  "lilliefors-ks-normal": { values: [1, 1, 1, 2, 2, 2, 3, 10, 40, 100] },
+  "clsi-ep16-uncertainty": { cvI: 5.0, cvG: 10.0, teaPct: 15.0, measuredCv: 2.0, measuredBiasPct: 1.5 },
+  "clip-seq-crosslink-calc": { mode: "clip-rnase-dilution", stockUnitsPerUl: 100, targetUnitsPerUl: 0.5 },
+  "amikacin-interval-pk": { mode: "amik-start-dose", weightKg: 70 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4307,6 +4315,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "mpa-dose-adjust") return computeMpaDoseAdjust(input as never);
         if (mode === "mpa-salt-convert") return computeMpaSaltConvert(input as never);
         return computeMpaLssAuc(input as never);
+      }
+      case "lilliefors-ks-normal": return computeLillieforsKsNormal(input as never);
+      case "clsi-ep16-uncertainty": return computeClsiEp16Uncertainty(input as never);
+      case "clip-seq-crosslink-calc": {
+        const mode = modeOf(input, ["clip-rnase-dilution", "clip-uv-fluence", "clip-ip-enrichment"], "clip-rnase-dilution");
+        if (mode === "clip-uv-fluence") return computeClipUvFluence(input as never);
+        if (mode === "clip-ip-enrichment") return computeClipIpEnrichment(input as never);
+        return computeClipRnaseDilution(input as never);
+      }
+      case "amikacin-interval-pk": {
+        const mode = modeOf(input, ["amik-start-dose", "amik-two-point-ke", "amik-cmax-mic"], "amik-start-dose");
+        if (mode === "amik-two-point-ke") return computeAmikTwoPointKe(input as never);
+        if (mode === "amik-cmax-mic") return computeAmikCmaxMic(input as never);
+        return computeAmikStartDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
