@@ -6354,6 +6354,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Rifabutin CYP3A4-adjusted dosing, ANC/platelet check, and peak TDM (0.45-0.9 µg/mL).",
     keywords: ["rifabutin", "cyp3a4", "tb", "tdm", "cbc", "pk"],
   },
+  {
+    id: "ochiai-binary-sim",
+    title: "Binary Ochiai Similarity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Binary Ochiai similarity a/sqrt((a+b)(a+c)) and distance from (a, b, c).",
+    keywords: ["ochiai", "binary", "cosine", "similarity", "distance"],
+  },
+  {
+    id: "jaccard-binary-dist",
+    title: "Binary Jaccard Distance",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Binary Jaccard distance (b+c)/(a+b+c) and similarity from (a, b, c).",
+    keywords: ["jaccard", "binary", "distance", "similarity", "presence-absence"],
+  },
+  {
+    id: "dnase-hs-peak-qc",
+    title: "DNase-seq SPOT QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "DNase-seq nuclei digest mix, SPOT %, and fragment ladder QC.",
+    keywords: ["dnase-seq", "dhs", "spot", "chromatin", "accessibility", "qc"],
+  },
+  {
+    id: "rifapentine-tb-pk-dosing",
+    title: "Rifapentine TB PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Rifapentine 3HP / 4-month 1200 mg regimen, high-fat meal check, and LFT gate.",
+    keywords: ["rifapentine", "3hp", "hpmz", "tb", "lft", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

@@ -662,6 +662,10 @@ import { BaroniUrbaniBuserPanel } from "./baroni-urbani-buser-panel";
 import { HamannSimCalcPanel } from "./hamann-sim-calc-panel";
 import { FaireSeqEnrichDialog } from "./faire-seq-enrich-dialog";
 import { RifabutinTbPkDosingDialog } from "./rifabutin-tb-pk-dosing-dialog";
+import { OchiaiBinarySimPanel } from "./ochiai-binary-sim-panel";
+import { JaccardBinaryDistPanel } from "./jaccard-binary-dist-panel";
+import { DnaseHsPeakQcDialog } from "./dnase-hs-peak-qc-dialog";
+import { RifapentineTbPkDosingDialog } from "./rifapentine-tb-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1498,6 +1502,10 @@ export function LabWorkbenchDialog({
         return <BaroniUrbaniBuserPanel onCreateTable={createTable("Baroni-Urbani & Buser")} />;
       case "hamann-sim-calc":
         return <HamannSimCalcPanel onCreateTable={createTable("Hamann")} />;
+      case "ochiai-binary-sim":
+        return <OchiaiBinarySimPanel onCreateTable={createTable("Binary Ochiai")} />;
+      case "jaccard-binary-dist":
+        return <JaccardBinaryDistPanel onCreateTable={createTable("Binary Jaccard")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3658,6 +3666,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "rifabutin-tb-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Rifabutin TB PK")}
+      />
+      <DnaseHsPeakQcDialog
+        open={openDialogId === "dnase-hs-peak-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DNase-seq QC")}
+      />
+      <RifapentineTbPkDosingDialog
+        open={openDialogId === "rifapentine-tb-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Rifapentine TB PK")}
       />
     </>
   );
