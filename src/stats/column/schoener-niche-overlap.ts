@@ -10,7 +10,7 @@ export function parseSchoenerText(raw: string): Result<{ groupA: number[]; group
   const b = lines[1].split(/[\s,;]+/).filter(Boolean).map(Number);
   if (a.length < 2 || a.length !== b.length) return { ok: false, error: "Both lines must have equal length >= 2." };
   if ([...a, ...b].some((v) => !Number.isFinite(v) || v < 0)) return { ok: false, error: "All values must be finite and >= 0." };
-  if (a.reduce((s, v) => s + v, 0) <= 0 || b.reduce((s, v) => s + v, 0) <= 0) return { ok: false, error: "Both vectors must have positive sum." };
+  if (a.every((v) => v === 0) || b.every((v) => v === 0)) return { ok: false, error: "Both vectors must have positive sum." };
   return { ok: true, groupA: a, groupB: b };
 }
 
@@ -22,10 +22,12 @@ export function computeSchoenerOverlap(input: { groupA: number[]; groupB: number
     return { ok: false, error: "Provide two equal-length abundance vectors (length >= 2)." };
   }
   if ([...a, ...b].some((v) => !Number.isFinite(v) || v < 0)) return { ok: false, error: "All values must be finite and >= 0." };
-  const sumA = a.reduce((s, v) => s + v, 0); const sumB = b.reduce((s, v) => s + v, 0);
-  if (sumA <= 0 || sumB <= 0) return { ok: false, error: "Both vectors must have positive sum." };
+  const scaleA = a.reduce((m, v) => Math.max(m, v), 0); const scaleB = b.reduce((m, v) => Math.max(m, v), 0);
+  if (scaleA <= 0 || scaleB <= 0) return { ok: false, error: "Both vectors must have positive sum." };
+  const as = a.map((v) => v / scaleA); const bs = b.map((v) => v / scaleB);
+  const sumA = as.reduce((s, v) => s + v, 0); const sumB = bs.reduce((s, v) => s + v, 0);
   let l1Dist = 0;
-  for (let i = 0; i < a.length; i++) l1Dist += Math.abs(a[i] / sumA - b[i] / sumB);
+  for (let i = 0; i < a.length; i++) l1Dist += Math.abs(as[i] / sumA - bs[i] / sumB);
   const overlapD = Math.max(0, Math.min(1, 1 - 0.5 * l1Dist));
   return finiteOk({
     ok: true, overlapD, l1Dist, nBins: a.length,

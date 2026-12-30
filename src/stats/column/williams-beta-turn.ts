@@ -11,9 +11,9 @@ export function parseWilliamsText(raw: string): Result<{ gamma: number; siteAlph
     return { ok: false, error: "Gamma and all site alphas must be positive integers." };
   }
   const [gamma, ...siteAlphas] = vals;
-  const maxA = Math.max(...siteAlphas);
-  const sumA = siteAlphas.reduce((s, a) => s + a, 0);
-  if (gamma < maxA || gamma > sumA) return { ok: false, error: `Gamma must lie in [${maxA}, ${sumA}].` };
+  const maxA = siteAlphas.reduce((m, a) => Math.max(m, a), 0);
+  const sumScaled = siteAlphas.reduce((s, a) => s + a / maxA, 0);
+  if (gamma < maxA || gamma / maxA > sumScaled) return { ok: false, error: `Gamma must be >= max(alpha)=${maxA} and <= sum(alpha).` };
   return { ok: true, gamma, siteAlphas };
 }
 
@@ -28,18 +28,19 @@ export function computeWilliamsBeta(input: { gamma: number; siteAlphas: number[]
   if (!Array.isArray(siteAlphas) || siteAlphas.length < 2 || siteAlphas.some((a) => !Number.isFinite(a) || !Number.isInteger(a) || a < 1)) {
     return { ok: false, error: "Provide at least 2 positive finite integer site alphas." };
   }
-  const maxAlpha = Math.max(...siteAlphas);
-  const sumA = siteAlphas.reduce((s, a) => s + a, 0);
-  if (gamma < maxAlpha || gamma > sumA) return { ok: false, error: `Gamma must lie in [${maxAlpha}, ${sumA}].` };
+  const maxAlpha = siteAlphas.reduce((m, a) => Math.max(m, a), 0);
+  const sumScaled = siteAlphas.reduce((s, a) => s + a / maxAlpha, 0);
+  if (gamma < maxAlpha || gamma / maxAlpha > sumScaled) return { ok: false, error: `Gamma must be >= max(alpha)=${maxAlpha} and <= sum(alpha).` };
   const betaMinus3 = 1 - maxAlpha / gamma;
-  const betaGl = 2 * gamma - sumA;
+  const meanAlpha = Math.min(maxAlpha, (sumScaled / siteAlphas.length) * maxAlpha);
+  const betaGl = Math.max(0, gamma - meanAlpha);
   return finiteOk({
     ok: true, betaMinus3, betaGl, maxAlpha, gamma, nSites: siteAlphas.length,
     tableData: {
       columns: ["Williams Beta Metric", "Value", "Notes"],
       rows: [
         ["beta_{-3}", betaMinus3.toFixed(4), "1 - max(alpha) / gamma"],
-        ["Complementarity", String(betaGl), "2*gamma - sum(alpha)"],
+        ["Complementarity", String(betaGl), "gamma - mean(alpha)"],
         ["Sites / gamma", `${siteAlphas.length} / ${gamma}`, `max(alpha)=${maxAlpha}`],
       ],
     },

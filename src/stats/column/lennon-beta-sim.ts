@@ -23,9 +23,11 @@ export function computeLennonBetaSim(input: { aShared: number; bUnique: number; 
     return { ok: false, error: "a, b, and c must be non-negative finite integers." };
   }
   const minUnique = Math.min(b, c);
-  const denom = a + minUnique;
-  if (denom <= 0) return { ok: false, error: "Require a + min(b, c) > 0." };
-  const betaSim = minUnique / denom;
+  const scale = Math.max(a, b, c);
+  const denomScaled = scale > 0 ? a / scale + minUnique / scale : 0;
+  if (denomScaled <= 0) return { ok: false, error: "Require a + min(b, c) > 0." };
+  const denom = Number.isFinite(a + minUnique) ? a + minUnique : denomScaled;
+  const betaSim = (minUnique / scale) / denomScaled;
   return finiteOk({
     ok: true, betaSim, denom, minUnique,
     tableData: {

@@ -23,6 +23,7 @@ export function computeM6amCapRatio(input: { ftoSignal?: number; mockSignal?: nu
     return { ok: false, error: "Require ftoSignal >= 0 and mockSignal > 0." };
   }
   const ratio = fto / mock;
+  if (!Number.isFinite(ratio) || (ratio === 0 && fto > 0)) return { ok: false, error: "FTO/Mock ratio is outside the representable range; check signal magnitudes." };
   return finiteOk({ ok: true, ratio, tableData: { columns: ["m6Am Cap Ratio", "Value"], rows: [["FTO / Mock", ratio.toFixed(3)]] } });
 }
 
