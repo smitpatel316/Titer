@@ -574,6 +574,10 @@ import { computeCochranCOutlierVar } from "../stats/column/cochran-c-outlier-var
 import { computeClsiEp27ErrorGrid } from "../stats/xy/clsi-ep27-error-grid";
 import { computeEthanolDehydrationSeries, computeFormalinFixationTime, computeParaffinBlockTrimYield } from "./histology-paraffin-fixation-calc";
 import { computeCbzInitialVsInducedCl, computeCbzMaintenanceDose, computeCbzSteadyStateCss } from "./carbamazepine-autoinduction-pk-calc";
+import { computeWilcoxonPrattZero } from "../stats/column/wilcoxon-pratt-zero";
+import { computeClsiEp23QcPlanRisk } from "../stats/column/clsi-ep23-qc-plan-risk";
+import { computeEmsaApparentKdHill, computeEmsaBoundFraction, computeEmsaPolyDidcMix } from "./emsa-gel-shift-kd-calc";
+import { computeValproateAlbuminAdjust, computeValproateFreeFraction, computeValproateLoadingDose } from "./valproate-free-fraction-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2217,6 +2221,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "clsi-ep27-error-grid": { pairs: [{ ref: 65, test: 62 }, { ref: 95, test: 102 }, { ref: 140, test: 135 }, { ref: 210, test: 225 }, { ref: 300, test: 280 }] },
   "histology-paraffin-fixation": { mode: "formalin-fixation-time", thicknessMm: 4 },
   "carbamazepine-autoinduction-pk": { mode: "cbz-initial-vs-induced-cl", weightKg: 70 },
+  "wilcoxon-pratt-zero": { pairs: [{ x: 10, y: 10 }, { x: 12, y: 10 }, { x: 15, y: 10 }, { x: 11, y: 10 }, { x: 14, y: 10 }, { x: 10, y: 10 }, { x: 13, y: 10 }] },
+  "clsi-ep23-qc-plan-risk": { teaPct: 10, biasPct: 1, cvPct: 1.5 },
+  "emsa-gel-shift-kd-calc": { mode: "emsa-bound-fraction", shiftedIntensity: 600, freeIntensity: 400 },
+  "valproate-free-fraction-pk": { mode: "valproate-free-fraction", freeMcgMl: 10, totalMcgMl: 80 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4076,6 +4084,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "cbz-maintenance-dose") return computeCbzMaintenanceDose(input as never);
         if (mode === "cbz-steady-state-css") return computeCbzSteadyStateCss(input as never);
         return computeCbzInitialVsInducedCl(input as never);
+      }
+      case "wilcoxon-pratt-zero": return computeWilcoxonPrattZero(input as never);
+      case "clsi-ep23-qc-plan-risk": return computeClsiEp23QcPlanRisk(input as never);
+      case "emsa-gel-shift-kd-calc": {
+        const mode = modeOf(input, ["emsa-bound-fraction", "emsa-apparent-kd-hill", "emsa-poly-didc-mix"], "emsa-bound-fraction");
+        if (mode === "emsa-apparent-kd-hill") return computeEmsaApparentKdHill(input as never);
+        if (mode === "emsa-poly-didc-mix") return computeEmsaPolyDidcMix(input as never);
+        return computeEmsaBoundFraction(input as never);
+      }
+      case "valproate-free-fraction-pk": {
+        const mode = modeOf(input, ["valproate-free-fraction", "valproate-albumin-adjust", "valproate-loading-dose"], "valproate-free-fraction");
+        if (mode === "valproate-albumin-adjust") return computeValproateAlbuminAdjust(input as never);
+        if (mode === "valproate-loading-dose") return computeValproateLoadingDose(input as never);
+        return computeValproateFreeFraction(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

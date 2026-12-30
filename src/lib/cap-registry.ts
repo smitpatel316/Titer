@@ -872,6 +872,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/xy/clsi-ep27-error-grid.ts:parseEp27PairsText": "one pasted panel table/list",
   "src/lib/histology-paraffin-fixation-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/carbamazepine-autoinduction-pk-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/wilcoxon-pratt-zero.ts:parsePrattPairsText": "one pasted panel table/list",
+  "src/stats/column/clsi-ep23-qc-plan-risk.ts:parseStrictFinite": "one panel field",
+  "src/lib/emsa-gel-shift-kd-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/valproate-free-fraction-pk-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

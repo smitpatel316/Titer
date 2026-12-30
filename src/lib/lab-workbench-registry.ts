@@ -4370,6 +4370,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Initial vs autoinduced carbamazepine clearance and half-life, daily maintenance dose, and steady-state Css.",
     keywords: ["carbamazepine", "cbz", "autoinduction", "clearance", "half-life", "css", "pk", "tdm"],
   },
+  {
+    id: "wilcoxon-pratt-zero",
+    title: "Wilcoxon-Pratt Signed-Rank Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Pratt (1959) paired signed-rank test retaining zero differences with exact null mean, variance, and tie correction.",
+    keywords: ["wilcoxon", "pratt", "signed-rank", "zeros", "paired", "nonparametric", "ties"],
+  },
+  {
+    id: "clsi-ep23-qc-plan-risk",
+    title: "CLSI EP23 QC Risk & E(Nuf)",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Six Sigma metric, critical systematic error, and Parvin E(Nuf) expected unreliable patient results risk planner.",
+    keywords: ["clsi", "ep23", "qc", "risk", "enuf", "parvin", "six sigma", "tea"],
+  },
+  {
+    id: "emsa-gel-shift-kd-calc",
+    title: "EMSA Gel-Shift & Apparent Kd",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Electrophoretic mobility shift fraction bound, Hill apparent Kd estimate, and poly(dI-dC) competitor mix.",
+    keywords: ["emsa", "gel shift", "kd", "hill", "dna binding", "poly didc", "competitor"],
+  },
+  {
+    id: "valproate-free-fraction-pk",
+    title: "Valproate Free Fraction & Load PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Free valproate fraction %, hypoalbuminemia equivalent total adjustment, and weight-based loading dose.",
+    keywords: ["valproate", "vpa", "free fraction", "albumin", "loading dose", "pk", "tdm"],
+  },
 ];
 
 export function searchWorkbenchTools(
