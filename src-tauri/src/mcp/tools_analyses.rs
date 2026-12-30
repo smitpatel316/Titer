@@ -980,13 +980,15 @@ impl TiterMcpServer {
         }
     }
 
-    /// Scientific Workbench calculators: one read-only tool for all
-    /// 31 hub engines (ELISA, serial dilution, buffer, qPCR, power,
-    /// ROC, plate layout, manuscript stats, ...), dispatched to the
-    /// same pure TypeScript engines the panels/dialogs use.
+    /// Scientific Workbench calculators: one read-only tool for every
+    /// hub engine (ELISA, serial dilution, buffer, qPCR, power, ROC,
+    /// plate layout, manuscript stats, and the rest of the registry),
+    /// dispatched to the same pure TypeScript engines the
+    /// panels/dialogs use. No count is named here: the registry grows
+    /// every batch, and tool_id "list" is the authoritative inventory.
     #[tool(
         name = "titer_run_workbench_calculator",
-        description = "Run a Scientific Workbench & Calculators engine (31 tools: enzyme-kinetics, receptor-binding, growth-kinetics, bioequivalence, elisa-4pl, dose-response-quick, protein-assay, buffer-calculator, oligo-pcr, cell-seeding, serial-dilution, bio-unit-converter, qpcr-ddct, western-blot, plate-layout, passing-bablok, method-agreement, roc-cutoff, diagnostic-accuracy, risk-ratios, noninferiority-tost, power-suite, survival-power, effect-sizes, bootstrap-ci, km-logrank, meta-diagnostics, volcano-hits, outlier-suite, plate-qc, manuscript-stats). Pass tool_id and input (a JSON object mirroring the engine input; multi-mode tools take input.mode). Call with tool_id \"list\" first to get every tool with an example_input. Read-only pure computation; a project must be open because it runs as a job in a project window.",
+        description = "Run a Scientific Workbench & Calculators engine (the full workbench registry across pharmacology, molecular/wet-lab, clinical/method-comparison, statistics/power, and publishing/QC). Pass tool_id and input (a JSON object mirroring the engine input; multi-mode tools take input.mode). Call with tool_id \"list\" first to get every tool with an example_input. Read-only pure computation; a project must be open because it runs as a job in a project window.",
         annotations(
             title = "Run workbench calculator",
             read_only_hint = true,

@@ -1,4 +1,4 @@
-// Sweep cycle 193 pins: Batches 124-127 (hub 448 -> 556) wiring is
+// Sweep cycle 193 pins: Batches 124-127 (hub 448 -> 464) wiring is
 // set-equal, every new MCP example computes, mode typos fail loudly,
 // caps/finite/header guards hold, sweep192 audit stays chained.
 import assert from "node:assert/strict";
