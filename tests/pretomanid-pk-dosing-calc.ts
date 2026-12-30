@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computePretoAltGate, computePretoCourseTabs, computePretoRegimen } from "../src/lib/pretomanid-pk-dosing-calc";
+const r = computePretoRegimen({ regimen: "bpal" });
+assert.equal(r.ok, true); assert.equal(r.dailyMg, 200);
+const t = computePretoCourseTabs({ weeks: 26 });
+assert.equal(t.ok, true); assert.equal(t.tablets200, 182);
+const a = computePretoAltGate({ altOverUln: 5.2 });
+assert.equal(a.ok, true); assert.equal(a.hold, true);
+assert.equal(computePretoAltGate({ altOverUln: -1 }).ok, false);
+console.log("ok   pretomanid-pk-dosing-calc tests passed");

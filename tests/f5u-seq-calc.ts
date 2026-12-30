@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeF5uBgQc, computeF5uEnrichRatio, computeF5uLabelMix } from "../src/lib/f5u-seq-calc";
+const m = computeF5uLabelMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 220) < 1e-9);
+const e = computeF5uEnrichRatio({ ipSignal: 64, inputSignal: 8 });
+assert.equal(e.ok, true); assert.ok(Math.abs(e.foldEnrich - 8) < 1e-9); assert.ok(Math.abs(e.log2Fc - 3) < 1e-9);
+const b = computeF5uBgQc({ signalPct: 14, bgPct: 3 });
+assert.equal(b.ok, true); assert.ok(Math.abs(b.netPct - 11) < 1e-9);
+assert.equal(computeF5uEnrichRatio({ ipSignal: 0, inputSignal: 8 }).ok, false);
+console.log("ok   f5u-seq-calc tests passed");

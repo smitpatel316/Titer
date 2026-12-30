@@ -610,6 +610,10 @@ import { SchoenerNicheOverlapPanel } from "./schoener-niche-overlap-panel";
 import { RenkonenPercentSimPanel } from "./renkonen-percent-sim-panel";
 import { F5cSeqRedDialog } from "./f5c-seq-red-dialog";
 import { DelamanidPkDosingDialog } from "./delamanid-pk-dosing-dialog";
+import { SteinhausSimCalcPanel } from "./steinhaus-sim-calc-panel";
+import { PattenEvennessCalcPanel } from "./patten-evenness-calc-panel";
+import { F5uSeqDialog } from "./f5u-seq-dialog";
+import { PretomanidPkDosingDialog } from "./pretomanid-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1394,6 +1398,10 @@ export function LabWorkbenchDialog({
         return <SchoenerNicheOverlapPanel onCreateTable={createTable("Schoener Overlap")} />;
       case "renkonen-percent-sim":
         return <RenkonenPercentSimPanel onCreateTable={createTable("Renkonen Sim")} />;
+      case "steinhaus-sim-calc":
+        return <SteinhausSimCalcPanel onCreateTable={createTable("Steinhaus Sim")} />;
+      case "patten-evenness-calc":
+        return <PattenEvennessCalcPanel onCreateTable={createTable("Patten Evenness")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3424,6 +3432,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "delamanid-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Delamanid PK")}
+      />
+      <F5uSeqDialog
+        open={openDialogId === "f5u-seq-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("5fU-seq Label")}
+      />
+      <PretomanidPkDosingDialog
+        open={openDialogId === "pretomanid-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Pretomanid PK")}
       />
     </>
   );
