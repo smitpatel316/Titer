@@ -530,6 +530,10 @@ import { TsallisDivergenceDiscretePanel } from "./tsallis-divergence-discrete-pa
 import { GoodTuringCoveragePanel } from "./good-turing-coverage-panel";
 import { DripSeqRloopDialog } from "./drip-seq-rloop-dialog";
 import { CaspofunginPkDosingDialog } from "./caspofungin-pk-dosing-dialog";
+import { BergerParkerDominancePanel } from "./berger-parker-dominance-panel";
+import { CanberraDistanceCalcPanel } from "./canberra-distance-calc-panel";
+import { MedipSeqIpDialog } from "./medip-seq-ip-dialog";
+import { TrimethoprimSmxPkDialog } from "./trimethoprim-smx-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1234,6 +1238,10 @@ export function LabWorkbenchDialog({
         return <TsallisDivergenceDiscretePanel onCreateTable={createTable("Tsallis Divergence")} />;
       case "good-turing-coverage":
         return <GoodTuringCoveragePanel onCreateTable={createTable("Good-Turing")} />;
+      case "berger-parker-dominance":
+        return <BergerParkerDominancePanel onCreateTable={createTable("Berger-Parker")} />;
+      case "canberra-distance-calc":
+        return <CanberraDistanceCalcPanel onCreateTable={createTable("Canberra Distance")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3064,6 +3072,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "caspofungin-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Caspofungin PK")}
+      />
+      <MedipSeqIpDialog
+        open={openDialogId === "medip-seq-ip-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("MeDIP-seq IP")}
+      />
+      <TrimethoprimSmxPkDialog
+        open={openDialogId === "trimethoprim-smx-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("TMP-SMX PK")}
       />
     </>
   );

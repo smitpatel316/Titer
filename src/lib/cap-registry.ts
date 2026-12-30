@@ -988,6 +988,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/good-turing-coverage.ts:parseGoodTuringCountsText": "one pasted panel table/list",
   "src/lib/drip-seq-rloop-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/caspofungin-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/berger-parker-dominance.ts:parseBergerParkerText": "one pasted panel table/list",
+  "src/stats/column/canberra-distance-calc.ts:parseCanberraText": "one pasted panel table/list",
+  "src/lib/medip-seq-ip-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/trimethoprim-smx-pk-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

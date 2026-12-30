@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { computeTmpSmxRenalBand, computeTmpSmxTablets, computeTmpSmxWeightDose } from "../src/lib/trimethoprim-smx-pk-calc";
+const w = computeTmpSmxWeightDose({ weightKg: 64, indication: "pjp" });
+assert.equal(w.ok, true);
+assert.equal(w.dailyTmpMg, 960);
+const r = computeTmpSmxRenalBand({ crclMlMin: 20 });
+assert.equal(r.ok, true);
+assert.equal(r.doseFactorPct, 50);
+const t = computeTmpSmxTablets({ dailyTmpMg: 960, tabletStrength: "ds" });
+assert.equal(t.ok, true);
+assert.equal(t.tabletsPerDay, 6);
+assert.equal(computeTmpSmxWeightDose({ weightKg: 0 }).ok, false);
+console.log("ok   trimethoprim-smx-pk-calc tests passed");

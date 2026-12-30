@@ -5298,6 +5298,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Echinocandin adult/Child-Pugh hepatic adjustment, pediatric BSA dosing, and infusion rate.",
     keywords: ["caspofungin", "echinocandin", "antifungal", "hepatic", "bsa", "pk"],
   },
+  {
+    id: "berger-parker-dominance",
+    title: "Berger–Parker Dominance",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Berger–Parker dominance d = N_max/N, reciprocal 1/d, top taxon share %, and dominance tier.",
+    keywords: ["berger", "parker", "dominance", "diversity", "reciprocal", "ecology"],
+  },
+  {
+    id: "canberra-distance-calc",
+    title: "Canberra Distance",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Canberra distance skipping 0/0 pairs plus Adkins normalized distance on [0, 1].",
+    keywords: ["canberra", "adkins", "distance", "dissimilarity", "vector", "qc"],
+  },
+  {
+    id: "medip-seq-ip-calc",
+    title: "MeDIP-seq 5mC IP Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "MeDIP-seq 5mC antibody mix, methylated/unmethylated spike specificity, and adapter molarity.",
+    keywords: ["medip", "5mc", "methylation", "antibody", "adapter", "spike"],
+  },
+  {
+    id: "trimethoprim-smx-pk",
+    title: "TMP-SMX PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Trimethoprim-sulfamethoxazole weight-based PJP/SSTI dosing, CrCl renal band, and DS/SS tablets.",
+    keywords: ["trimethoprim", "sulfamethoxazole", "tmpsmx", "pjp", "renal", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

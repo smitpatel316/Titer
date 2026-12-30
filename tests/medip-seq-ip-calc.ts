@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { computeMedipAbMix, computeMedipAdapterMolar, computeMedipSpikeEnrichment } from "../src/lib/medip-seq-ip-calc";
+const a = computeMedipAbMix({ dnaUg: 1 });
+assert.equal(a.ok, true);
+assert.equal(a.abUl, 1);
+const s = computeMedipSpikeEnrichment({ methRecoveryPct: 40, unmethRecoveryPct: 0.5 });
+assert.equal(s.ok, true);
+assert.equal(s.foldSpecificity, 80);
+const m = computeMedipAdapterMolar({ dnaNg: 100 });
+assert.equal(m.ok, true);
+assert.ok(m.pmolAdapter > 5);
+assert.equal(computeMedipSpikeEnrichment({ methRecoveryPct: 10, unmethRecoveryPct: 0 }).ok, false);
+console.log("ok   medip-seq-ip-calc tests passed");
