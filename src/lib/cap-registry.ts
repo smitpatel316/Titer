@@ -952,6 +952,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/clsi-ep20-error-budget.ts:parseStrictFinite": "one panel field",
   "src/lib/pro-seq-runon-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/isoniazid-rifampin-tdm-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/jensen-shannon-divergence.ts:parseJensenShannonText": "one pasted panel table/list",
+  "src/stats/column/clsi-ep33-drift-verify.ts:parseDriftSeriesText": "one pasted panel table/list",
+  "src/lib/cageseq-tss-enrichment-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/ceftazidime-avibactam-pk-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

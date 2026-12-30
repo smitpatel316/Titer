@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeCazaviAvibactamCt, computeCazaviFtMic, computeCazaviRenalDose } from "../src/lib/ceftazidime-avibactam-pk-calc";
+const f = computeCazaviFtMic({ doseG: 2.5, intervalHr: 8, infusionHr: 2, crclMlMin: 70, weightKg: 70, micMgL: 8 });
+assert.equal(f.ok && f.ftAboveMicPct > 80, true);
+const r = computeCazaviRenalDose({ crclMlMin: 70 });
+assert.equal(r.ok && r.recommendedRegimen, "2.5 g q8h");
+const c = computeCazaviAvibactamCt({ freeTroughMgL: 1.5 });
+assert.equal(c.ok && c.meetsCt, true);
+assert.equal(computeCazaviAvibactamCt({ freeTroughMgL: -1 }).ok, false);
+console.log("ok   ceftazidime-avibactam-pk-calc tests passed");

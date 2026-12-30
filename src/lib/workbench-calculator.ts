@@ -654,6 +654,10 @@ import { computeWasserstein1dDistance } from "../stats/column/wasserstein-1d-dis
 import { computeClsiEp20ErrorBudget } from "../stats/column/clsi-ep20-error-budget";
 import { computeProseqBiotinNtp, computeProseqSpikeinNorm, computeProseqPauseEscape } from "./pro-seq-runon-calc";
 import { computeInhC2hrCheck, computeRifC2hrCheck, computeTbWeightBand } from "./isoniazid-rifampin-tdm-calc";
+import { computeJensenShannonDivergence } from "../stats/column/jensen-shannon-divergence";
+import { computeClsiEp33DriftVerify } from "../stats/column/clsi-ep33-drift-verify";
+import { computeCageTssEnrichment, computeCageCapEfficiency, computeCagePromoterWidth } from "./cageseq-tss-enrichment-calc";
+import { computeCazaviFtMic, computeCazaviRenalDose, computeCazaviAvibactamCt } from "./ceftazidime-avibactam-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2388,6 +2392,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "clsi-ep20-error-budget": { teaPct: 10, cvPct: 2, biasPct: 1.5, preAnalyticPct: 1 },
   "pro-seq-runon-calc": { mode: "proseq-biotin-ntp", nReactions: 6 },
   "isoniazid-rifampin-tdm": { mode: "inh-c2hr-check", c2hrMgL: 4.5 },
+  "jensen-shannon-divergence": { distP: [10, 20, 30, 40], distQ: [40, 30, 20, 10] },
+  "clsi-ep33-drift-verify": { values: [100, 100.5, 101, 101.2, 101.8, 102] },
+  "cageseq-tss-enrichment": { mode: "cage-tss-enrichment", promoterDensity: 25, bgDensity: 4 },
+  "ceftazidime-avibactam-pk": { mode: "cazavi-ft-mic", doseG: 2.5, intervalHr: 8, infusionHr: 2, crclMlMin: 70, weightKg: 70, micMgL: 8 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4527,6 +4535,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "rif-c2hr-check") return computeRifC2hrCheck(input as never);
         if (mode === "tb-weight-band") return computeTbWeightBand(input as never);
         return computeInhC2hrCheck(input as never);
+      }
+      case "jensen-shannon-divergence": return computeJensenShannonDivergence(input as never);
+      case "clsi-ep33-drift-verify": return computeClsiEp33DriftVerify(input as never);
+      case "cageseq-tss-enrichment": {
+        const mode = modeOf(input, ["cage-tss-enrichment", "cage-cap-efficiency", "cage-promoter-width"], "cage-tss-enrichment");
+        if (mode === "cage-cap-efficiency") return computeCageCapEfficiency(input as never);
+        if (mode === "cage-promoter-width") return computeCagePromoterWidth(input as never);
+        return computeCageTssEnrichment(input as never);
+      }
+      case "ceftazidime-avibactam-pk": {
+        const mode = modeOf(input, ["cazavi-ft-mic", "cazavi-renal-dose", "cazavi-avibactam-ct"], "cazavi-ft-mic");
+        if (mode === "cazavi-renal-dose") return computeCazaviRenalDose(input as never);
+        if (mode === "cazavi-avibactam-ct") return computeCazaviAvibactamCt(input as never);
+        return computeCazaviFtMic(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
