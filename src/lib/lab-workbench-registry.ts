@@ -4114,6 +4114,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Saturable Michaelis-Menten steady-state Css prediction, dose rate for target Css, and two-dose Vmax/Km estimation.",
     keywords: ["michaelis-menten", "nonlinear pk", "saturable", "vmax", "km", "steady state", "css", "pk"],
   },
+  {
+    id: "power-diagnostic-sens-spec",
+    title: "Buderer Diagnostic Study Sample Size",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Buderer (1996) diagnostic accuracy study sample size for target sensitivity/specificity CI half-width and prevalence.",
+    keywords: ["buderer", "diagnostic", "sensitivity", "specificity", "prevalence", "sample size", "power"],
+  },
+  {
+    id: "steel-dwass-all-pairs",
+    title: "Steel-Dwass All-Pairs Post-Hoc Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "All-pairs nonparametric Steel-Dwass rank comparisons across three or more groups with tie-adjusted Z/q and Holm p-values.",
+    keywords: ["steel-dwass", "post-hoc", "all-pairs", "nonparametric", "wilcoxon", "multiple comparisons", "holm"],
+  },
+  {
+    id: "liposome-lnp-np-ratio-calc",
+    title: "LNP / mRNA N/P Ratio & Microfluidic Mix",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Ionizable lipid to mRNA N/P molar charge ratio, ethanol-phase lipid stock mix, and microfluidic FRR flow-rate planning.",
+    keywords: ["lnp", "liposome", "mrna", "n/p ratio", "ionizable lipid", "microfluidic", "frr", "nanoparticle"],
+  },
+  {
+    id: "vancomycin-auc-sawchuk",
+    title: "Vancomycin Sawchuk-Zaske AUC24 Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Sawchuk-Zaske two-sample ke and Vd estimation, 24-hour AUC24 calculation, and target-AUC24 dose adjustment.",
+    keywords: ["vancomycin", "sawchuk-zaske", "auc24", "peak", "trough", "tdm", "dosing", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

@@ -382,6 +382,10 @@ import { PettittChangePointRankPanel } from "./pettitt-change-point-rank-panel";
 import { ClsiEp34ExtendedDilutionPanel } from "./clsi-ep34-extended-dilution-panel";
 import { AtacSeqTn5TransposaseDialog } from "./atac-seq-tn5-transposase-dialog";
 import { PkMichaelisMentenNonlinearDialog } from "./pk-michaelis-menten-nonlinear-dialog";
+import { PowerDiagnosticSensSpecPanel } from "./power-diagnostic-sens-spec-panel";
+import { SteelDwassAllPairsPanel } from "./steel-dwass-all-pairs-panel";
+import { LiposomeLnpNpRatioDialog } from "./liposome-lnp-np-ratio-dialog";
+import { VancomycinAucSawchukDialog } from "./vancomycin-auc-sawchuk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -938,6 +942,10 @@ export function LabWorkbenchDialog({
         return <PettittChangePointRankPanel onCreateTable={createTable("Pettitt Change-Point")} />;
       case "clsi-ep34-extended-dilution":
         return <ClsiEp34ExtendedDilutionPanel onCreateTable={createTable("CLSI EP34 Dilution")} />;
+      case "power-diagnostic-sens-spec":
+        return <PowerDiagnosticSensSpecPanel onCreateTable={createTable("Buderer Diagnostic Power")} />;
+      case "steel-dwass-all-pairs":
+        return <SteelDwassAllPairsPanel onCreateTable={createTable("Steel-Dwass Post-Hoc")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2398,6 +2406,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pk-michaelis-menten-nonlinear"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Nonlinear MM PK")}
+      />
+      <LiposomeLnpNpRatioDialog
+        open={openDialogId === "liposome-lnp-np-ratio-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("LNP Formulation")}
+      />
+      <VancomycinAucSawchukDialog
+        open={openDialogId === "vancomycin-auc-sawchuk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Vancomycin AUC24 PK")}
       />
     </>
   );

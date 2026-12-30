@@ -542,6 +542,10 @@ import { computePettittChangePointRank } from "../stats/column/pettitt-change-po
 import { computeClsiEp34ExtendedDilution } from "../stats/xy/clsi-ep34-extended-dilution";
 import { computeAtacPcrCycles, computeNucleiCountScale, computeTn5TagmentationMix } from "./atac-seq-tn5-transposase-calc";
 import { computeDoseForTargetCss, computeNonlinearCss, computeVmaxKmTwoDose } from "./pk-michaelis-menten-nonlinear-calc";
+import { computePowerDiagnosticSensSpec } from "../stats/column/power-diagnostic-sens-spec";
+import { computeSteelDwassAllPairs } from "../stats/grouped/steel-dwass-all-pairs";
+import { computeLipidEthanolMix, computeLnpNpRatio, computeMicrofluidicFrrMix } from "./liposome-lnp-np-ratio-calc";
+import { computeDoseForTargetAuc, computeSawchukKeVd, computeTwoSampleAuc24 } from "./vancomycin-auc-sawchuk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2153,6 +2157,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   },
   "atac-seq-tn5-transposase": { mode: "nuclei-count-scale", stockNucleiPerUl: 2500 },
   "pk-michaelis-menten-nonlinear": { mode: "nonlinear-css", doseRateMgDay: 300, vmaxMgDay: 500, kmMgL: 4 },
+  "power-diagnostic-sens-spec": { sens: 0.9, spec: 0.85, prevalence: 0.2, halfWidth: 0.05 },
+  "steel-dwass-all-pairs": { groups: [[1, 2, 3, 4, 5], [6, 7, 8, 9, 10], [20, 21, 22, 23, 24]] },
+  "liposome-lnp-np-ratio-calc": { mode: "lnp-np-ratio", mrnaMassUg: 100, ionizableLipidMassUg: 1200, ionizableLipidMw: 660 },
+  "vancomycin-auc-sawchuk": { mode: "sawchuk-ke-vd", doseMg: 1000, c1MgL: 30, c2MgL: 15, deltaTHr: 8 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3900,6 +3908,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "dose-for-target-css") return computeDoseForTargetCss(input as never);
         if (mode === "vmax-km-two-dose") return computeVmaxKmTwoDose(input as never);
         return computeNonlinearCss(input as never);
+      }
+      case "power-diagnostic-sens-spec": return computePowerDiagnosticSensSpec(input as never);
+      case "steel-dwass-all-pairs": return computeSteelDwassAllPairs(input as never);
+      case "liposome-lnp-np-ratio-calc": {
+        const mode = modeOf(input, ["lnp-np-ratio", "lipid-ethanol-mix", "microfluidic-frr-mix"], "lnp-np-ratio");
+        if (mode === "lipid-ethanol-mix") return computeLipidEthanolMix(input as never);
+        if (mode === "microfluidic-frr-mix") return computeMicrofluidicFrrMix(input as never);
+        return computeLnpNpRatio(input as never);
+      }
+      case "vancomycin-auc-sawchuk": {
+        const mode = modeOf(input, ["sawchuk-ke-vd", "two-sample-auc24", "dose-for-target-auc"], "sawchuk-ke-vd");
+        if (mode === "two-sample-auc24") return computeTwoSampleAuc24(input as never);
+        if (mode === "dose-for-target-auc") return computeDoseForTargetAuc(input as never);
+        return computeSawchukKeVd(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
