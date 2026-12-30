@@ -686,6 +686,10 @@ import { computeRenyiDivergenceDiscrete } from "../stats/column/renyi-divergence
 import { computeMorisitaHornOverlap } from "../stats/column/morisita-horn-overlap";
 import { computeBruPulseMix, computeBruBeadCapture, computeBruElongationIndex } from "./bru-seq-pulse-calc";
 import { computeAnidulafunginDose, computeAnidulafunginInfusion, computeAnidulafunginAucMic } from "./anidulafungin-pk-dosing-calc";
+import { computeTsallisDivergenceDiscrete } from "../stats/column/tsallis-divergence-discrete";
+import { computeGoodTuringCoverage } from "../stats/column/good-turing-coverage";
+import { computeDripIpMix, computeDripRnasehEnrichment, computeDripGcSkew } from "./drip-seq-rloop-calc";
+import { computeCaspofunginAdultDose, computeCaspofunginPedsBsa, computeCaspofunginInfusion } from "./caspofungin-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2452,6 +2456,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "morisita-horn-overlap": { sampleA: [10, 20, 30, 40], sampleB: [12, 18, 32, 38] },
   "bru-seq-pulse-calc": { mode: "bru-pulse-mix", cultureMl: 10 },
   "anidulafungin-pk-dosing": { mode: "anidulafungin-dose", indication: "candidemia" },
+  "tsallis-divergence-discrete": { distP: [10, 20, 30, 40], distQ: [25, 25, 25, 25], q: 1.5 },
+  "good-turing-coverage": { counts: [1, 1, 2, 5, 11, 30, 50] },
+  "drip-seq-rloop-calc": { mode: "drip-ip-mix", dnaUg: 4.4 },
+  "caspofungin-pk-dosing": { mode: "caspofungin-adult-dose", childPugh: "A" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4703,6 +4711,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "anidulafungin-infusion-rate") return computeAnidulafunginInfusion(input as never);
         if (mode === "anidulafungin-auc-mic") return computeAnidulafunginAucMic(input as never);
         return computeAnidulafunginDose(input as never);
+      }
+      case "tsallis-divergence-discrete": return computeTsallisDivergenceDiscrete(input as never);
+      case "good-turing-coverage": return computeGoodTuringCoverage(input as never);
+      case "drip-seq-rloop-calc": {
+        const mode = modeOf(input, ["drip-ip-mix", "drip-rnaseh-enrichment", "drip-gc-skew"], "drip-ip-mix");
+        if (mode === "drip-rnaseh-enrichment") return computeDripRnasehEnrichment(input as never);
+        if (mode === "drip-gc-skew") return computeDripGcSkew(input as never);
+        return computeDripIpMix(input as never);
+      }
+      case "caspofungin-pk-dosing": {
+        const mode = modeOf(input, ["caspofungin-adult-dose", "caspofungin-peds-bsa", "caspofungin-infusion-rate"], "caspofungin-adult-dose");
+        if (mode === "caspofungin-peds-bsa") return computeCaspofunginPedsBsa(input as never);
+        if (mode === "caspofungin-infusion-rate") return computeCaspofunginInfusion(input as never);
+        return computeCaspofunginAdultDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

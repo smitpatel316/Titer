@@ -5266,6 +5266,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Echinocandin loading/maintenance dosing, infusion rate cap (<=1.1 mg/min), and AUC24/MIC check.",
     keywords: ["anidulafungin", "echinocandin", "antifungal", "infusion", "auc", "mic", "pk"],
   },
+  {
+    id: "tsallis-divergence-discrete",
+    title: "Tsallis Divergence",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Tsallis relative entropy D_q(P‖Q) with generalized KL limit, reverse divergence, and asymmetry index.",
+    keywords: ["tsallis", "divergence", "kl", "asymmetry", "entropy", "discrete"],
+  },
+  {
+    id: "good-turing-coverage",
+    title: "Good–Turing Coverage",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Good–Turing sample coverage estimator (1 - f1/N), unseen probability mass, and depth guidance.",
+    keywords: ["good", "turing", "coverage", "unseen", "singletons", "sequencing"],
+  },
+  {
+    id: "drip-seq-rloop-calc",
+    title: "DRIP-seq R-loop QC Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "DRIP-seq S9.6 IP stoichiometry, RNase H negative-control fold enrichment, and R-loop GC-skew QC.",
+    keywords: ["drip", "rloop", "s96", "rnaseh", "gcskew", "chromatin"],
+  },
+  {
+    id: "caspofungin-pk-dosing",
+    title: "Caspofungin PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Echinocandin adult/Child-Pugh hepatic adjustment, pediatric BSA dosing, and infusion rate.",
+    keywords: ["caspofungin", "echinocandin", "antifungal", "hepatic", "bsa", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
