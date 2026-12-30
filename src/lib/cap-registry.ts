@@ -1076,6 +1076,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/ruzicka-sim-calc.ts:parseRuzickaText": "one pasted panel table/list",
   "src/lib/taps-seq-5mc-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/clofazimine-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/tanimoto-sim-calc.ts:parseTanimotoText": "one pasted panel table/list",
+  "src/stats/column/czekanowski-sim-calc.ts:parseCzekanowskiText": "one pasted panel table/list",
+  "src/lib/glc-seq-5hmc-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/cycloserine-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

@@ -778,6 +778,10 @@ import { computeChordDistance } from "../stats/column/chord-distance-calc";
 import { computeRuzickaSim } from "../stats/column/ruzicka-sim-calc";
 import { computeTapsBoraneMix, computeTapsCtRate, computeTapsSpikeQc } from "./taps-seq-5mc-calc";
 import { computeClofaRegimen, computeClofaCourseCaps, computeClofaQtcfGate } from "./clofazimine-pk-dosing-calc";
+import { computeTanimotoSim } from "../stats/column/tanimoto-sim-calc";
+import { computeCzekanowskiSim } from "../stats/column/czekanowski-sim-calc";
+import { computeGlcBgtMix, computeGlcProtPct, computeGlcSpikeQc } from "./glc-seq-5hmc-calc";
+import { computeCycWeightDose, computeCycRenalGate, computeCycPeakTdm } from "./cycloserine-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2636,6 +2640,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "ruzicka-sim-calc": { groupA: [10, 20, 30], groupB: [10, 20, 30] },
   "taps-seq-5mc-calc": { mode: "taps-borane-mix", nSamples: 4 },
   "clofazimine-pk-dosing": { mode: "clofa-regimen", indication: "mdr_tb" },
+  "tanimoto-sim-calc": { groupA: [10, 20, 30], groupB: [10, 20, 30] },
+  "czekanowski-sim-calc": { groupA: [10, 20, 30], groupB: [10, 20, 30] },
+  "glc-seq-5hmc-calc": { mode: "glc-bgt-mix", nSamples: 4 },
+  "cycloserine-pk-dosing": { mode: "cyc-weight-dose", weightKg: 60 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5209,6 +5217,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "clofa-course-caps") return computeClofaCourseCaps(input as never);
         if (mode === "clofa-qtcf-gate") return computeClofaQtcfGate(input as never);
         return computeClofaRegimen(input as never);
+      }
+      case "tanimoto-sim-calc": return computeTanimotoSim(input as never);
+      case "czekanowski-sim-calc": return computeCzekanowskiSim(input as never);
+      case "glc-seq-5hmc-calc": {
+        const mode = modeOf(input, ["glc-bgt-mix", "glc-prot-pct", "glc-spike-qc"], "glc-bgt-mix");
+        if (mode === "glc-prot-pct") return computeGlcProtPct(input as never);
+        if (mode === "glc-spike-qc") return computeGlcSpikeQc(input as never);
+        return computeGlcBgtMix(input as never);
+      }
+      case "cycloserine-pk-dosing": {
+        const mode = modeOf(input, ["cyc-weight-dose", "cyc-renal-gate", "cyc-peak-tdm"], "cyc-weight-dose");
+        if (mode === "cyc-renal-gate") return computeCycRenalGate(input as never);
+        if (mode === "cyc-peak-tdm") return computeCycPeakTdm(input as never);
+        return computeCycWeightDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

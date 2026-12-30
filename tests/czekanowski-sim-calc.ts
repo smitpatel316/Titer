@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { computeCzekanowskiSim, parseCzekanowskiText } from "../src/stats/column/czekanowski-sim-calc";
+assert.equal(parseCzekanowskiText("10 20 30\n10 20 30").ok, true);
+const eq = computeCzekanowskiSim({ groupA: [10, 20, 30], groupB: [10, 20, 30] });
+assert.equal(eq.ok, true); assert.ok(Math.abs(eq.czekanowskiSim - 1) < 1e-12); assert.ok(Math.abs(eq.czekanowskiDist) < 1e-12);
+const d = computeCzekanowskiSim({ groupA: [1, 0], groupB: [0, 1] });
+assert.equal(d.ok, true); assert.ok(Math.abs(d.czekanowskiSim) < 1e-12); assert.ok(Math.abs(d.czekanowskiDist - 1) < 1e-12);
+const m = computeCzekanowskiSim({ groupA: [2, 4, 6], groupB: [2, 2, 2] });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.czekanowskiSim - 12 / 18) < 1e-12);
+const s = computeCzekanowskiSim({ groupA: [1e307, 1e307], groupB: [1e307, 1e307] });
+assert.equal(s.ok, true); assert.ok(Math.abs(s.czekanowskiSim - 1) < 1e-12);
+assert.equal(computeCzekanowskiSim({ groupA: [0, 0], groupB: [1, 2] }).ok, false);
+console.log("ok   czekanowski-sim-calc tests passed");

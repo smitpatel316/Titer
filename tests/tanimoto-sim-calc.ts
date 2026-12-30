@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeTanimotoSim, parseTanimotoText } from "../src/stats/column/tanimoto-sim-calc";
+assert.equal(parseTanimotoText("10 20 30\n10 20 30").ok, true);
+const eq = computeTanimotoSim({ groupA: [10, 20, 30], groupB: [10, 20, 30] });
+assert.equal(eq.ok, true); assert.ok(Math.abs(eq.tanimotoSim - 1) < 1e-12); assert.ok(Math.abs(eq.tanimotoDist) < 1e-12);
+const o = computeTanimotoSim({ groupA: [1, 0], groupB: [0, 1] });
+assert.equal(o.ok, true); assert.ok(Math.abs(o.tanimotoSim) < 1e-12); assert.ok(Math.abs(o.tanimotoDist - 1) < 1e-12);
+const s = computeTanimotoSim({ groupA: [1e200, 2e200], groupB: [1e200, 2e200] });
+assert.equal(s.ok, true); assert.ok(Math.abs(s.tanimotoSim - 1) < 1e-12);
+assert.equal(computeTanimotoSim({ groupA: [0, 0], groupB: [1, 2] }).ok, false);
+console.log("ok   tanimoto-sim-calc tests passed");

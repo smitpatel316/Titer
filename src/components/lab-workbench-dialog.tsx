@@ -618,6 +618,10 @@ import { ChordDistanceCalcPanel } from "./chord-distance-calc-panel";
 import { RuzickaSimCalcPanel } from "./ruzicka-sim-calc-panel";
 import { TapsSeq5mcDialog } from "./taps-seq-5mc-dialog";
 import { ClofaziminePkDosingDialog } from "./clofazimine-pk-dosing-dialog";
+import { TanimotoSimCalcPanel } from "./tanimoto-sim-calc-panel";
+import { CzekanowskiSimCalcPanel } from "./czekanowski-sim-calc-panel";
+import { GlcSeq5hmcDialog } from "./glc-seq-5hmc-dialog";
+import { CycloserinePkDosingDialog } from "./cycloserine-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1410,6 +1414,10 @@ export function LabWorkbenchDialog({
         return <ChordDistanceCalcPanel onCreateTable={createTable("Chord Distance")} />;
       case "ruzicka-sim-calc":
         return <RuzickaSimCalcPanel onCreateTable={createTable("Ruzicka Sim")} />;
+      case "tanimoto-sim-calc":
+        return <TanimotoSimCalcPanel onCreateTable={createTable("Tanimoto Sim")} />;
+      case "czekanowski-sim-calc":
+        return <CzekanowskiSimCalcPanel onCreateTable={createTable("Czekanowski Sim")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3460,6 +3468,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "clofazimine-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Clofazimine PK")}
+      />
+      <GlcSeq5hmcDialog
+        open={openDialogId === "glc-seq-5hmc-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("5hmC β-GT")}
+      />
+      <CycloserinePkDosingDialog
+        open={openDialogId === "cycloserine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cycloserine PK")}
       />
     </>
   );
