@@ -8,7 +8,7 @@ export function computeMetroRegimen(input: { indication?: "anaerobic" | "cdiff" 
   const ind = input?.indication ?? "anaerobic";
   if (ind === "anaerobic") return finiteOk({ ok: true, doseMg: 500, intervalHr: 8, dailyMg: 1500, tableData: { columns: ["Metronidazole Regimen", "Value"], rows: [["Anaerobic IV/PO", "500 mg q8h (1500 mg/d)"]] } });
   if (ind === "cdiff") return finiteOk({ ok: true, doseMg: 500, intervalHr: 8, dailyMg: 1500, tableData: { columns: ["Metronidazole Regimen", "Value"], rows: [["Non-severe C. diff", "500 mg PO q8h ×10d"]] } });
-  if (ind === "hepatic-c") return finiteOk({ ok: true, doseMg: 500, intervalHr: 12, dailyMg: 1000, tableData: { columns: ["Metronidazole Regimen", "Value"], rows: [["Child-Pugh C", "500 mg q12h (50% interval ext)"]] } });
+  if (ind === "hepatic-c") return finiteOk({ ok: true, doseMg: 500, intervalHr: 12, dailyMg: 1000, tableData: { columns: ["Metronidazole Regimen", "Value"], rows: [["Child-Pugh C", "500 mg q12h (interval extended; 33% daily reduction — verify hepatic guidance)"]] } });
   return { ok: false, error: `Unknown indication "${String(ind)}".` };
 }
 

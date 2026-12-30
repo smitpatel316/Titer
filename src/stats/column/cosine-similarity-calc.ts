@@ -34,8 +34,11 @@ export function computeCosineSimilarity(input: { vecA: number[]; vecB: number[] 
       vecA.some((v) => !Number.isFinite(v)) || vecB.some((v) => !Number.isFinite(v))) {
     return { ok: false, error: "Provide two equal-length arrays (>=2) of finite numbers." };
   }
-  const maxA = Math.max(...vecA.map(Math.abs));
-  const maxB = Math.max(...vecB.map(Math.abs));
+  let maxA = 0, maxB = 0;
+  for (let i = 0; i < vecA.length; i++) {
+    if (Math.abs(vecA[i]) > maxA) maxA = Math.abs(vecA[i]);
+    if (Math.abs(vecB[i]) > maxB) maxB = Math.abs(vecB[i]);
+  }
   if (maxA === 0 || maxB === 0) return { ok: false, error: "Both vectors must have non-zero norm." };
   let dot = 0, nA2 = 0, nB2 = 0;
   for (let i = 0; i < vecA.length; i++) {

@@ -23,10 +23,11 @@ export function computeGiniSimpson(input: { counts: number[] }): Result<{
   if (!Array.isArray(counts) || counts.length < 2 || counts.some((v) => !Number.isFinite(v) || v < 0)) {
     return { ok: false, error: "Provide at least 2 non-negative finite weights." };
   }
-  const total = counts.reduce((s, v) => s + v, 0);
-  if (total <= 0) return { ok: false, error: "Total weight must be > 0." };
+  const mx = Math.max(...counts);
+  if (mx <= 0) return { ok: false, error: "Total weight must be > 0." };
+  const total = counts.reduce((s, v) => s + v / mx, 0);
   let simpsonD = 0;
-  for (const v of counts) { const p = v / total; simpsonD += p * p; }
+  for (const v of counts) { const p = v / mx / total; simpsonD += p * p; }
   const giniSimpson = Math.max(0, 1 - simpsonD);
   const inverseSimpson = 1 / simpsonD;
   return finiteOk({ ok: true, simpsonD, giniSimpson, inverseSimpson, tableData: {

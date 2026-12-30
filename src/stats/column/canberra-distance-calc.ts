@@ -36,9 +36,12 @@ export function computeCanberraDistance(input: { vecA: number[]; vecB: number[] 
   }
   let canberra = 0; let activeBins = 0;
   for (let i = 0; i < vecA.length; i++) {
-    const denom = Math.abs(vecA[i]) + Math.abs(vecB[i]);
-    if (denom === 0) continue;
-    canberra += Math.abs(vecA[i] - vecB[i]) / denom;
+    const scale = Math.max(Math.abs(vecA[i]), Math.abs(vecB[i]));
+    if (scale === 0) continue;
+    // Per-pair scaling: |a|+|b| and a-b overflow at ~1e308, zeroing or
+    // NaN-ing a term whose true value is in [0, 1].
+    const a = vecA[i] / scale; const b = vecB[i] / scale;
+    canberra += Math.abs(a - b) / (Math.abs(a) + Math.abs(b));
     activeBins++;
   }
   if (activeBins === 0) return { ok: false, error: "At least one pair must be non-zero." };

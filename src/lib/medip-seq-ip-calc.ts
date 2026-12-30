@@ -23,5 +23,5 @@ export function computeMedipAdapterMolar(input: { dnaNg: number; fragBp?: number
   if (![ng, bp, ratio].every(Number.isFinite) || ng <= 0 || bp <= 0 || ratio <= 0) return { ok: false, error: "All molar inputs must be > 0." };
   const pmolDna = (ng * 1000) / (bp * 650);
   const pmolAdapter = pmolDna * ratio;
-  return finiteOk({ ok: true, pmolDna, pmolAdapter, tableData: { columns: ["MeDIP-seq Adapter Molarity", "Value"], rows: [["DNA Insert", `${pmolDna.toFixed(3)} pmol`], ["Adapter (10×)", `${pmolAdapter.toFixed(2)} pmol`]] } });
+  return finiteOk({ ok: true, pmolDna, pmolAdapter, tableData: { columns: ["MeDIP-seq Adapter Molarity", "Value"], rows: [["DNA Insert", `${pmolDna.toFixed(3)} pmol`], [`Adapter (${ratio}×)`, `${pmolAdapter.toFixed(2)} pmol`]] } });
 }

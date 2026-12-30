@@ -23,11 +23,13 @@ export function computeBergerParkerDominance(input: { counts: number[] }): Resul
   if (!Array.isArray(counts) || counts.length < 2 || counts.some((v) => !Number.isFinite(v) || v < 0)) {
     return { ok: false, error: "Provide at least 2 non-negative finite weights." };
   }
-  const total = counts.reduce((s, v) => s + v, 0);
-  if (total <= 0) return { ok: false, error: "Total weight must be > 0." };
-  const maxVal = Math.max(...counts);
-  const dominance = maxVal / total;
-  const reciprocal = total / maxVal;
+  let maxVal = 0; for (const v of counts) if (v > maxVal) maxVal = v;
+  if (maxVal <= 0) return { ok: false, error: "Total weight must be > 0." };
+  // Scaled total: raw sum overflows at ~1e308 weights (dominance 0,
+  // reciprocal Infinity, valid input rejected by finiteOk).
+  const scaledTotal = counts.reduce((s, v) => s + v / maxVal, 0);
+  const dominance = 1 / scaledTotal;
+  const reciprocal = scaledTotal;
   const topSharePct = dominance * 100;
   const tier = dominance < 0.25 ? "Low (<0.25)" : dominance < 0.5 ? "Moderate (0.25-0.50)" : "High (>=0.50)";
   return finiteOk({ ok: true, dominance, reciprocal, topSharePct, tier, tableData: {
