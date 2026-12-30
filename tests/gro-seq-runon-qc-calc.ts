@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeGroBrduQc, computeGroRunonMix, computeGroStrandQc } from "../src/lib/gro-seq-runon-qc-calc";
+const m = computeGroRunonMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 440) < 1e-9);
+const b = computeGroBrduQc({ enrichedFold: 24 });
+assert.equal(b.ok, true); assert.ok(b.status.startsWith("PASS"));
+const s = computeGroStrandQc({ senseReads: 92, totalReads: 100 });
+assert.equal(s.ok, true); assert.ok(s.status.startsWith("PASS"));
+assert.equal(computeGroStrandQc({ senseReads: 150, totalReads: 100 }).ok, false);
+console.log("ok   gro-seq-runon-qc-calc tests passed");

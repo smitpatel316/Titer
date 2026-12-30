@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeRifDdiGate, computeRifPeakTdm, computeRifWeightDose } from "../src/lib/rifampin-tb-pk-dosing-calc";
+const d = computeRifWeightDose({ weightKg: 60, regimen: "standard" });
+assert.equal(d.ok, true); assert.equal(d.doseMg, 600);
+assert.equal(computeRifWeightDose({ weightKg: 60, regimen: "typo" }).ok, false);
+const t = computeRifPeakTdm({ c2hUgMl: 12 });
+assert.equal(t.ok, true); assert.ok(t.status.startsWith("TARGET"));
+const g = computeRifDdiGate({ coMed: "none" });
+assert.equal(g.ok, true); assert.ok(g.status.startsWith("PROCEED"));
+assert.equal(computeRifDdiGate({ coMed: "bad" }).ok, false);
+assert.equal(computeRifPeakTdm({ c2hUgMl: 120 }).ok, false);
+console.log("ok   rifampin-tb-pk-dosing-calc tests passed");

@@ -6450,6 +6450,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Isoniazid 5 mg/kg / 900 mg TIW TB dosing, NAT2 peak TDM (3-6 µg/mL), and ALT/neuropathy gate.",
     keywords: ["isoniazid", "inh", "nat2", "tb", "tdm", "pyridoxine", "pk"],
   },
+  {
+    id: "simpson-beta-div",
+    title: "Simpson Beta-Diversity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Baselga partitioning: Simpson turnover min(b,c)/(a+min(b,c)), nestedness, and Sørensen beta.",
+    keywords: ["simpson", "beta-diversity", "baselga", "turnover", "nestedness", "ecology"],
+  },
+  {
+    id: "anderberg-dissim",
+    title: "Anderberg Binary Dissimilarity",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Anderberg (Sokal-Sneath-1) binary similarity a/(a+2(b+c)) and dissimilarity.",
+    keywords: ["anderberg", "sokal-sneath", "binary", "dissimilarity", "similarity"],
+  },
+  {
+    id: "gro-seq-runon-qc",
+    title: "GRO-seq Run-on & Strand QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "GRO-seq Br-UTP run-on mix, anti-BrdU fold-enrichment QC, and strand specificity QC.",
+    keywords: ["gro-seq", "brutp", "nascent", "run-on", "strand", "qc"],
+  },
+  {
+    id: "rifampin-tb-pk-dosing",
+    title: "Rifampin TB PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Rifampin 10 mg/kg / high-dose TB dosing, 2h peak TDM (8-24 µg/mL), and CYP DDI gate.",
+    keywords: ["rifampin", "rifampicin", "tb", "tdm", "cyp3a4", "ddi", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

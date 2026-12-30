@@ -834,6 +834,10 @@ import { computeKulczynskiBinary } from "../stats/column/kulczynski-binary-sim";
 import { computeBraunBlanquet } from "../stats/column/braun-blanquet-sim";
 import { computePrpRunonMix, computePrpPauseIdx, computePrpSpikeQc } from "./pro-seq-pause-qc-calc";
 import { computeInhWeightDose, computeInhPeakTdm, computeInhSafetyGate } from "./isoniazid-tb-pk-dosing-calc";
+import { computeSimpsonBeta } from "../stats/column/simpson-beta-div";
+import { computeAnderbergDissim } from "../stats/column/anderberg-dissim";
+import { computeGroRunonMix, computeGroBrduQc, computeGroStrandQc } from "./gro-seq-runon-qc-calc";
+import { computeRifWeightDose, computeRifPeakTdm, computeRifDdiGate } from "./rifampin-tb-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2748,6 +2752,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "braun-blanquet-sim": { a: 12, b: 4, c: 8 },
   "pro-seq-pause-qc": { mode: "prp-runon-mix", nSamples: 4 },
   "isoniazid-tb-pk-dosing": { mode: "inh-weight-dose", weightKg: 60 },
+  "simpson-beta-div": { a: 8, b: 2, c: 6 },
+  "anderberg-dissim": { a: 12, b: 2, c: 2 },
+  "gro-seq-runon-qc": { mode: "gro-runon-mix", nSamples: 4 },
+  "rifampin-tb-pk-dosing": { mode: "rif-weight-dose", weightKg: 60 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5517,6 +5525,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "inh-peak-tdm") return computeInhPeakTdm(input as never);
         if (mode === "inh-safety-gate") return computeInhSafetyGate(input as never);
         return computeInhWeightDose(input as never);
+      }
+      case "simpson-beta-div": return computeSimpsonBeta(input as never);
+      case "anderberg-dissim": return computeAnderbergDissim(input as never);
+      case "gro-seq-runon-qc": {
+        const mode = modeOf(input, ["gro-runon-mix", "gro-brdu-qc", "gro-strand-qc"], "gro-runon-mix");
+        if (mode === "gro-brdu-qc") return computeGroBrduQc(input as never);
+        if (mode === "gro-strand-qc") return computeGroStrandQc(input as never);
+        return computeGroRunonMix(input as never);
+      }
+      case "rifampin-tb-pk-dosing": {
+        const mode = modeOf(input, ["rif-weight-dose", "rif-peak-tdm", "rif-ddi-gate"], "rif-weight-dose");
+        if (mode === "rif-peak-tdm") return computeRifPeakTdm(input as never);
+        if (mode === "rif-ddi-gate") return computeRifDdiGate(input as never);
+        return computeRifWeightDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
