@@ -566,6 +566,10 @@ import { computePowerWilcoxonNoether } from "../stats/column/power-wilcoxon-noet
 import { computeClsiEp26LotReagentVerif } from "../stats/xy/clsi-ep26-lot-reagent-verif";
 import { computePfgeAgarosePlugCells, computePfgeFieldGradient, computePfgeSwitchTime } from "./pulse-field-gel-pfge-calc";
 import { computeAminophyllineSaltConv, computeTheophyllineInfusionRate, computeTheophyllineLoadingDose } from "./theophylline-pk-infusion-calc";
+import { computePowerKappaDonner } from "../stats/contingency/power-kappa-donner";
+import { computeClsiEp10PrelimEval } from "../stats/column/clsi-ep10-prelim-eval";
+import { computeLampBstReactionSetup, computeLampColorimetricLod, computeLampPrimerMastermix } from "./isothermal-lamp-primer-mix-calc";
+import { computeLeucovorinRescueDose, computeMtxEliminationHalfLife, computeMtxNomogramRisk } from "./methotrexate-leucovorin-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2201,6 +2205,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "clsi-ep26-lot-reagent-verif": { pairs: [{ oldLot: 100, newLot: 100.8 }, { oldLot: 120, newLot: 120.5 }, { oldLot: 140, newLot: 141.1 }, { oldLot: 160, newLot: 160.2 }, { oldLot: 180, newLot: 180.9 }], criticalDiff: 5, repeatabilitySd: 1 },
   "pulse-field-gel-pfge-calc": { mode: "pfge-switch-time", minSizeKb: 40, maxSizeKb: 600 },
   "theophylline-pk-infusion": { mode: "theophylline-loading-dose", weightKg: 70 },
+  "power-kappa-donner": { kappa0: 0.4, kappa1: 0.7, prevalence: 0.5 },
+  "clsi-ep10-prelim-eval": { runs: [[50.1, 100.2, 10.1, 50.0, 49.9, 10.0, 9.9, 100.1, 99.8, 50.2]], lowTarget: 10, midTarget: 50, highTarget: 100 },
+  "isothermal-lamp-primer-mix": { mode: "lamp-primer-mastermix", nReactions: 10 },
+  "methotrexate-leucovorin-pk": { mode: "mtx-elimination-half-life", c1Um: 10, c2Um: 1, deltaTHr: 24 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4032,6 +4040,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "theophylline-infusion-rate") return computeTheophyllineInfusionRate(input as never);
         if (mode === "aminophylline-salt-conv") return computeAminophyllineSaltConv(input as never);
         return computeTheophyllineLoadingDose(input as never);
+      }
+      case "power-kappa-donner": return computePowerKappaDonner(input as never);
+      case "clsi-ep10-prelim-eval": return computeClsiEp10PrelimEval(input as never);
+      case "isothermal-lamp-primer-mix": {
+        const mode = modeOf(input, ["lamp-primer-mastermix", "lamp-bst-reaction-setup", "lamp-colorimetric-lod"], "lamp-primer-mastermix");
+        if (mode === "lamp-bst-reaction-setup") return computeLampBstReactionSetup(input as never);
+        if (mode === "lamp-colorimetric-lod") return computeLampColorimetricLod(input as never);
+        return computeLampPrimerMastermix(input as never);
+      }
+      case "methotrexate-leucovorin-pk": {
+        const mode = modeOf(input, ["mtx-elimination-half-life", "mtx-nomogram-risk", "leucovorin-rescue-dose"], "mtx-elimination-half-life");
+        if (mode === "mtx-nomogram-risk") return computeMtxNomogramRisk(input as never);
+        if (mode === "leucovorin-rescue-dose") return computeLeucovorinRescueDose(input as never);
+        return computeMtxEliminationHalfLife(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

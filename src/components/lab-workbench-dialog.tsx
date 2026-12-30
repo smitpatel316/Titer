@@ -406,6 +406,10 @@ import { PowerWilcoxonNoetherPanel } from "./power-wilcoxon-noether-panel";
 import { ClsiEp26LotReagentVerifPanel } from "./clsi-ep26-lot-reagent-verif-panel";
 import { PulseFieldGelPfgeDialog } from "./pulse-field-gel-pfge-dialog";
 import { TheophyllinePkInfusionDialog } from "./theophylline-pk-infusion-dialog";
+import { PowerKappaDonnerPanel } from "./power-kappa-donner-panel";
+import { ClsiEp10PrelimEvalPanel } from "./clsi-ep10-prelim-eval-panel";
+import { IsothermalLampPrimerMixDialog } from "./isothermal-lamp-primer-mix-dialog";
+import { MethotrexateLeucovorinPkDialog } from "./methotrexate-leucovorin-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -986,6 +990,10 @@ export function LabWorkbenchDialog({
         return <PowerWilcoxonNoetherPanel onCreateTable={createTable("Noether Wilcoxon")} />;
       case "clsi-ep26-lot-reagent-verif":
         return <ClsiEp26LotReagentVerifPanel onCreateTable={createTable("CLSI EP26 Lot")} />;
+      case "power-kappa-donner":
+        return <PowerKappaDonnerPanel onCreateTable={createTable("Kappa Power")} />;
+      case "clsi-ep10-prelim-eval":
+        return <ClsiEp10PrelimEvalPanel onCreateTable={createTable("CLSI EP10 Prelim")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2506,6 +2514,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "theophylline-pk-infusion"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Theophylline PK")}
+      />
+      <IsothermalLampPrimerMixDialog
+        open={openDialogId === "isothermal-lamp-primer-mix"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("LAMP Primer Mix")}
+      />
+      <MethotrexateLeucovorinPkDialog
+        open={openDialogId === "methotrexate-leucovorin-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("HDMTX & Leucovorin")}
       />
     </>
   );
