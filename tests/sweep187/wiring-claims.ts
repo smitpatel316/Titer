@@ -34,19 +34,19 @@ const NEW_TOOLS = [
   "calcium-imaging-dff", "exosome-isolation-yield",
 ];
 
-check("registry = hub dispatch = MCP cases/examples (624, kind-consistent)", () => {
+check("registry = hub dispatch = MCP cases/examples (628, kind-consistent)", () => {
   const ids = WORKBENCH_TOOLS.map((t) => t.id);
-  assert.equal(ids.length, 624);
-  assert.equal(new Set(ids).size, 624);
+  assert.equal(ids.length, 628);
+  assert.equal(new Set(ids).size, 628);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const panelCases = [...hub.matchAll(/case "([^\"]+)":/g)].map((m) => m[1]);
   const dialogMounts = [...hub.matchAll(/openDialogId === "([^\"]+)"/g)].map((m) => m[1]);
-  assert.equal(panelCases.length, 341, "hub panel cases");
-  assert.equal(dialogMounts.length, 283, "hub dialog mounts");
+  assert.equal(panelCases.length, 343, "hub panel cases");
+  assert.equal(dialogMounts.length, 285, "hub dialog mounts");
   const calc = src("src/lib/workbench-calculator.ts");
   const mcpCases = [...calc.matchAll(/case "([^\"]+)":/g)].map((m) => m[1]);
-  assert.equal(mcpCases.length, 624, "MCP adapter cases");
-  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 624, "MCP examples");
+  assert.equal(mcpCases.length, 628, "MCP adapter cases");
+  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 628, "MCP examples");
   const panelIds = WORKBENCH_TOOLS.filter((t) => t.kind === "panel").map((t) => t.id);
   const dialogIds = WORKBENCH_TOOLS.filter((t) => t.kind === "dialog").map((t) => t.id);
   assert.deepEqual([...panelCases].sort(), [...panelIds].sort(), "hub panel cases set-equal registry panels");

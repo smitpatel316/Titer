@@ -956,6 +956,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/clsi-ep33-drift-verify.ts:parseDriftSeriesText": "one pasted panel table/list",
   "src/lib/cageseq-tss-enrichment-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/ceftazidime-avibactam-pk-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/energy-distance-two-sample.ts:parseEnergyDistanceText": "one pasted panel table/list",
+  "src/stats/column/total-variation-distance.ts:parseTotalVariationText": "one pasted panel table/list",
+  "src/lib/damid-seq-lamina-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/ethambutol-pyrazinamide-pk-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

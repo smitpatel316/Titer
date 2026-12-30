@@ -498,6 +498,10 @@ import { JensenShannonDivergencePanel } from "./jensen-shannon-divergence-panel"
 import { ClsiEp33DriftVerifyPanel } from "./clsi-ep33-drift-verify-panel";
 import { CageseqTssEnrichmentDialog } from "./cageseq-tss-enrichment-dialog";
 import { CeftazidimeAvibactamPkDialog } from "./ceftazidime-avibactam-pk-dialog";
+import { EnergyDistanceTwoSamplePanel } from "./energy-distance-two-sample-panel";
+import { TotalVariationDistancePanel } from "./total-variation-distance-panel";
+import { DamidSeqLaminaDialog } from "./damid-seq-lamina-dialog";
+import { EthambutolPyrazinamidePkDialog } from "./ethambutol-pyrazinamide-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1170,6 +1174,10 @@ export function LabWorkbenchDialog({
         return <JensenShannonDivergencePanel onCreateTable={createTable("Jensen-Shannon")} />;
       case "clsi-ep33-drift-verify":
         return <ClsiEp33DriftVerifyPanel onCreateTable={createTable("CLSI EP33 Drift")} />;
+      case "energy-distance-two-sample":
+        return <EnergyDistanceTwoSamplePanel onCreateTable={createTable("Energy Distance")} />;
+      case "total-variation-distance":
+        return <TotalVariationDistancePanel onCreateTable={createTable("Total Variation")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2920,6 +2928,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "ceftazidime-avibactam-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("CAZ-AVI PK")}
+      />
+      <DamidSeqLaminaDialog
+        open={openDialogId === "damid-seq-lamina-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DamID-seq")}
+      />
+      <EthambutolPyrazinamidePkDialog
+        open={openDialogId === "ethambutol-pyrazinamide-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("EMB/PZA TDM")}
       />
     </>
   );
