@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeMeripEnrichQc, computeMeripFragMix, computeMeripIpSplit } from "../src/lib/merip-m6a-peak-calc";
+const f = computeMeripFragMix({ nSamples: 4, overage: 1.1 });
+assert.equal(f.ok, true); assert.ok(Math.abs(f.totalUl - 88) < 1e-9);
+const s = computeMeripIpSplit({ totalRnaUg: 10, inputFracPct: 10 });
+assert.equal(s.ok, true); assert.ok(Math.abs(s.inputUg - 1) < 1e-9); assert.ok(Math.abs(s.ipUg - 9) < 1e-9);
+const e = computeMeripEnrichQc({ ipSignal: 80, inputSignal: 10 });
+assert.equal(e.ok, true); assert.ok(Math.abs(e.foldEnrich - 8) < 1e-9); assert.ok(Math.abs(e.log2Fc - 3) < 1e-9);
+assert.equal(computeMeripEnrichQc({ ipSignal: 0, inputSignal: 10 }).ok, false);
+console.log("ok   merip-m6a-peak-calc tests passed");

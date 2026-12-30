@@ -574,6 +574,10 @@ import { SmithWilsonEvennessPanel } from "./smith-wilson-evenness-panel";
 import { Jackknife2RichnessEstPanel } from "./jackknife2-richness-est-panel";
 import { NomeseqGpccDialog } from "./nomeseq-gpcc-dialog";
 import { DalbavancinPkDosingDialog } from "./dalbavancin-pk-dosing-dialog";
+import { HurlbertPieCalcPanel } from "./hurlbert-pie-calc-panel";
+import { AceRichnessEstPanel } from "./ace-richness-est-panel";
+import { MeripM6aPeakDialog } from "./merip-m6a-peak-dialog";
+import { OritavancinPkDosingDialog } from "./oritavancin-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1322,6 +1326,10 @@ export function LabWorkbenchDialog({
         return <SmithWilsonEvennessPanel onCreateTable={createTable("Smith-Wilson")} />;
       case "jackknife2-richness-est":
         return <Jackknife2RichnessEstPanel onCreateTable={createTable("Jackknife-2")} />;
+      case "hurlbert-pie-calc":
+        return <HurlbertPieCalcPanel onCreateTable={createTable("Hurlbert PIE")} />;
+      case "ace-richness-est":
+        return <AceRichnessEstPanel onCreateTable={createTable("ACE Richness")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3262,6 +3270,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "dalbavancin-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Dalbavancin PK")}
+      />
+      <MeripM6aPeakDialog
+        open={openDialogId === "merip-m6a-peak-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("MeRIP m6A")}
+      />
+      <OritavancinPkDosingDialog
+        open={openDialogId === "oritavancin-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Oritavancin PK")}
       />
     </>
   );

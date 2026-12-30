@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeOritaFaucMic, computeOritaInfusion, computeOritaRegimen } from "../src/lib/oritavancin-pk-dosing-calc";
+const r = computeOritaRegimen({ product: "orbactiv" });
+assert.equal(r.ok, true); assert.equal(r.doseMg, 1200); assert.equal(r.vials, 3);
+const i = computeOritaInfusion({ bagMl: 1000, hours: 3, product: "orbactiv" });
+assert.equal(i.ok, true); assert.ok(Math.abs(i.rateMlHr - 1000 / 3) < 1e-9);
+const f = computeOritaFaucMic({ fauc: 24, micMgL: 0.12 });
+assert.equal(f.ok, true); assert.ok(Math.abs(f.ratio - 200) < 1e-9);
+assert.equal(computeOritaFaucMic({ fauc: 24, micMgL: 0 }).ok, false);
+console.log("ok   oritavancin-pk-dosing-calc tests passed");
