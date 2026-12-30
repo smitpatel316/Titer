@@ -24,8 +24,8 @@ export function computeScMultipletRate(input: {
 }): Result<ScMultipletResult> {
   const cellsLoaded = input?.cellsLoaded;
   const nDroplets = input?.nDroplets ?? 100000;
-  if (!Number.isFinite(cellsLoaded) || !Number.isFinite(nDroplets) || cellsLoaded <= 0 || nDroplets <= 0) {
-    return { ok: false, error: "Require cells loaded and droplet count strictly > 0." };
+  if (!Number.isFinite(cellsLoaded) || !Number.isFinite(nDroplets) || cellsLoaded <= 0 || nDroplets <= 0 || !Number.isInteger(cellsLoaded) || !Number.isInteger(nDroplets)) {
+    return { ok: false, error: "Require integer cells loaded and droplet count strictly > 0." };
   }
   const lambda = cellsLoaded / nDroplets;
   const p0 = Math.exp(-lambda);
@@ -60,19 +60,20 @@ export function computeScTargetLoadCells(input: {
   const eff = input?.captureEfficiency ?? 0.6;
   const stockConcPerUl = input?.stockConcPerUl;
   if (
-    !Number.isFinite(targetRecovered) || targetRecovered <= 0 ||
+    !Number.isFinite(targetRecovered) || targetRecovered <= 0 || !Number.isInteger(targetRecovered) ||
     !Number.isFinite(eff) || eff <= 0 || eff > 1 ||
     !Number.isFinite(stockConcPerUl) || stockConcPerUl <= 0
   ) {
     return { ok: false, error: "Require target cells > 0, capture efficiency in (0, 1], stock > 0 cells/µL." };
   }
-  const cellsToLoad = targetRecovered / eff;
+  // Sweep195: volume must match the whole-cell count actually displayed.
+  const cellsToLoad = Math.ceil(targetRecovered / eff);
   const stockVolUl = cellsToLoad / stockConcPerUl;
 
   const tableData: TableData = {
     columns: ["scRNA Target Cell Loading", "Value"],
     rows: [
-      [`Cells to Load (eff=${(eff * 100).toFixed(0)}%)`, Math.ceil(cellsToLoad).toLocaleString()],
+      [`Cells to Load (eff=${(eff * 100).toFixed(0)}%)`, cellsToLoad.toLocaleString()],
       ["Cell Suspension Volume", `${stockVolUl.toFixed(2)} µL`],
     ],
   };
@@ -95,7 +96,7 @@ export function computeScSequencingReadsBudget(input: {
   const readsPerCell = input?.readsPerCell ?? 30000;
   const laneReadsM = input?.laneReadsM ?? 400;
   if (
-    !Number.isFinite(nCells) || nCells <= 0 ||
+    !Number.isFinite(nCells) || nCells <= 0 || !Number.isInteger(nCells) ||
     !Number.isFinite(readsPerCell) || readsPerCell <= 0 ||
     !Number.isFinite(laneReadsM) || laneReadsM <= 0
   ) {

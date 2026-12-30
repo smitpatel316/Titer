@@ -25,7 +25,7 @@ export function computeLambdaPfuTiter(input: {
   const dilutionFactor = input?.dilutionFactor;
   const platedVolMl = input?.platedVolMl ?? 0.1;
   if (
-    !Number.isFinite(plaques) || plaques < 0 ||
+    !Number.isFinite(plaques) || plaques < 0 || !Number.isInteger(plaques) ||
     !Number.isFinite(dilutionFactor) || dilutionFactor <= 0 ||
     !Number.isFinite(platedVolMl) || platedVolMl <= 0
   ) {
@@ -54,7 +54,7 @@ export function computeLambdaPackagingEfficiency(input: {
   dnaMassUg: number;
 }): Result<LambdaPkgResult> {
   const { totalPfu, dnaMassUg } = input ?? {};
-  if (!Number.isFinite(totalPfu) || totalPfu < 0 || !Number.isFinite(dnaMassUg) || dnaMassUg <= 0) {
+  if (!Number.isFinite(totalPfu) || totalPfu < 0 || !Number.isInteger(totalPfu) || !Number.isFinite(dnaMassUg) || dnaMassUg <= 0) {
     return { ok: false, error: "Require total PFU >= 0 and packaged DNA mass > 0 µg." };
   }
   const pfuPerUg = totalPfu / dnaMassUg;
@@ -84,7 +84,7 @@ export function computeLambdaMoiLysatePrep(input: {
   const moi = input?.moi ?? 0.01;
   const stockPfuPerMl = input?.stockPfuPerMl;
   if (
-    !Number.isFinite(hostCells) || hostCells <= 0 ||
+    !Number.isFinite(hostCells) || hostCells <= 0 || !Number.isInteger(hostCells) ||
     !Number.isFinite(moi) || moi <= 0 ||
     !Number.isFinite(stockPfuPerMl) || stockPfuPerMl <= 0
   ) {

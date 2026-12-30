@@ -70,6 +70,11 @@ export function computeCsaC2AbsorptionAdj(input: {
       ["Scaling Ratio (Target / Current C₂)", `${ratio.toFixed(3)}×`],
       ["Adjusted Daily Dose", `${newDailyMg.toFixed(0)} mg/day`],
       ["Adjusted q12h Dose", `${newQ12hMg.toFixed(0)} mg q12h`],
+      // Sweep195: flag extreme proportional scaling instead of presenting
+      // e.g. a 1500x dose as a routine adjustment.
+      ...(ratio > 2 || ratio < 0.5
+        ? [["Warning", "Extreme C2 scaling ratio; verify levels/adherence before applying"] as string[]]
+        : []),
     ],
   };
 

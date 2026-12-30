@@ -63,13 +63,14 @@ export function computeSnQnRousseeuwScale(input: {
   const absDev = values.map((v) => Math.abs(v - med)).sort((a, b) => a - b);
   const madNorm = 1.4826 * median(absDev);
 
-  // S_n = c_s * 1.1926 * lomed_i (himed_{j != i} |x_i - x_j|)
+  // S_n = c_s * 1.1926 * lomed_i (himed_j |x_i - x_j|), j over all n (incl. i)
   const rowMeds: number[] = [];
   const diffs: number[] = [];
   for (let i = 0; i < n; i++) {
     const dRow: number[] = [];
     for (let j = 0; j < n; j++) {
-      if (i === j) continue;
+      // Sweep195: himed is over all n differences incl. the zero self-distance;
+      // excluding it shifted the order statistic up one at odd n.
       const d = Math.abs(values[i] - values[j]);
       dRow.push(d);
       if (j > i) diffs.push(d);
@@ -78,14 +79,15 @@ export function computeSnQnRousseeuwScale(input: {
     rowMeds.push(highMedian(dRow));
   }
   rowMeds.sort((a, b) => a - b);
-  const snFiniteCorr = n <= 9 ? [0, 0, 0, 0, 0.743, 1.851, 0.954, 1.351, 0.993, 1.198][n] : n % 2 === 1 ? n / (n - 0.9) : 1;
+  // Sweep195: c_n/d_n tables were shifted by two (n=4 used the n=2 factor).
+  const snFiniteCorr = n <= 9 ? [0, 0, 0.743, 1.851, 0.954, 1.351, 0.993, 1.198, 1.005, 1.131][n] : n % 2 === 1 ? n / (n - 0.9) : 1;
   const sn = snFiniteCorr * 1.1926 * lowMedian(rowMeds);
 
   // Q_n = d_n * 2.21914 * diffs_(k), h = floor(n/2)+1, k = h*(h-1)/2
   diffs.sort((a, b) => a - b);
   const h = Math.floor(n / 2) + 1;
   const k = (h * (h - 1)) / 2;
-  const dnFiniteCorr = n <= 9 ? [0, 0, 0, 0, 0.399, 0.994, 0.512, 0.844, 0.611, 0.857][n] : n % 2 === 1 ? n / (n + 1.4) : n / (n + 3.8);
+  const dnFiniteCorr = n <= 9 ? [0, 0, 0.399, 0.994, 0.512, 0.844, 0.611, 0.857, 0.669, 0.872][n] : n % 2 === 1 ? n / (n + 1.4) : n / (n + 3.8);
   const qn = dnFiniteCorr * 2.21914 * diffs[k - 1];
 
   const tableData: TableData = {
