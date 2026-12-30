@@ -21,11 +21,15 @@ export function computeSuv(input: {
   const activity = input?.activityKbqMl;
   const dose = input?.injectedMbq ?? 300;
   const weight = input?.weightKg ?? 70;
-  if (![activity, dose, weight].every((v) => Number.isFinite(v) && v > 0)) {
-    return { ok: false, error: "Activity concentration, injected dose and weight must be positive." };
+  if (!Number.isFinite(activity) || activity < 0
+    || ![dose, weight].every((v) => Number.isFinite(v) && v > 0)) {
+    return { ok: false, error: "Activity concentration must be non-negative; injected dose and weight positive." };
   }
-  // SUV = C / (dose/weight); dose MBq -> kBq, weight kg -> g.
-  const suv = activity / ((dose * 1000) / (weight * 1000));
+  // SUV = C / (dose/weight); dose MBq -> kBq, weight kg -> g cancel.
+  // Divide before multiplying so huge dose/weight cannot overflow
+  // the scaled intermediates (sweep190 Lane E).
+  const suvPrimary = (activity / dose) * weight;
+  const suv = Number.isFinite(suvPrimary) ? suvPrimary : activity * (weight / dose);
   if (!Number.isFinite(suv)) return { ok: false, error: NOT_FINITE };
   return { ok: true, suv, tableData: {
     columns: ["PET SUV (body weight)", "Value"],
@@ -42,18 +46,22 @@ export function computeSul(input: {
   const weight = input?.weightKg ?? 70;
   const bmi = input?.bmi ?? 25;
   const sex = input?.sex ?? "female";
-  if (![suv, weight, bmi].every((v) => Number.isFinite(v) && v > 0)) {
-    return { ok: false, error: "SUV, weight and BMI must be positive." };
+  if (!Number.isFinite(suv) || suv < 0
+    || ![weight, bmi].every((v) => Number.isFinite(v) && v > 0)) {
+    return { ok: false, error: "SUV must be non-negative; weight and BMI positive." };
   }
   if (sex !== "female" && sex !== "male") return { ok: false, error: "Sex must be \"female\" or \"male\"." };
-  const lbmKg = sex === "female"
-    ? (9270 * weight) / (8780 + 244 * bmi)
-    : (9270 * weight) / (6680 + 216 * bmi);
-  const sul = (suv * lbmKg) / weight;
+  // LBM/weight factor with the BMI coefficient divided out first, so
+  // 9270*weight and 244*bmi cannot overflow at extreme magnitudes.
+  const lbmFactor = sex === "female"
+    ? (9270 / 244) / (8780 / 244 + bmi)
+    : (9270 / 216) / (6680 / 216 + bmi);
+  const lbmKg = weight * lbmFactor;
+  const sul = suv * lbmFactor;
   if (![sul, lbmKg].every(Number.isFinite)) return { ok: false, error: NOT_FINITE };
   return { ok: true, sul, lbmKg, tableData: {
     columns: ["PET SUL (lean body mass)", "Value"],
-    rows: [["SUL", `${sul.toPrecision(4)} (LBM ${lbmKg.toFixed(1)} kg)`],
+    rows: [["SUL", `${sul.toPrecision(4)} (LBM ${lbmKg.toPrecision(4)} kg)`],
            ["Assumptions", `Janmahasatian LBM; weight ${weight} kg; BMI ${bmi}; ${sex}`]],
   } };
 }
@@ -65,9 +73,10 @@ export function computePercistThreshold(input: {
   const lesion = input?.lesionSulPeak;
   const liverMean = input?.liverSulMean ?? 1.5;
   const liverSd = input?.liverSulSd ?? 0.2;
-  if (![lesion, liverMean].every((v) => Number.isFinite(v) && v > 0)
+  if (!Number.isFinite(lesion) || lesion < 0
+    || !Number.isFinite(liverMean) || liverMean <= 0
     || !Number.isFinite(liverSd) || liverSd < 0) {
-    return { ok: false, error: "Lesion SULpeak and liver SULmean must be positive; SD non-negative." };
+    return { ok: false, error: "Lesion SULpeak must be non-negative; liver SULmean positive; SD non-negative." };
   }
   const threshold = 1.5 * liverMean + 2 * liverSd;
   const measurable = lesion >= threshold;

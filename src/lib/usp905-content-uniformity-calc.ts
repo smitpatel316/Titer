@@ -50,7 +50,7 @@ export function computeMaxSdForAv(input: { meanPct: number; n?: number }): Resul
   if (!Number.isFinite(maxSdPct)) return { ok: false, error: NOT_FINITE };
   return { ok: true, maxSdPct, tableData: {
     columns: ["USP <905> maximum SD at L1", "Value"],
-    rows: [["Largest SD passing L1", maxSdPct > 0 ? `${maxSdPct.toPrecision(4)}% LC` : "none: mean alone exceeds L1"],
+    rows: [["Largest SD passing L1", maxSdPct >= 0 ? `${maxSdPct.toPrecision(4)}% LC` : "none: mean alone exceeds L1"],
            ["Assumptions", `Mean ${mean}% LC; n = ${n} (k = ${k}); L1 = 15.0`]],
   } };
 }
