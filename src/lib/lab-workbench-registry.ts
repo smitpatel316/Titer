@@ -4594,6 +4594,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Voriconazole weight-based loading/maintenance dosing, proportional trough adjustment (1-5.5 mg/L), and Child-Pugh hepatic reduction.",
     keywords: ["voriconazole", "cyp2c19", "trough", "tdm", "hepatic", "child-pugh", "pk", "dosing"],
   },
+  {
+    id: "abbe-von-neumann-ratio",
+    title: "Abbe / von Neumann Drift Ratio",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "von Neumann eta and Abbe R successive-difference ratio test for serial correlation and trend drift with exact variance and normal z-test.",
+    keywords: ["abbe", "von-neumann", "drift", "autocorrelation", "mssd", "serial", "trend"],
+  },
+  {
+    id: "blomqvist-beta-medial",
+    title: "Blomqvist Medial Correlation",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Blomqvist's medial correlation coefficient beta from median-quadrant counts excluding median ties, with standard error and z-test.",
+    keywords: ["blomqvist", "medial", "beta", "quadrant", "median", "nonparametric", "correlation"],
+  },
+  {
+    id: "cut-and-run-tag-calc",
+    title: "CUT&RUN / CUT&Tag Planner",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "CUT&RUN and CUT&Tag reaction mix scaling with overage, E. coli spike-in normalization factor, and sequencing library nM calculator.",
+    keywords: ["cutrun", "cuttag", "chromatin", "spike-in", "cona", "mnase", "tn5", "library"],
+  },
+  {
+    id: "busulfan-auc-conditioning",
+    title: "Busulfan AUC Conditioning PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Busulfan weight-based starting dose (3.2 mg/kg q24h), AUC-targeted proportional dose adjustment, and 4-day cumulative exposure conversion.",
+    keywords: ["busulfan", "auc", "conditioning", "hsct", "exposure", "pk", "dosing", "tdm"],
+  },
 ];
 
 export function searchWorkbenchTools(

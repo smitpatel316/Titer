@@ -900,6 +900,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/clsi-ep29-traceability.ts:parseStrictFinite": "one panel field",
   "src/lib/crispr-prime-peg-rna-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/voriconazole-cyp2c19-pk-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/abbe-von-neumann-ratio.ts:parseAbbeSeriesText": "one pasted panel table/list",
+  "src/stats/column/blomqvist-beta-medial.ts:parseBlomqvistPairsText": "one pasted panel table/list",
+  "src/lib/cut-and-run-tag-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/busulfan-auc-conditioning-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

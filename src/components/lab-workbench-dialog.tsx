@@ -442,6 +442,10 @@ import { SpearmanFootruleRankPanel } from "./spearman-footrule-rank-panel";
 import { ClsiEp29TraceabilityPanel } from "./clsi-ep29-traceability-panel";
 import { CrisprPrimePegRnaDialog } from "./crispr-prime-peg-rna-dialog";
 import { VoriconazoleCyp2c19PkDialog } from "./voriconazole-cyp2c19-pk-dialog";
+import { AbbeVonNeumannRatioPanel } from "./abbe-von-neumann-ratio-panel";
+import { BlomqvistBetaMedialPanel } from "./blomqvist-beta-medial-panel";
+import { CutAndRunTagDialog } from "./cut-and-run-tag-dialog";
+import { BusulfanAucConditioningDialog } from "./busulfan-auc-conditioning-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1058,6 +1062,10 @@ export function LabWorkbenchDialog({
         return <SpearmanFootruleRankPanel onCreateTable={createTable("Spearman Footrule")} />;
       case "clsi-ep29-traceability":
         return <ClsiEp29TraceabilityPanel onCreateTable={createTable("CLSI EP29 Uncertainty")} />;
+      case "abbe-von-neumann-ratio":
+        return <AbbeVonNeumannRatioPanel onCreateTable={createTable("Abbe von Neumann")} />;
+      case "blomqvist-beta-medial":
+        return <BlomqvistBetaMedialPanel onCreateTable={createTable("Blomqvist Beta")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2668,6 +2676,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "voriconazole-cyp2c19-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Voriconazole PK")}
+      />
+      <CutAndRunTagDialog
+        open={openDialogId === "cut-and-run-tag-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CUT&RUN CUT&Tag")}
+      />
+      <BusulfanAucConditioningDialog
+        open={openDialogId === "busulfan-auc-conditioning"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Busulfan AUC")}
       />
     </>
   );
