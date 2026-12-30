@@ -3762,6 +3762,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Activities-of-daily-living bands for the Barthel index, Katz ADL and Lawton IADL.",
     keywords: ["barthel", "katz", "lawton", "adl", "iadl", "dependence"],
   },
+  {
+    id: "kappas-prevalence-pabak",
+    title: "PABAK Prevalence & Bias Adjusted Kappa",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Byrt-Bishop-Carlin PABAK (2*Po-1), prevalence index PI, bias index BI, and raw Cohen's kappa with 95% CI.",
+    keywords: ["pabak", "kappa", "prevalence index", "bias index", "byrt", "agreement", "rater"],
+  },
+  {
+    id: "kendall-w-concordance",
+    title: "Kendall's W Coefficient of Concordance",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Kendall's W inter-rater concordance with tie correction, Friedman chi-square/p, and mean pairwise Spearman r_s.",
+    keywords: ["kendall w", "concordance", "inter-rater", "friedman", "spearman", "ranks", "ties"],
+  },
+  {
+    id: "sirna-knockdown-transfect",
+    title: "siRNA Knockdown & Transfection Planner",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "siRNA working stock and master-mix volume sizing, lipid-to-RNA complex prep, and qPCR ddCt knockdown percent.",
+    keywords: ["sirna", "knockdown", "transfection", "lipid", "rnai", "ddct", "opti-mem"],
+  },
+  {
+    id: "cns-mpo-bbb-score",
+    title: "CNS MPO Desirability & BBB Penetration",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Pfizer CNS MPO 6-component desirability score (0-6.0), brain Kp,uu unbound ratio, and BBB efflux ratio risk band.",
+    keywords: ["cns mpo", "bbb", "brain", "kpuu", "efflux", "pgp", "wager", "desirability"],
+  },
 ];
 
 export function searchWorkbenchTools(

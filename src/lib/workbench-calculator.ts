@@ -498,6 +498,10 @@ import { computeNntArr } from "../stats/grouped/nnt-arr";
 import { computeGlucoseLactateFlux } from "../stats/column/glucose-lactate-flux";
 import { computeAlprazolamDiazepamEquiv, computeClonazepamDiazepamEquiv, computeLorazepamDiazepamEquiv } from "./benzodiazepine-equivalents-calc";
 import { computeBarthel, computeKatzAdl, computeLawtonIadl } from "./barthel-adl-bands-calc";
+import { computeKappasPrevalencePabak } from "../stats/contingency/kappas-prevalence-pabak";
+import { computeKendallWConcordance } from "../stats/grouped/kendall-w-concordance";
+import { computeKnockdownPctDdct, computeLipidRnaRatioPrep, computeSirnaStockNmMix } from "./sirna-knockdown-transfect-calc";
+import { computeBbbEffluxErRisk, computeBrainKpuuUnbound, computePfizerCnsMpo } from "./cns-mpo-bbb-score-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2032,6 +2036,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "glucose-lactate-flux": { rows: [{ glucoseConsumedMm: 5, lactateProducedMm: 8 }] },
   "benzodiazepine-equivalents": { mode: "alprazolam", mgPerDay: 1 },
   "barthel-adl-bands": { mode: "barthel", score: 60 },
+  "kappas-prevalence-pabak": { a: 85, b: 5, c: 4, d: 6 },
+  "kendall-w-concordance": { matrix: [[1, 2, 1], [2, 1, 2], [3, 3, 4], [4, 5, 3], [5, 4, 5], [6, 6, 6]] },
+  "sirna-knockdown-transfect": { mode: "sirna-stock-nm-mix", finalNm: 25, wellVolMl: 0.5, wells: 12 },
+  "cns-mpo-bbb-score": { mode: "pfizer-cns-mpo", clogP: 2.5, clogD: 1.8, mw: 350, tpsa: 65, hbd: 1, pKa: 7.5 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3622,6 +3630,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "katz") return computeKatzAdl(input as never);
         if (mode === "lawton") return computeLawtonIadl(input as never);
         return computeBarthel(input as never);
+      }
+      case "kappas-prevalence-pabak": return computeKappasPrevalencePabak(input as never);
+      case "kendall-w-concordance": return computeKendallWConcordance(input as never);
+      case "sirna-knockdown-transfect": {
+        const mode = modeOf(input, ["sirna-stock-nm-mix", "lipid-rna-ratio-prep", "knockdown-pct-ddct"], "sirna-stock-nm-mix");
+        if (mode === "lipid-rna-ratio-prep") return computeLipidRnaRatioPrep(input as never);
+        if (mode === "knockdown-pct-ddct") return computeKnockdownPctDdct(input as never);
+        return computeSirnaStockNmMix(input as never);
+      }
+      case "cns-mpo-bbb-score": {
+        const mode = modeOf(input, ["pfizer-cns-mpo", "brain-kpuu-unbound", "bbb-efflux-er-risk"], "pfizer-cns-mpo");
+        if (mode === "brain-kpuu-unbound") return computeBrainKpuuUnbound(input as never);
+        if (mode === "bbb-efflux-er-risk") return computeBbbEffluxErRisk(input as never);
+        return computePfizerCnsMpo(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
