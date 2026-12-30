@@ -414,6 +414,10 @@ import { CochranCOutlierVarPanel } from "./cochran-c-outlier-var-panel";
 import { ClsiEp27ErrorGridPanel } from "./clsi-ep27-error-grid-panel";
 import { HistologyParaffinFixationDialog } from "./histology-paraffin-fixation-dialog";
 import { CarbamazepineAutoinductionPkDialog } from "./carbamazepine-autoinduction-pk-dialog";
+import { WilcoxonPrattZeroPanel } from "./wilcoxon-pratt-zero-panel";
+import { ClsiEp23QcPlanRiskPanel } from "./clsi-ep23-qc-plan-risk-panel";
+import { EmsaGelShiftKdDialog } from "./emsa-gel-shift-kd-dialog";
+import { ValproateFreeFractionPkDialog } from "./valproate-free-fraction-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1002,6 +1006,10 @@ export function LabWorkbenchDialog({
         return <CochranCOutlierVarPanel onCreateTable={createTable("Cochran C Variance")} />;
       case "clsi-ep27-error-grid":
         return <ClsiEp27ErrorGridPanel onCreateTable={createTable("CLSI EP27 Grid")} />;
+      case "wilcoxon-pratt-zero":
+        return <WilcoxonPrattZeroPanel onCreateTable={createTable("Wilcoxon-Pratt")} />;
+      case "clsi-ep23-qc-plan-risk":
+        return <ClsiEp23QcPlanRiskPanel onCreateTable={createTable("CLSI EP23 QC Risk")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2542,6 +2550,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "carbamazepine-autoinduction-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Carbamazepine PK")}
+      />
+      <EmsaGelShiftKdDialog
+        open={openDialogId === "emsa-gel-shift-kd-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("EMSA Gel-Shift")}
+      />
+      <ValproateFreeFractionPkDialog
+        open={openDialogId === "valproate-free-fraction-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Valproate PK")}
       />
     </>
   );
