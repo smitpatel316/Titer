@@ -5330,6 +5330,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Trimethoprim-sulfamethoxazole weight-based PJP/SSTI dosing, CrCl renal band, and DS/SS tablets.",
     keywords: ["trimethoprim", "sulfamethoxazole", "tmpsmx", "pjp", "renal", "pk"],
   },
+  {
+    id: "pielou-evenness-calc",
+    title: "Pielou Evenness Index",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Pielou evenness J' = H'/ln(S), Shannon entropy H', and effective species count exp(H').",
+    keywords: ["pielou", "evenness", "shannon", "diversity", "hill", "ecology"],
+  },
+  {
+    id: "cosine-similarity-calc",
+    title: "Cosine Similarity",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Scale-safe cosine similarity, cosine distance (1 - cos), and normalized angular distance.",
+    keywords: ["cosine", "similarity", "angular", "distance", "vector", "qc"],
+  },
+  {
+    id: "hmedip-seq-5hmc-calc",
+    title: "hMeDIP-seq 5hmC IP Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "hMeDIP-seq 5hmC antibody mix, 5hmC/5mC cross-reactivity ratio, and shearing dilution.",
+    keywords: ["hmedip", "5hmc", "hydroxymethylation", "antibody", "shearing", "qc"],
+  },
+  {
+    id: "metronidazole-pk-dosing",
+    title: "Metronidazole PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Nitroimidazole regimen (anaerobic/C. diff/hepatic C), infusion rate, and AUC24/MIC check.",
+    keywords: ["metronidazole", "nitroimidazole", "anaerobic", "cdiff", "hepatic", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
