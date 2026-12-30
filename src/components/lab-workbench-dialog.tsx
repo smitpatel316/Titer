@@ -354,6 +354,10 @@ import { ClsiEp15VerificationPanel } from "./clsi-ep15-verification-panel";
 import { BartlettBoxMCovPanel } from "./bartlett-box-m-cov-panel";
 import { ImmunoprecipitationBeadDialog } from "./immunoprecipitation-bead-dialog";
 import { PkHepaticWellStirredDialog } from "./pk-hepatic-well-stirred-dialog";
+import { MantelHaenszelBreslowDayPanel } from "./mantel-haenszel-breslow-day-panel";
+import { ClsiEp28RefIntervalPanel } from "./clsi-ep28-ref-interval-panel";
+import { CellTranswellMigrationDialog } from "./cell-transwell-migration-dialog";
+import { EnzymeProgressIntegratedDialog } from "./enzyme-progress-integrated-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -882,6 +886,10 @@ export function LabWorkbenchDialog({
         return <ClsiEp15VerificationPanel onCreateTable={createTable("CLSI EP15-A3 Verification")} />;
       case "bartlett-box-m-cov":
         return <BartlettBoxMCovPanel onCreateTable={createTable("Box's M Covariance")} />;
+      case "mantel-haenszel-breslow-day":
+        return <MantelHaenszelBreslowDayPanel onCreateTable={createTable("Breslow-Day-Tarone")} />;
+      case "clsi-ep28-ref-interval":
+        return <ClsiEp28RefIntervalPanel onCreateTable={createTable("CLSI EP28-A3c Verification")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2272,6 +2280,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pk-hepatic-well-stirred"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Hepatic Clearance PK")}
+      />
+      <CellTranswellMigrationDialog
+        open={openDialogId === "cell-transwell-migration"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Transwell & TEER")}
+      />
+      <EnzymeProgressIntegratedDialog
+        open={openDialogId === "enzyme-progress-integrated"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Enzyme Progress")}
       />
     </>
   );

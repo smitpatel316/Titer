@@ -3890,6 +3890,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Well-stirred and parallel-tube hepatic clearance CL_H models plus first-pass F_H and F_G oral bioavailability ceiling.",
     keywords: ["hepatic", "clearance", "well-stirred", "parallel-tube", "clh", "clint", "first-pass", "bioavailability", "pk"],
   },
+  {
+    id: "mantel-haenszel-breslow-day",
+    title: "Breslow-Day-Tarone OR Homogeneity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Breslow-Day and Tarone-adjusted test for homogeneity of odds ratios across stratified 2x2 contingency tables.",
+    keywords: ["breslow-day", "tarone", "mantel-haenszel", "odds ratio", "homogeneity", "stratified", "2x2"],
+  },
+  {
+    id: "clsi-ep28-ref-interval",
+    title: "CLSI EP28-A3c Reference Interval",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Reference interval verification against claimed limits with empirical 2.5th/97.5th percentiles and Reed-Dixon outlier screen.",
+    keywords: ["clsi", "ep28", "ep28-a3c", "reference interval", "verification", "reed-dixon", "outlier", "percentile"],
+  },
+  {
+    id: "cell-transwell-migration",
+    title: "Transwell Migration, Invasion & TEER",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Transwell insert cell seeding density, Matrigel invasion index percentage, and TEER barrier resistance calculation.",
+    keywords: ["transwell", "migration", "invasion", "matrigel", "teer", "barrier", "seeding", "boyden chamber"],
+  },
+  {
+    id: "enzyme-progress-integrated",
+    title: "Enzyme Progress & kcat/Km",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Substrate depletion check, maximum linear initial-velocity assay window, and first-order kcat/Km catalytic efficiency.",
+    keywords: ["enzyme", "progress curve", "depletion", "initial velocity", "linear window", "kcat", "km", "catalytic efficiency"],
+  },
 ];
 
 export function searchWorkbenchTools(
