@@ -2,7 +2,6 @@
 import type { TableData } from "../../store/types";
 import { finiteOk } from "../../lib/finite-result";
 import { normalCdf } from "../distributions";
-import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
