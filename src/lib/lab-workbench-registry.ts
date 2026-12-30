@@ -5042,6 +5042,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "CAZ-AVI fT > MIC %, CrCl renal dosing band, and free avibactam trough check.",
     keywords: ["ceftazidime", "avibactam", "cazavi", "pkpd", "mic", "renal", "trough"],
   },
+  {
+    id: "energy-distance-two-sample",
+    title: "Energy Distance (Two-Sample)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Székely–Rizzo 1D energy distance, scaled statistic T, and normalized E-index.",
+    keywords: ["energy", "distance", "szekely", "rizzo", "nonparametric", "distribution"],
+  },
+  {
+    id: "total-variation-distance",
+    title: "Total Variation Distance",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Discrete total variation distance δ, probability overlap 1 - δ, and max bin gap.",
+    keywords: ["total", "variation", "distance", "overlap", "distribution", "divergence"],
+  },
+  {
+    id: "damid-seq-lamina-calc",
+    title: "DamID-seq Lamina Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "DamID-seq log2 enrichment score, GATC fragment resolution, and DpnI digest mix.",
+    keywords: ["damid", "lamina", "gatc", "dpni", "chromatin", "enrichment"],
+  },
+  {
+    id: "ethambutol-pyrazinamide-pk",
+    title: "Ethambutol / Pyrazinamide TDM",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "TB second-pair 2-hr peak checks, renal adjustment flag, and adult weight-band doses.",
+    keywords: ["ethambutol", "pyrazinamide", "emb", "pza", "tuberculosis", "tdm", "peak"],
+  },
 ];
 
 export function searchWorkbenchTools(
