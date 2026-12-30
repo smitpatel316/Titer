@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeEthTabCount, computeEthTshLftGate, computeEthWeightDose } from "../src/lib/ethionamide-pk-dosing-calc";
+const w = computeEthWeightDose({ weightKg: 60, mgPerKg: 15 });
+assert.equal(w.ok, true); assert.ok(Math.abs(w.dailyMg - 900) < 1e-9); assert.equal(w.tabs250, 4);
+const c = computeEthTabCount({ dailyMg: 750, days: 180 });
+assert.equal(c.ok, true); assert.equal(c.totalTabs, 540);
+const g = computeEthTshLftGate({ tshMiul: 2.5, altUln: 1.0 });
+assert.equal(g.ok, true); assert.ok(g.status.startsWith("CONTINUE"));
+assert.equal(computeEthTshLftGate({ altUln: 100 }).ok, false);
+console.log("ok   ethionamide-pk-dosing-calc tests passed");

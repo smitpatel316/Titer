@@ -622,6 +622,10 @@ import { TanimotoSimCalcPanel } from "./tanimoto-sim-calc-panel";
 import { CzekanowskiSimCalcPanel } from "./czekanowski-sim-calc-panel";
 import { GlcSeq5hmcDialog } from "./glc-seq-5hmc-dialog";
 import { CycloserinePkDosingDialog } from "./cycloserine-pk-dosing-dialog";
+import { MagurranAlphaDivPanel } from "./magurran-alpha-div-panel";
+import { SimberloffRarefactionPanel } from "./simberloff-rarefaction-panel";
+import { DnamModEnrichmentDialog } from "./dnam-mod-enrichment-dialog";
+import { EthionamidePkDosingDialog } from "./ethionamide-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1418,6 +1422,10 @@ export function LabWorkbenchDialog({
         return <TanimotoSimCalcPanel onCreateTable={createTable("Tanimoto Sim")} />;
       case "czekanowski-sim-calc":
         return <CzekanowskiSimCalcPanel onCreateTable={createTable("Czekanowski Sim")} />;
+      case "magurran-alpha-div":
+        return <MagurranAlphaDivPanel onCreateTable={createTable("Kempton-Taylor Q")} />;
+      case "simberloff-rarefaction":
+        return <SimberloffRarefactionPanel onCreateTable={createTable("Simberloff Rarefaction")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3478,6 +3486,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "cycloserine-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Cycloserine PK")}
+      />
+      <DnamModEnrichmentDialog
+        open={openDialogId === "dnam-mod-enrichment"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DNA 6mA/4mC IP")}
+      />
+      <EthionamidePkDosingDialog
+        open={openDialogId === "ethionamide-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Ethionamide PK")}
       />
     </>
   );

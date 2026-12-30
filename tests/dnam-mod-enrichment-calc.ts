@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeDnamBgQc, computeDnamFoldEnrich, computeDnamIpMix } from "../src/lib/dnam-mod-enrichment-calc";
+const m = computeDnamIpMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 2200) < 1e-9);
+const f = computeDnamFoldEnrich({ ipPct: 12, inputPct: 1.5 });
+assert.equal(f.ok, true); assert.ok(Math.abs(f.foldEnrich - 8) < 1e-9);
+const q = computeDnamBgQc({ bgPct: 0.4 });
+assert.equal(q.ok, true); assert.ok(q.status.startsWith("PASS"));
+assert.equal(computeDnamBgQc({ bgPct: 120 }).ok, false);
+console.log("ok   dnam-mod-enrichment-calc tests passed");
