@@ -578,6 +578,10 @@ import { computeWilcoxonPrattZero } from "../stats/column/wilcoxon-pratt-zero";
 import { computeClsiEp23QcPlanRisk } from "../stats/column/clsi-ep23-qc-plan-risk";
 import { computeEmsaApparentKdHill, computeEmsaBoundFraction, computeEmsaPolyDidcMix } from "./emsa-gel-shift-kd-calc";
 import { computeValproateAlbuminAdjust, computeValproateFreeFraction, computeValproateLoadingDose } from "./valproate-free-fraction-pk-calc";
+import { computeHartleyFmaxVariance } from "../stats/column/hartley-fmax-variance";
+import { computeClsiEp37CommutableRm } from "../stats/xy/clsi-ep37-commutable-rm";
+import { computeRiboFootprintRnaseDigest, computeRiboSucroseGradientPrep, computeRiboTranslationEfficiency } from "./ribosome-profiling-rpkm-calc";
+import { computeTacrolimusAucTroughEst, computeTacrolimusDoseRatioAdj, computeTacrolimusWeightDose } from "./tacrolimus-trough-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2225,6 +2229,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "clsi-ep23-qc-plan-risk": { teaPct: 10, biasPct: 1, cvPct: 1.5 },
   "emsa-gel-shift-kd-calc": { mode: "emsa-bound-fraction", shiftedIntensity: 600, freeIntensity: 400 },
   "valproate-free-fraction-pk": { mode: "valproate-free-fraction", freeMcgMl: 10, totalMcgMl: 80 },
+  "hartley-fmax-variance": { groups: [[10, 11, 10, 9], [12, 11, 13, 12], [2, 10, 18, 26]] },
+  "clsi-ep37-commutable-rm": { pairs: [{ x: 10, y: 10.2 }, { x: 20, y: 19.8 }, { x: 30, y: 30.3 }, { x: 40, y: 39.7 }, { x: 50, y: 50.1 }, { x: 60, y: 60.2 }, { x: 70, y: 69.8 }, { x: 80, y: 80.1 }, { x: 90, y: 89.9 }, { x: 100, y: 100.2 }], xRm: 50, yRm: 50.3, maxAllowableC: 2 },
+  "ribosome-profiling-rpkm": { mode: "ribo-translation-efficiency", rpfRpkm: 120, rnaRpkm: 40 },
+  "tacrolimus-trough-pk": { mode: "tacrolimus-weight-dose", weightKg: 70 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4098,6 +4106,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "valproate-albumin-adjust") return computeValproateAlbuminAdjust(input as never);
         if (mode === "valproate-loading-dose") return computeValproateLoadingDose(input as never);
         return computeValproateFreeFraction(input as never);
+      }
+      case "hartley-fmax-variance": return computeHartleyFmaxVariance(input as never);
+      case "clsi-ep37-commutable-rm": return computeClsiEp37CommutableRm(input as never);
+      case "ribosome-profiling-rpkm": {
+        const mode = modeOf(input, ["ribo-translation-efficiency", "ribo-footprint-rnase-digest", "ribo-sucrose-gradient-prep"], "ribo-translation-efficiency");
+        if (mode === "ribo-footprint-rnase-digest") return computeRiboFootprintRnaseDigest(input as never);
+        if (mode === "ribo-sucrose-gradient-prep") return computeRiboSucroseGradientPrep(input as never);
+        return computeRiboTranslationEfficiency(input as never);
+      }
+      case "tacrolimus-trough-pk": {
+        const mode = modeOf(input, ["tacrolimus-weight-dose", "tacrolimus-dose-ratio-adj", "tacrolimus-auc-trough-est"], "tacrolimus-weight-dose");
+        if (mode === "tacrolimus-dose-ratio-adj") return computeTacrolimusDoseRatioAdj(input as never);
+        if (mode === "tacrolimus-auc-trough-est") return computeTacrolimusAucTroughEst(input as never);
+        return computeTacrolimusWeightDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

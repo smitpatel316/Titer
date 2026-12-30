@@ -4402,6 +4402,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Free valproate fraction %, hypoalbuminemia equivalent total adjustment, and weight-based loading dose.",
     keywords: ["valproate", "vpa", "free fraction", "albumin", "loading dose", "pk", "tdm"],
   },
+  {
+    id: "hartley-fmax-variance",
+    title: "Hartley's Fmax Variance Ratio Test",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Hartley F_max = max(s^2)/min(s^2) variance homogeneity ratio with Bonferroni pairwise F-test p-value upper bound.",
+    keywords: ["hartley", "fmax", "variance", "homogeneity", "ratio", "qc", "heteroscedasticity"],
+  },
+  {
+    id: "clsi-ep37-commutable-rm",
+    title: "CLSI EP37 Diff-in-Bias Commutability",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "IFCC/CLSI EP37 difference-in-bias commutability evaluation with expanded uncertainty U and 3-tier verdict.",
+    keywords: ["clsi", "ep37", "ifcc", "commutability", "difference in bias", "reference material", "uncertainty"],
+  },
+  {
+    id: "ribosome-profiling-rpkm",
+    title: "Ribo-seq TE, RNase I & Sucrose Prep",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Ribosome profiling translation efficiency (RPF/RNA), RNase I footprint digest scaling, and sucrose cushion prep.",
+    keywords: ["ribo-seq", "ribosome", "profiling", "rpkm", "translation efficiency", "rnase i", "sucrose", "gradient"],
+  },
+  {
+    id: "tacrolimus-trough-pk",
+    title: "Tacrolimus Trough PK & AUC0-12",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Weight-based tacrolimus starting dose, proportional dose-to-trough adjustment, and linear AUC0-12 screening proxy.",
+    keywords: ["tacrolimus", "fk506", "trough", "c0", "auc", "transplant", "pk", "tdm"],
+  },
 ];
 
 export function searchWorkbenchTools(
