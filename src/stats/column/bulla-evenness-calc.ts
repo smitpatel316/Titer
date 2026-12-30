@@ -26,9 +26,11 @@ export function computeBullaEvenness(input: { abundances: number[] }): Result<{
   const pos = arr.filter((v) => v > 0);
   const sObs = pos.length;
   if (sObs < 2) return { ok: false, error: "Require at least 2 strictly positive taxa." };
-  const total = pos.reduce((s, v) => s + v, 0);
+  const scale = Math.max(...pos);
+  const scaled = pos.map((v) => v / scale);
+  const total = scaled.reduce((s, v) => s + v, 0);
   const invS = 1 / sObs;
-  const overlapO = pos.reduce((s, v) => s + Math.min(v / total, invS), 0);
+  const overlapO = scaled.reduce((s, v) => s + Math.min(v / total, invS), 0);
   const evennessE = Math.max(0, Math.min(1, (overlapO - invS) / (1 - invS)));
   return finiteOk({
     ok: true, overlapO, evennessE, sObs,

@@ -25,8 +25,10 @@ export function computeCamargoEvenness(input: { counts: number[] }): Result<{
   }
   const pos = counts.filter((v) => v > 0);
   if (pos.length < 2) return { ok: false, error: "At least 2 taxa must be > 0." };
-  const total = pos.reduce((s, v) => s + v, 0);
-  const probs = pos.map((v) => v / total);
+  const scale = Math.max(...pos);
+  const scaled = pos.map((v) => v / scale);
+  const total = scaled.reduce((s, v) => s + v, 0);
+  const probs = scaled.map((v) => v / total);
   const richnessS = probs.length;
   let pairDiff = 0;
   for (let i = 0; i < richnessS; i++) {

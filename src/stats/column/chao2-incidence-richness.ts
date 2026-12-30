@@ -36,10 +36,13 @@ export function computeChao2Richness(input: { sObs: number; q1: number; q2: numb
     const r = q1 / q2;
     variance = m * q2 * (0.5 * r * r + m * r * r * r + 0.25 * m * r * r * r * r);
   } else if (q1 > 1) {
-    const term = 0.5 * m * q1 * (q1 - 1) + 0.25 * m * m * q1 * (2 * q1 - 1) ** 2 - (m * m * q1 ** 4) / (4 * chao2Bc);
-    variance = Math.max(0, term);
+    // Bias-corrected Chao2 variance at Q2 = 0 (Chao 2005 / SPADE).
+    variance = (m * q1 * (q1 - 1)) / 2 + (m * m * q1 * (2 * q1 - 1) ** 2) / 4;
   }
-  const tDiff = chao2Bc - sObs;
+  // CI is for the headline (classic, or BC fallback at Q2 = 0)
+  // estimate, using that estimator's variance — not the BC centre
+  // paired with the classic variance (degenerate when Q1 = 1).
+  const tDiff = chao2 - sObs;
   let ciLow = sObs; let ciHigh = sObs;
   if (tDiff > 0 && variance > 0) {
     const k = Math.exp(1.96 * Math.sqrt(Math.log1p(variance / (tDiff * tDiff))));
