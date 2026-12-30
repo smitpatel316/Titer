@@ -362,6 +362,10 @@ import { MantelPartialThreeMatrixPanel } from "./mantel-partial-three-matrix-pan
 import { PowerTwoRatesPoissonPanel } from "./power-two-rates-poisson-panel";
 import { FlowCompBeadsFmoDialog } from "./flow-comp-beads-fmo-dialog";
 import { PkOralFlipflopKaDialog } from "./pk-oral-flipflop-ka-dialog";
+import { ClsiEp07InterferenceBiasPanel } from "./clsi-ep07-interference-bias-panel";
+import { LepageLocationScalePanel } from "./lepage-location-scale-panel";
+import { UltrafiltrationMwcoConcDialog } from "./ultrafiltration-mwco-conc-dialog";
+import { PkBiliaryEnterohepaticDialog } from "./pk-biliary-enterohepatic-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -898,6 +902,10 @@ export function LabWorkbenchDialog({
         return <MantelPartialThreeMatrixPanel onCreateTable={createTable("Partial Mantel")} />;
       case "power-two-rates-poisson":
         return <PowerTwoRatesPoissonPanel onCreateTable={createTable("Poisson Rate Power")} />;
+      case "clsi-ep07-interference-bias":
+        return <ClsiEp07InterferenceBiasPanel onCreateTable={createTable("CLSI EP07 Interference")} />;
+      case "lepage-location-scale":
+        return <LepageLocationScalePanel onCreateTable={createTable("Lepage Test")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2308,6 +2316,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pk-oral-flipflop-ka"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Oral PK Bateman")}
+      />
+      <UltrafiltrationMwcoConcDialog
+        open={openDialogId === "ultrafiltration-mwco-conc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("MWCO Ultrafiltration")}
+      />
+      <PkBiliaryEnterohepaticDialog
+        open={openDialogId === "pk-biliary-enterohepatic"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Biliary EHR PK")}
       />
     </>
   );
