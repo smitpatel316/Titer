@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeHm5cConvQc, computeHm5cDiffCalc, computeHm5cOxbsMix } from "../src/lib/hm5c-seq-bs-calc";
+const m = computeHm5cOxbsMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 110) < 1e-9);
+const d = computeHm5cDiffCalc({ bsPct: 65, oxbsPct: 45 });
+assert.equal(d.ok, true); assert.ok(Math.abs(d.hmcPct - 20) < 1e-9); assert.equal(d.noiseFlag, false);
+const n = computeHm5cDiffCalc({ bsPct: 40, oxbsPct: 50 });
+assert.equal(n.ok, true); assert.equal(n.noiseFlag, true);
+assert.equal(computeHm5cConvQc({ convPct: 120 }).ok, false);
+console.log("ok   hm5c-seq-bs-calc tests passed");

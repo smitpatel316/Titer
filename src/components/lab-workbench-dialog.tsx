@@ -598,6 +598,10 @@ import { KvalsethEvennessCalcPanel } from "./kvalseth-evenness-calc-panel";
 import { LennonBetaSimPanel } from "./lennon-beta-sim-panel";
 import { InosineSeqIceDialog } from "./inosine-seq-ice-dialog";
 import { OmadacyclinePkDosingDialog } from "./omadacycline-pk-dosing-dialog";
+import { RoutledgeBetaDivPanel } from "./routledge-beta-div-panel";
+import { BaselgaBetaNesPanel } from "./baselga-beta-nes-panel";
+import { Hm5cSeqBsDialog } from "./hm5c-seq-bs-dialog";
+import { LefamulinPkDosingDialog } from "./lefamulin-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1370,6 +1374,10 @@ export function LabWorkbenchDialog({
         return <KvalsethEvennessCalcPanel onCreateTable={createTable("Kvalseth Evenness")} />;
       case "lennon-beta-sim":
         return <LennonBetaSimPanel onCreateTable={createTable("Lennon Beta")} />;
+      case "routledge-beta-div":
+        return <RoutledgeBetaDivPanel onCreateTable={createTable("Routledge Beta")} />;
+      case "baselga-beta-nes":
+        return <BaselgaBetaNesPanel onCreateTable={createTable("Baselga Beta")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3370,6 +3378,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "omadacycline-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Omadacycline PK")}
+      />
+      <Hm5cSeqBsDialog
+        open={openDialogId === "hm5c-seq-bs-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("5hmC oxBS")}
+      />
+      <LefamulinPkDosingDialog
+        open={openDialogId === "lefamulin-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Lefamulin PK")}
       />
     </>
   );

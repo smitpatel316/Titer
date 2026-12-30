@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeLefaCourseUnits, computeLefaHepaticGate, computeLefaRegimen } from "../src/lib/lefamulin-pk-dosing-calc";
+const r = computeLefaRegimen({ route: "iv_cabp" });
+assert.equal(r.ok, true); assert.equal(r.doseMg, 150);
+const h = computeLefaHepaticGate({ childPugh: "C" });
+assert.equal(h.ok, true); assert.equal(h.ivIntervalHr, 24); assert.equal(h.poAllowed, false);
+const u = computeLefaCourseUnits({ days: 5, route: "iv_cabp", childPughC: false });
+assert.equal(u.ok, true); assert.equal(u.units, 10);
+assert.equal(computeLefaCourseUnits({ days: 0 }).ok, false);
+console.log("ok   lefamulin-pk-dosing-calc tests passed");
