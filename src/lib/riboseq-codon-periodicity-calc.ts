@@ -26,7 +26,7 @@ export function computeRiboseqFramePeriodicity(input: {
   frame2: number;
 }): Result<RiboseqFrameResult> {
   const { frame0, frame1, frame2 } = input ?? {};
-  if (![frame0, frame1, frame2].every(Number.isFinite) || frame0 < 0 || frame1 < 0 || frame2 < 0) {
+  if (![frame0, frame1, frame2].every(Number.isFinite) || frame0 < 0 || frame1 < 0 || frame2 < 0 || ![frame0, frame1, frame2].every(Number.isInteger)) {
     return { ok: false, error: "Frame counts must be finite values >= 0." };
   }
   const totalReads = frame0 + frame1 + frame2;
@@ -63,7 +63,7 @@ export function computeRiboseqPsiteCoverage(input: {
   cdsLengthKb: number;
 }): Result<RiboseqPsiteCoverageResult> {
   const { mappedReads, cdsLengthKb } = input ?? {};
-  if (![mappedReads, cdsLengthKb].every(Number.isFinite) || mappedReads < 0 || cdsLengthKb <= 0) {
+  if (![mappedReads, cdsLengthKb].every(Number.isFinite) || mappedReads < 0 || !Number.isInteger(mappedReads) || cdsLengthKb <= 0) {
     return { ok: false, error: "Require mappedReads >= 0 and cdsLengthKb > 0." };
   }
   const readsPerKb = mappedReads / cdsLengthKb;

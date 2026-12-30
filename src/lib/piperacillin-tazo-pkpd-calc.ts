@@ -46,8 +46,11 @@ export function computePiptazoFtMic(input: {
   let ftAboveMicPct = 0;
   if (cminFree >= micMgL) ftAboveMicPct = 100;
   else if (cmaxFree > micMgL) {
+    // sweep196: subtract the sub-MIC rise time during infusion (see cefepime).
+    const aFree = fu * (rate / clLh);
+    const tUp = Math.log((aFree - cminFree) / (aFree - micMgL)) / keHr;
     const tDecay = Math.log(cmaxFree / micMgL) / keHr;
-    ftAboveMicPct = Math.min(100, Math.max(0, ((infusionHr + tDecay) / intervalHr) * 100));
+    ftAboveMicPct = Math.min(100, Math.max(0, ((infusionHr - tUp + tDecay) / intervalHr) * 100));
   }
 
   const tableData: TableData = {

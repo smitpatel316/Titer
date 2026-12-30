@@ -34,7 +34,7 @@ export function parseWassersteinText(raw: string): Result<{ groupA: number[]; gr
 
 export interface WassersteinResult {
   w1: number;
-  normalizedW1: number;
+  normalizedW1: number | null;
   meanShift: number;
   pooledSd: number;
   tableData: TableData;
@@ -72,14 +72,14 @@ export function computeWasserstein1dDistance(input: {
   const vA = a.reduce((s, v) => s + (v - mA) ** 2, 0) / (nA - 1);
   const vB = b.reduce((s, v) => s + (v - mB) ** 2, 0) / (nB - 1);
   const pooledSd = Math.sqrt(((nA - 1) * vA + (nB - 1) * vB) / (nA + nB - 2));
-  const normalizedW1 = pooledSd > 0 ? w1 / pooledSd : 0;
+  const normalizedW1 = pooledSd > 0 ? w1 / pooledSd : w1 === 0 ? 0 : null; // sweep196: constant groups apart have undefined (not zero) normalized W1
   const meanShift = mA - mB;
 
   const tableData: TableData = {
     columns: ["Wasserstein-1D Metric", "Value", "Notes"],
     rows: [
       ["Wasserstein-1 (W₁)", w1.toFixed(4), `nA=${nA}, nB=${nB}`],
-      ["Normalized W₁ / SD_p", normalizedW1.toFixed(4), `SD_p=${pooledSd.toFixed(4)}`],
+      ["Normalized W₁ / SD_p", normalizedW1 === null ? "n/a" : normalizedW1.toFixed(4), `SD_p=${pooledSd.toFixed(4)}`],
       ["Mean Shift (A - B)", meanShift.toFixed(4), "Exact step-EDF integral"],
     ],
   };

@@ -60,7 +60,7 @@ export function computeGroRunonRxn(input: {
   const overage = 1.1;
   const totalVolumeUl = nReactions * rxnVolumeUl * overage;
   const nroBufferUl = totalVolumeUl * 0.5;
-  const brUtpUl = nReactions * 2.5 * overage;
+  const brUtpUl = nReactions * 2.5 * (rxnVolumeUl / 100) * overage; // sweep196: 2.5 uL is per 100 uL reaction; scale with rxnVolumeUl
 
   const tableData: TableData = {
     columns: ["GRO-seq Run-On Mix (1.1x)", "Volume"],
@@ -84,7 +84,7 @@ export function computeGroAntisenseRatio(input: {
   antisenseCounts: number;
 }): Result<GroAntisenseResult> {
   const { senseCounts, antisenseCounts } = input ?? {};
-  if (![senseCounts, antisenseCounts].every(Number.isFinite) || senseCounts < 0 || antisenseCounts <= 0) {
+  if (![senseCounts, antisenseCounts].every(Number.isFinite) || senseCounts < 0 || antisenseCounts <= 0 || !Number.isInteger(senseCounts) || !Number.isInteger(antisenseCounts)) {
     return { ok: false, error: "Require senseCounts >= 0 and antisenseCounts > 0." };
   }
   const senseAntisenseRatio = senseCounts / antisenseCounts;

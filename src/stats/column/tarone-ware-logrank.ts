@@ -55,7 +55,7 @@ export interface TaroneWareResult {
   statZ: number;
   chi2: number;
   pValue: number;
-  hazardRatio: number;
+  hazardRatio: number | null;
   tableData: TableData;
 }
 
@@ -110,14 +110,14 @@ export function computeTaroneWareLogrank(input: {
   const statZ = num / Math.sqrt(variance);
   const chi2 = statZ * statZ;
   const pValue = Math.min(1, Math.max(0, erfcApprox(Math.abs(statZ) / Math.SQRT2)));
-  const hazardRatio = exp1 > 0 && exp0 > 0 && obs0 > 0 ? (obs1 / exp1) / (obs0 / exp0) : 1;
+  const hazardRatio = exp1 > 0 && exp0 > 0 && obs0 > 0 ? (obs1 / exp1) / (obs0 / exp0) : null; // sweep196: undefined (e.g. no group-0 events) must not read as HR=1
 
   const tableData: TableData = {
     columns: ["Tarone-Ware Metric", "Value", "Notes"],
     rows: [
       ["Subjects / Events", `${rows.length} / ${totalEvents}`, `G0=${n0}, G1=${n1}`],
       ["Weighted z / χ² (df=1)", `${statZ.toFixed(4)} / ${chi2.toFixed(4)}`, "Weights w = √n_i"],
-      ["p-value / Approx HR", `${pValue.toExponential(3)} / ${hazardRatio.toFixed(3)}`, pValue < 0.05 ? "Reject H0 (α=0.05)" : "Fail to reject H0"],
+      ["p-value / Approx HR", `${pValue.toExponential(3)} / ${hazardRatio === null ? "n/a" : hazardRatio.toFixed(3)}`, pValue < 0.05 ? "Reject H0 (α=0.05)" : "Fail to reject H0"],
     ],
   };
   return finiteOk({ ok: true, nTotal: rows.length, events: totalEvents, statZ, chi2, pValue, hazardRatio, tableData });

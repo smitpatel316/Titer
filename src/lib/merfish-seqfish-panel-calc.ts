@@ -131,6 +131,7 @@ export function computeMerfishStorage(input: {
   }
   if (
     totalFrames < 1 || widthPx < 1 || heightPx < 1 ||
+    !Number.isInteger(totalFrames) || !Number.isInteger(widthPx) || !Number.isInteger(heightPx) ||
     ![1, 2, 4].includes(bytesPerPx)
   ) {
     return { ok: false, error: "Dimensions must be >= 1 and bytesPerPx must be 1, 2, or 4." };

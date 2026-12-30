@@ -51,8 +51,13 @@ export function computeCefepimeFtMic(input: {
   if (cminFreeMgL >= micMgL) {
     ftAboveMicPct = 100;
   } else if (cmaxFreeMgL > micMgL) {
+    // sweep196: concentration crosses MIC partway through the infusion;
+    // crediting the whole infusion overstates fT>MIC. During infusion
+    // C(t) = A - (A - Cmin) e^{-ke t}, A = fu * rate / CL.
+    const aFree = fu * (rate / clLh);
+    const tUp = Math.log((aFree - cminFreeMgL) / (aFree - micMgL)) / keHr;
     const tDecay = Math.log(cmaxFreeMgL / micMgL) / keHr;
-    ftAboveMicPct = Math.min(100, Math.max(0, ((infusionHr + tDecay) / intervalHr) * 100));
+    ftAboveMicPct = Math.min(100, Math.max(0, ((infusionHr - tUp + tDecay) / intervalHr) * 100));
   }
 
   const tableData: TableData = {

@@ -29,7 +29,7 @@ export function computeRnaScopeProbeMix(input: {
   const c2Dilution = input?.c2Dilution ?? 50;
   const overagePct = input?.overagePct ?? 10;
   if (
-    !Number.isFinite(slides) || slides <= 0 ||
+    !Number.isFinite(slides) || slides <= 0 || !Number.isInteger(slides) ||
     !Number.isFinite(volPerSlideUl) || volPerSlideUl <= 0 ||
     !Number.isFinite(c2Dilution) || c2Dilution <= 1 ||
     !Number.isFinite(overagePct) || overagePct < 0
