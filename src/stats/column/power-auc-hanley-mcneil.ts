@@ -99,9 +99,9 @@ export function computePowerAucHanleyMcneil(input: {
     columns: ["Hanley-McNeil AUC Sample Size", "Value", "Note"],
     rows: [
       ["Positive / Negative Cases", `${nPos} / ${nNeg}`, `ratio = ${ratio}`],
-      ["Total Sample Size (N)", String(nTotal), `${twoSided ? "two-sided" : "one-sided"} α=${alpha}, power=${(power * 100).toFixed(0)}%`],
-      ["Null AUC₀ / Expected AUC₁", `${auc0.toFixed(3)} / ${auc1.toFixed(3)}`, `Δ = ${delta.toFixed(3)}`],
-      ["SE(AUC₀) / SE(AUC₁)", `${seNull.toFixed(4)} / ${seAlt.toFixed(4)}`, `min Δ = ${achievedDiff.toFixed(4)}`],
+      ["Total Sample Size (N)", String(nTotal), `${twoSided ? "two-sided" : "one-sided"} α=${alpha}, power=${(power * 100).toFixed(1)}%`],
+      ["Null AUC₀ / Expected AUC₁", `${auc0.toFixed(4)} / ${auc1.toFixed(4)}`, `Δ = ${delta.toFixed(4)}`],
+      ["SE(AUC₀) / SE(AUC₁)", `${seNull.toFixed(6)} / ${seAlt.toFixed(6)}`, `min Δ = ${achievedDiff.toFixed(6)}`],
     ],
   };
 

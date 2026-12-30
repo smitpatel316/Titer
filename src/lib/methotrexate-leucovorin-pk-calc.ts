@@ -29,8 +29,11 @@ export function computeMtxEliminationHalfLife(input: {
   ) {
     return { ok: false, error: "Require C1 > C2 > 0 µM and Δt > 0 hr." };
   }
-  const keHr = Math.log(c1Um / c2Um) / deltaTHr;
+  const keHr = (Math.log(c1Um) - Math.log(c2Um)) / deltaTHr;
   const halfLifeHr = Math.LN2 / keHr;
+  if (!Number.isFinite(keHr) || !Number.isFinite(halfLifeHr) || keHr <= 0) {
+    return { ok: false, error: "Concentrations/time are too extreme to represent the half-life (overflow)." };
+  }
   const clearanceStatus =
     halfLifeHr <= 10
       ? "Expected (<10 hr)"

@@ -99,7 +99,14 @@ export function computeBaumgartnerWeissSchindler(input: {
   const pooled = [
     ...x.map((v) => ({ v, g: 0 })),
     ...y.map((v) => ({ v, g: 1 })),
-  ].sort((a, b) => a.v - b.v);
+  ].sort((a, b) => (a.v < b.v ? -1 : a.v > b.v ? 1 : 0));
+  // BWS assumes continuous data: with mid-ranks, tied values (worst case:
+  // two identical constant groups) inflate B and fabricate significance.
+  for (let i = 1; i < N; i++) {
+    if (pooled[i].v === pooled[i - 1].v) {
+      return { ok: false, error: "BWS test requires continuous data without tied values; tied observations invalidate the asymptotic p-value." };
+    }
+  }
 
   const rx: number[] = [];
   const hy: number[] = [];

@@ -28,11 +28,11 @@ export function computeProbeMeltingTemp(input: {
   const formamidePct = input?.formamidePct ?? 0;
   if (
     !Number.isFinite(gcPct) || gcPct < 0 || gcPct > 100 ||
-    !Number.isFinite(naMolar) || naMolar <= 0 ||
-    !Number.isFinite(lengthBp) || lengthBp < 10 ||
+    !Number.isFinite(naMolar) || naMolar <= 0 || naMolar > 10 ||
+    !Number.isFinite(lengthBp) || lengthBp < 10 || !Number.isInteger(lengthBp) ||
     !Number.isFinite(formamidePct) || formamidePct < 0 || formamidePct > 100
   ) {
-    return { ok: false, error: "Require GC% in [0,100], [Na+] > 0 M, length >= 10 bp, formamide in [0,100]%." };
+    return { ok: false, error: "Require GC% in [0,100], [Na+] in (0, 10] M, integer length >= 10 bp, formamide in [0,100]%." };
   }
   // Meinkoth-Wahl / Howley formula for DNA/DNA duplexes
   const tmC = 81.5 + 16.6 * Math.log10(naMolar) + 0.41 * gcPct - 500 / lengthBp - 0.61 * formamidePct;
@@ -70,7 +70,10 @@ export function computeProbeSpecificActivity(input: {
     return { ok: false, error: "Require CPM >= 0, efficiency in (0, 1], and probe mass > 0 ng." };
   }
   const dpm = cpm / eff;
-  const dpmPerUg = dpm / (probeMassNg / 1000);
+  const dpmPerUg = (dpm / probeMassNg) * 1000;
+  if (!Number.isFinite(dpm) || !Number.isFinite(dpmPerUg)) {
+    return { ok: false, error: "Inputs are too extreme to represent specific activity (overflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["Probe Specific Activity", "Value"],
@@ -108,6 +111,9 @@ export function computeHybridizationWashSsc(input: {
   const ssc20xMl = (targetSscX / 20) * totalVolMl;
   const sds10PctMl = (targetSdsPct / 10) * totalVolMl;
   const waterMl = totalVolMl - ssc20xMl - sds10PctMl;
+  if (![ssc20xMl, sds10PctMl, waterMl].every(Number.isFinite)) {
+    return { ok: false, error: "Volume is too extreme to represent the wash recipe (overflow)." };
+  }
   if (waterMl < 0) {
     return { ok: false, error: "Stock volumes exceed total requested wash buffer volume." };
   }

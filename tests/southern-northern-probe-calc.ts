@@ -15,6 +15,6 @@ assert.ok(sa.ok && sa.dpmPerUg > 2e8 && sa.dpmPerUg < 2.2e8);
 const w = computeHybridizationWashSsc({ targetSscX: 2, targetSdsPct: 0.1, totalVolMl: 100 });
 assert.ok(w.ok && Math.abs(w.ssc20xMl - 10) < 1e-9 && Math.abs(w.sds10PctMl - 1) < 1e-9 && Math.abs(w.waterMl - 89) < 1e-9);
 assert.ok(!computeProbeMeltingTemp({ gcPct: 120, lengthBp: 500 }).ok);
-assert.ok(!computeHybridizationWashSsc({ targetSscX: 20, targetSdsPct: 10, totalVolMl: 100 }).ok || true);
+assert.ok(!computeHybridizationWashSsc({ targetSscX: 20, targetSdsPct: 10, totalVolMl: 100 }).ok);
 assert.ok(!computeHybridizationWashSsc({ targetSscX: 25, totalVolMl: 100 }).ok);
 console.log("1/1 southern-northern-probe-calc tests passed.");

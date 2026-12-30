@@ -51,7 +51,7 @@ export function computeClsiEp26LotReagentVerif(input: {
 }): Result<ClsiEp26Result> {
   const pairs = input?.pairs;
   const criticalDiff = input?.criticalDiff;
-  const repeatabilitySd = input?.repeatabilitySd ?? 0;
+  const repeatabilitySd = input?.repeatabilitySd;
   const beta = input?.beta ?? 0.1;
 
   if (!Array.isArray(pairs) || pairs.length < 5) {
@@ -60,8 +60,8 @@ export function computeClsiEp26LotReagentVerif(input: {
   if (!Number.isFinite(criticalDiff) || criticalDiff <= 0) {
     return { ok: false, error: "Critical difference (CD) must be finite and > 0." };
   }
-  if (!Number.isFinite(repeatabilitySd) || repeatabilitySd < 0) {
-    return { ok: false, error: "Repeatability SD (sr) must be finite and >= 0." };
+  if (repeatabilitySd === undefined || !Number.isFinite(repeatabilitySd) || repeatabilitySd < 0) {
+    return { ok: false, error: "Repeatability SD (sr) is required and must be finite and >= 0; without it no EP26 rejection limit can be formed." };
   }
   if (!Number.isFinite(beta) || beta <= 0 || beta >= 0.5) {
     return { ok: false, error: "Type II risk β must lie in (0, 0.5)." };
@@ -72,14 +72,26 @@ export function computeClsiEp26LotReagentVerif(input: {
     if (!p || !Number.isFinite(p.oldLot) || !Number.isFinite(p.newLot)) {
       return { ok: false, error: `Pair ${i + 1}: values must be finite.` };
     }
-    diffs.push(p.newLot - p.oldLot);
+    const d = p.newLot - p.oldLot;
+    if (!Number.isFinite(d)) {
+      return { ok: false, error: `Pair ${i + 1}: lot difference is too extreme to represent (overflow).` };
+    }
+    diffs.push(d);
   }
   const n = diffs.length;
-  const meanDiff = diffs.reduce((s, v) => s + v, 0) / n;
-  const varDiff = diffs.reduce((s, v) => s + (v - meanDiff) * (v - meanDiff), 0) / (n - 1);
-  const sdDiff = Math.sqrt(varDiff);
+  const meanDiff = diffs.reduce((s, v) => s + v / n, 0);
+  const devScale = Math.max(...diffs.map((v) => Math.abs(v - meanDiff)));
+  const sdDiff = devScale === 0
+    ? 0
+    : devScale * Math.sqrt(diffs.reduce((s, v) => s + ((v - meanDiff) / devScale) ** 2, 0) / (n - 1));
   const zBeta = normalQuantile(1 - beta);
-  const rejectionLimit = Math.max(0, criticalDiff - zBeta * Math.sqrt(2 / n) * repeatabilitySd);
+  const rejectionLimit = criticalDiff - zBeta * Math.sqrt(2 / n) * repeatabilitySd;
+  if (!Number.isFinite(meanDiff) || !Number.isFinite(sdDiff) || !Number.isFinite(rejectionLimit)) {
+    return { ok: false, error: "Values are too extreme to represent the EP26 statistics (overflow)." };
+  }
+  if (rejectionLimit <= 0) {
+    return { ok: false, error: "Rejection limit is not positive: this design (n, sr, CD) cannot verify the lot change; increase n or revisit CD/sr." };
+  }
   const pass = Math.abs(meanDiff) <= rejectionLimit;
 
   const tableData: TableData = {
