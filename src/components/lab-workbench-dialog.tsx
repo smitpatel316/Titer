@@ -606,6 +606,10 @@ import { CodyBetaTurnPanel } from "./cody-beta-turn-panel";
 import { PiankaNicheOverlapPanel } from "./pianka-niche-overlap-panel";
 import { M6amSeqDialog } from "./m6am-seq-dialog";
 import { BedaquilinePkDosingDialog } from "./bedaquiline-pk-dosing-dialog";
+import { SchoenerNicheOverlapPanel } from "./schoener-niche-overlap-panel";
+import { RenkonenPercentSimPanel } from "./renkonen-percent-sim-panel";
+import { F5cSeqRedDialog } from "./f5c-seq-red-dialog";
+import { DelamanidPkDosingDialog } from "./delamanid-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1386,6 +1390,10 @@ export function LabWorkbenchDialog({
         return <CodyBetaTurnPanel onCreateTable={createTable("Cody Beta")} />;
       case "pianka-niche-overlap":
         return <PiankaNicheOverlapPanel onCreateTable={createTable("Pianka Overlap")} />;
+      case "schoener-niche-overlap":
+        return <SchoenerNicheOverlapPanel onCreateTable={createTable("Schoener Overlap")} />;
+      case "renkonen-percent-sim":
+        return <RenkonenPercentSimPanel onCreateTable={createTable("Renkonen Sim")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3406,6 +3414,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "bedaquiline-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Bedaquiline PK")}
+      />
+      <F5cSeqRedDialog
+        open={openDialogId === "f5c-seq-red-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("f5C-seq redBS")}
+      />
+      <DelamanidPkDosingDialog
+        open={openDialogId === "delamanid-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Delamanid PK")}
       />
     </>
   );

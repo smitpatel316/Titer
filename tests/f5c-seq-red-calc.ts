@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeF5cCtRate, computeF5cRedbsMix, computeF5cSpikeQc } from "../src/lib/f5c-seq-red-calc";
+const m = computeF5cRedbsMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 88) < 1e-9);
+const c = computeF5cCtRate({ ctReads: 90, totalReads: 100 });
+assert.equal(c.ok, true); assert.ok(Math.abs(c.ctPct - 90) < 1e-9);
+const s = computeF5cSpikeQc({ spikeConvPct: 91 });
+assert.equal(s.ok, true); assert.ok(s.status.startsWith("PASS"));
+assert.equal(computeF5cSpikeQc({ spikeConvPct: 120 }).ok, false);
+console.log("ok   f5c-seq-red-calc tests passed");

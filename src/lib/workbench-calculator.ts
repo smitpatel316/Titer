@@ -766,6 +766,10 @@ import { computeCodyBeta } from "../stats/column/cody-beta-turn";
 import { computePiankaOverlap } from "../stats/column/pianka-niche-overlap";
 import { computeM6amFtoMix, computeM6amCapRatio, computeM6amDeltaQc } from "./m6am-seq-calc";
 import { computeBedaqRegimen, computeBedaqCourseTabs, computeBedaqQtcfGate } from "./bedaquiline-pk-dosing-calc";
+import { computeSchoenerOverlap } from "../stats/column/schoener-niche-overlap";
+import { computeRenkonenSim } from "../stats/column/renkonen-percent-sim";
+import { computeF5cRedbsMix, computeF5cCtRate, computeF5cSpikeQc } from "./f5c-seq-red-calc";
+import { computeDelaRegimen, computeDelaCourseTabs, computeDelaAlbuminGate } from "./delamanid-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2612,6 +2616,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "pianka-niche-overlap": { groupA: [10, 20, 30], groupB: [10, 20, 30] },
   "m6am-seq-calc": { mode: "m6am-fto-mix", nSamples: 4 },
   "bedaquiline-pk-dosing": { mode: "bedaq-regimen", phase: "loading" },
+  "schoener-niche-overlap": { groupA: [10, 20, 30], groupB: [10, 20, 30] },
+  "renkonen-percent-sim": { groupA: [10, 20, 30], groupB: [10, 20, 30] },
+  "f5c-seq-red-calc": { mode: "f5c-redbs-mix", nSamples: 4 },
+  "delamanid-pk-dosing": { mode: "dela-regimen", band: "adult" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5143,6 +5151,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "bedaq-course-tabs") return computeBedaqCourseTabs(input as never);
         if (mode === "bedaq-qtcf-gate") return computeBedaqQtcfGate(input as never);
         return computeBedaqRegimen(input as never);
+      }
+      case "schoener-niche-overlap": return computeSchoenerOverlap(input as never);
+      case "renkonen-percent-sim": return computeRenkonenSim(input as never);
+      case "f5c-seq-red-calc": {
+        const mode = modeOf(input, ["f5c-redbs-mix", "f5c-ct-rate", "f5c-spike-qc"], "f5c-redbs-mix");
+        if (mode === "f5c-ct-rate") return computeF5cCtRate(input as never);
+        if (mode === "f5c-spike-qc") return computeF5cSpikeQc(input as never);
+        return computeF5cRedbsMix(input as never);
+      }
+      case "delamanid-pk-dosing": {
+        const mode = modeOf(input, ["dela-regimen", "dela-course-tabs", "dela-albumin-gate"], "dela-regimen");
+        if (mode === "dela-course-tabs") return computeDelaCourseTabs(input as never);
+        if (mode === "dela-albumin-gate") return computeDelaAlbuminGate(input as never);
+        return computeDelaRegimen(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

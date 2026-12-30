@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeDelaAlbuminGate, computeDelaCourseTabs, computeDelaRegimen } from "../src/lib/delamanid-pk-dosing-calc";
+const r = computeDelaRegimen({ band: "adult" });
+assert.equal(r.ok, true); assert.equal(r.dailyMg, 200);
+const t = computeDelaCourseTabs({ weeks: 24, band: "adult" });
+assert.equal(t.ok, true); assert.equal(t.tablets50, 672);
+const a = computeDelaAlbuminGate({ albuminGdL: 2.5 });
+assert.equal(a.ok, true); assert.equal(a.caution, true);
+assert.equal(computeDelaAlbuminGate({ albuminGdL: 0 }).ok, false);
+console.log("ok   delamanid-pk-dosing-calc tests passed");
