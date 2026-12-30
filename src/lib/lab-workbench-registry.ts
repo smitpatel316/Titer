@@ -6578,6 +6578,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Clarithromycin NTM daily/TIW dosing, CrCl <30 renal reduction gate, and QTc/CYP3A4 gate.",
     keywords: ["clarithromycin", "macrolide", "ntm", "mac", "qtc", "cyp3a4", "pk"],
   },
+  {
+    id: "gilbert-skill-index",
+    title: "Gilbert Skill Score (ETS)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Gilbert Skill Score (Equitable Threat Score) (a - a_ref)/(a + b + c - a_ref) and CSI.",
+    keywords: ["gilbert", "ets", "threat", "csi", "skill", "verification"],
+  },
+  {
+    id: "heidke-skill-index",
+    title: "Heidke Skill Score (HSS)",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Heidke Skill Score 2(ad-bc)/((a+c)(c+d)+(a+b)(b+d)) and overall accuracy from 2x2 counts.",
+    keywords: ["heidke", "hss", "skill", "agreement", "verification", "2x2"],
+  },
+  {
+    id: "icshape-rna-qc",
+    title: "icSHAPE RNA Structure QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "icSHAPE NAI-N3 RNA probing mix, click-biotin enrichment %, and RT-stop SNR QC.",
+    keywords: ["icshape", "nai-n3", "rna-structure", "rt-stop", "click-biotin", "qc"],
+  },
+  {
+    id: "azithromycin-ntm-pk-dosing",
+    title: "Azithromycin NTM PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Azithromycin NTM daily/TIW dosing, QTc prolongation gate, and ototoxicity/GI tolerance gate.",
+    keywords: ["azithromycin", "macrolide", "ntm", "mac", "qtc", "ototoxicity", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

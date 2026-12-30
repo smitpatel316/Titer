@@ -690,6 +690,10 @@ import { SokalSneath5SimPanel } from "./sokal-sneath5-sim-panel";
 import { PeirceSkillIndexPanel } from "./peirce-skill-index-panel";
 import { SlamSeqConvQcDialog } from "./slam-seq-conv-qc-dialog";
 import { ClarithromycinNtmPkDosingDialog } from "./clarithromycin-ntm-pk-dosing-dialog";
+import { GilbertSkillIndexPanel } from "./gilbert-skill-index-panel";
+import { HeidkeSkillIndexPanel } from "./heidke-skill-index-panel";
+import { IcshapeRnaQcDialog } from "./icshape-rna-qc-dialog";
+import { AzithromycinNtmPkDosingDialog } from "./azithromycin-ntm-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1554,6 +1558,10 @@ export function LabWorkbenchDialog({
         return <SokalSneath5SimPanel onCreateTable={createTable("Sokal-Sneath-5")} />;
       case "peirce-skill-index":
         return <PeirceSkillIndexPanel onCreateTable={createTable("Peirce Skill")} />;
+      case "gilbert-skill-index":
+        return <GilbertSkillIndexPanel onCreateTable={createTable("Gilbert ETS")} />;
+      case "heidke-skill-index":
+        return <HeidkeSkillIndexPanel onCreateTable={createTable("Heidke HSS")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3784,6 +3792,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "clarithromycin-ntm-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Clarithromycin NTM PK")}
+      />
+      <IcshapeRnaQcDialog
+        open={openDialogId === "icshape-rna-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("icSHAPE QC")}
+      />
+      <AzithromycinNtmPkDosingDialog
+        open={openDialogId === "azithromycin-ntm-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Azithromycin NTM PK")}
       />
     </>
   );
