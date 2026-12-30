@@ -836,6 +836,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/xy/clsi-ep21-total-analytical-err.ts:parseEp21DiffsText": "one pasted panel table/list",
   "src/lib/chromatin-sonication-shearing-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/pk-urinary-excretion-fe-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/pettitt-change-point-rank.ts:parsePettittSeriesText": "one pasted panel table/list",
+  "src/stats/xy/clsi-ep34-extended-dilution.ts:parseEp34DilutionText": "one pasted panel table/list",
+  "src/lib/atac-seq-tn5-transposase-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/pk-michaelis-menten-nonlinear-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

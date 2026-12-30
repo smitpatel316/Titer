@@ -538,6 +538,10 @@ import { computeBartelsRankRandomness } from "../stats/column/bartels-rank-rando
 import { computeClsiEp21TotalAnalyticalErr } from "../stats/xy/clsi-ep21-total-analytical-err";
 import { computeChromatinInputScale, computeShearingYieldCheck, computeSonicationCycles } from "./chromatin-sonication-shearing-calc";
 import { computeRenalClearanceAe, computeRenalFractionFe, computeSigmaMinusKe } from "./pk-urinary-excretion-fe-calc";
+import { computePettittChangePointRank } from "../stats/column/pettitt-change-point-rank";
+import { computeClsiEp34ExtendedDilution } from "../stats/xy/clsi-ep34-extended-dilution";
+import { computeAtacPcrCycles, computeNucleiCountScale, computeTn5TagmentationMix } from "./atac-seq-tn5-transposase-calc";
+import { computeDoseForTargetCss, computeNonlinearCss, computeVmaxKmTwoDose } from "./pk-michaelis-menten-nonlinear-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2142,6 +2146,13 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   },
   "chromatin-sonication-shearing": { mode: "sonication-cycles", cycles: 10 },
   "pk-urinary-excretion-fe": { mode: "renal-fraction-fe", aeInfMg: 60, doseMg: 100 },
+  "pettitt-change-point-rank": { values: [1, 2, 1, 2, 1, 2, 10, 11, 10, 11, 10, 11] },
+  "clsi-ep34-extended-dilution": {
+    points: [{ observed: 98, expected: 100 }, { observed: 101, expected: 100 }, { observed: 99, expected: 100 }, { observed: 102, expected: 100 }],
+    dilutionFactor: 10,
+  },
+  "atac-seq-tn5-transposase": { mode: "nuclei-count-scale", stockNucleiPerUl: 2500 },
+  "pk-michaelis-menten-nonlinear": { mode: "nonlinear-css", doseRateMgDay: 300, vmaxMgDay: 500, kmMgL: 4 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3875,6 +3886,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "renal-clearance-ae") return computeRenalClearanceAe(input as never);
         if (mode === "sigma-minus-ke") return computeSigmaMinusKe(input as never);
         return computeRenalFractionFe(input as never);
+      }
+      case "pettitt-change-point-rank": return computePettittChangePointRank(input as never);
+      case "clsi-ep34-extended-dilution": return computeClsiEp34ExtendedDilution(input as never);
+      case "atac-seq-tn5-transposase": {
+        const mode = modeOf(input, ["nuclei-count-scale", "tn5-tagmentation-mix", "atac-pcr-cycles"], "nuclei-count-scale");
+        if (mode === "tn5-tagmentation-mix") return computeTn5TagmentationMix(input as never);
+        if (mode === "atac-pcr-cycles") return computeAtacPcrCycles(input as never);
+        return computeNucleiCountScale(input as never);
+      }
+      case "pk-michaelis-menten-nonlinear": {
+        const mode = modeOf(input, ["nonlinear-css", "dose-for-target-css", "vmax-km-two-dose"], "nonlinear-css");
+        if (mode === "dose-for-target-css") return computeDoseForTargetCss(input as never);
+        if (mode === "vmax-km-two-dose") return computeVmaxKmTwoDose(input as never);
+        return computeNonlinearCss(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

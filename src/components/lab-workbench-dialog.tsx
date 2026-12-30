@@ -378,6 +378,10 @@ import { BartelsRankRandomnessPanel } from "./bartels-rank-randomness-panel";
 import { ClsiEp21TotalAnalyticalErrPanel } from "./clsi-ep21-total-analytical-err-panel";
 import { ChromatinSonicationShearingDialog } from "./chromatin-sonication-shearing-dialog";
 import { PkUrinaryExcretionFeDialog } from "./pk-urinary-excretion-fe-dialog";
+import { PettittChangePointRankPanel } from "./pettitt-change-point-rank-panel";
+import { ClsiEp34ExtendedDilutionPanel } from "./clsi-ep34-extended-dilution-panel";
+import { AtacSeqTn5TransposaseDialog } from "./atac-seq-tn5-transposase-dialog";
+import { PkMichaelisMentenNonlinearDialog } from "./pk-michaelis-menten-nonlinear-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -930,6 +934,10 @@ export function LabWorkbenchDialog({
         return <BartelsRankRandomnessPanel onCreateTable={createTable("Bartels Randomness")} />;
       case "clsi-ep21-total-analytical-err":
         return <ClsiEp21TotalAnalyticalErrPanel onCreateTable={createTable("CLSI EP21 TAE")} />;
+      case "pettitt-change-point-rank":
+        return <PettittChangePointRankPanel onCreateTable={createTable("Pettitt Change-Point")} />;
+      case "clsi-ep34-extended-dilution":
+        return <ClsiEp34ExtendedDilutionPanel onCreateTable={createTable("CLSI EP34 Dilution")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2380,6 +2388,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pk-urinary-excretion-fe"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Urinary Excretion PK")}
+      />
+      <AtacSeqTn5TransposaseDialog
+        open={openDialogId === "atac-seq-tn5-transposase"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ATAC-seq Tn5 Prep")}
+      />
+      <PkMichaelisMentenNonlinearDialog
+        open={openDialogId === "pk-michaelis-menten-nonlinear"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Nonlinear MM PK")}
       />
     </>
   );

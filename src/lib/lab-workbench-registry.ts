@@ -4082,6 +4082,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Renal excretion fraction fe, renal clearance CL_R versus GFR, and sigma-minus elimination rate constant ke.",
     keywords: ["urinary", "excretion", "renal clearance", "fe", "sigma-minus", "ae", "pk", "gfr"],
   },
+  {
+    id: "pettitt-change-point-rank",
+    title: "Pettitt Change-Point Rank Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Nonparametric Pettitt single change-point detection across time-ordered data with K_T, index t*, and asymptotic p-value.",
+    keywords: ["pettitt", "change point", "changepoint", "rank test", "shift", "time series", "nonparametric"],
+  },
+  {
+    id: "clsi-ep34-extended-dilution",
+    title: "CLSI EP34 Extended Dilution Recovery",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Extended measuring interval dilution recovery percentage, mean % bias with 95% CI, and pass/fail verdict.",
+    keywords: ["clsi", "ep34", "dilution", "recovery", "extended interval", "bias", "linearity"],
+  },
+  {
+    id: "atac-seq-tn5-transposase",
+    title: "ATAC-seq Nuclei, Tn5 & PCR Cycles",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "ATAC-seq nuclei count scaling, 2x TD and Tn5 tagmentation master mix, and library PCR cycle recommendation.",
+    keywords: ["atac-seq", "tn5", "transposase", "tagmentation", "nuclei", "chromatin", "library prep"],
+  },
+  {
+    id: "pk-michaelis-menten-nonlinear",
+    title: "Nonlinear Michaelis-Menten Steady-State PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Saturable Michaelis-Menten steady-state Css prediction, dose rate for target Css, and two-dose Vmax/Km estimation.",
+    keywords: ["michaelis-menten", "nonlinear pk", "saturable", "vmax", "km", "steady state", "css", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
