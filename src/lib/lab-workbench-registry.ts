@@ -6226,6 +6226,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "p-Aminosalicylic acid 4 g packet dosing, CrCl caution, and TSH/GI gate.",
     keywords: ["pas", "aminosalicylic", "mdr-tb", "crcl", "tsh", "pk"],
   },
+  {
+    id: "rogers-tanimoto-sim",
+    title: "Rogers-Tanimoto Similarity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Rogers-Tanimoto binary matching similarity (a+d)/(a+d+2(b+c)) and distance.",
+    keywords: ["rogers-tanimoto", "binary", "similarity", "distance", "matching"],
+  },
+  {
+    id: "russel-rao-sim",
+    title: "Russell-Rao Similarity",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Russell-Rao joint-presence binary similarity a/(a+b+c+d) and distance.",
+    keywords: ["russell-rao", "binary", "similarity", "joint-presence", "distance"],
+  },
+  {
+    id: "mnase-seq-nuc-calc",
+    title: "MNase-seq Nucleosome QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "MNase nucleosome digestion mix, mononucleosome %, and 147 bp fragment QC.",
+    keywords: ["mnase", "nucleosome", "chromatin", "mononucleosome", "147bp", "qc"],
+  },
+  {
+    id: "moxifloxacin-tb-pk-dosing",
+    title: "Moxifloxacin TB PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Moxifloxacin 400-800 mg MDR-TB dosing, fAUC/MIC ratio, and QTcF hold gate.",
+    keywords: ["moxifloxacin", "mdr-tb", "fauc", "mic", "qtcf", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
