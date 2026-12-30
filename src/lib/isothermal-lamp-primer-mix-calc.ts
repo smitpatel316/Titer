@@ -1,5 +1,6 @@
 // Isothermal LAMP 6-primer mastermix, Bst reaction setup & colorimetric LOD (Roadmap D4-240).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -58,7 +59,7 @@ export function computeLampPrimerMastermix(input: {
     ],
   };
 
-  return { ok: true, fipBipUl, f3B3Ul, loopUl, waterUl, tableData };
+  return finiteOk({ ok: true, fipBipUl, f3B3Ul, loopUl, waterUl, tableData });
 }
 
 export interface LampBstResult {
@@ -106,7 +107,7 @@ export function computeLampBstReactionSetup(input: {
     ],
   };
 
-  return { ok: true, mastermix2xUl, primer10xUl, waterUl, totalUl, tableData };
+  return finiteOk({ ok: true, mastermix2xUl, primer10xUl, waterUl, totalUl, tableData });
 }
 
 export interface LampLodResult {
@@ -147,5 +148,5 @@ export function computeLampColorimetricLod(input: {
     ],
   };
 
-  return { ok: true, copiesPerReaction: target, stockDilutionFactor, tableData };
+  return finiteOk({ ok: true, copiesPerReaction: target, stockDilutionFactor, tableData });
 }

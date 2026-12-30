@@ -1,5 +1,6 @@
 // Cyclosporine weight-based dosing, C2 proportional adjustment & AUC0-4 proxy (Roadmap D4-249).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -36,7 +37,7 @@ export function computeCsaWeightDose(input: {
     ],
   };
 
-  return { ok: true, totalDailyMg, q12hDoseMg, tableData };
+  return finiteOk({ ok: true, totalDailyMg, q12hDoseMg, tableData });
 }
 
 export interface CsaAdjResult {
@@ -72,7 +73,7 @@ export function computeCsaC2AbsorptionAdj(input: {
     ],
   };
 
-  return { ok: true, newDailyMg, newQ12hMg, ratio, tableData };
+  return finiteOk({ ok: true, newDailyMg, newQ12hMg, ratio, tableData });
 }
 
 export interface CsaAucResult {
@@ -98,5 +99,5 @@ export function computeCsaAuc04C2Proxy(input: {
     ],
   };
 
-  return { ok: true, estimatedAuc04, tableData };
+  return finiteOk({ ok: true, estimatedAuc04, tableData });
 }

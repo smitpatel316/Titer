@@ -1,5 +1,6 @@
 // Bacteriophage lambda PFU titer, packaging efficiency & MOI lysate prep (Roadmap D4-252).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -40,7 +41,7 @@ export function computeLambdaPfuTiter(input: {
     ],
   };
 
-  return { ok: true, pfuPerMl, tableData };
+  return finiteOk({ ok: true, pfuPerMl, tableData });
 }
 
 export interface LambdaPkgResult {
@@ -65,7 +66,7 @@ export function computeLambdaPackagingEfficiency(input: {
     ],
   };
 
-  return { ok: true, pfuPerUg, tableData };
+  return finiteOk({ ok: true, pfuPerUg, tableData });
 }
 
 export interface LambdaMoiResult {
@@ -100,5 +101,5 @@ export function computeLambdaMoiLysatePrep(input: {
     ],
   };
 
-  return { ok: true, phageNeeded, phageVolUl, tableData };
+  return finiteOk({ ok: true, phageNeeded, phageVolUl, tableData });
 }

@@ -1,6 +1,7 @@
 // CLSI EP10-A3 preliminary quantitative evaluation (Roadmap S2-304).
 // Standard 10-position run order: M-H-L-M-M-L-L-H-H-M
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -31,7 +32,7 @@ export function parseEp10RunsText(raw: string): Result<{ runs: number[][] }> {
     }
     runs.push(vals);
   }
-  return { ok: true, runs };
+  return finiteOk({ ok: true, runs });
 }
 
 export interface ClsiEp10Result {
@@ -129,5 +130,5 @@ export function computeClsiEp10PrelimEval(input: {
     ],
   };
 
-  return { ok: true, nRuns: runs.length, biasLow, biasMid, biasHigh, carryoverLow, driftSlopePerPos, repeatabilitySd, tableData };
+  return finiteOk({ ok: true, nRuns: runs.length, biasLow, biasMid, biasHigh, carryoverLow, driftSlopePerPos, repeatabilitySd, tableData });
 }

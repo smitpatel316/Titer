@@ -1,5 +1,6 @@
 // Carbamazepine autoinduction PK, maintenance dosing & steady-state Css (Roadmap D4-243).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -41,7 +42,7 @@ export function computeCbzInitialVsInducedCl(input: {
     ],
   };
 
-  return { ok: true, initialClLHr, inducedClLHr, initialHalfLifeHr, inducedHalfLifeHr, tableData };
+  return finiteOk({ ok: true, initialClLHr, inducedClLHr, initialHalfLifeHr, inducedHalfLifeHr, tableData });
 }
 
 export interface CbzMaintResult {
@@ -74,7 +75,7 @@ export function computeCbzMaintenanceDose(input: {
     ],
   };
 
-  return { ok: true, dailyDoseMg, tableData };
+  return finiteOk({ ok: true, dailyDoseMg, tableData });
 }
 
 export interface CbzCssResult {
@@ -114,5 +115,5 @@ export function computeCbzSteadyStateCss(input: {
     ],
   };
 
-  return { ok: true, predictedCssMgL, rangeStatus, tableData };
+  return finiteOk({ ok: true, predictedCssMgL, rangeStatus, tableData });
 }

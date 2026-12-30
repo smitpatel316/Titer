@@ -1,5 +1,6 @@
 // Theophylline loading dose, IV infusion rate & aminophylline salt conversion (Roadmap D4-239).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -48,7 +49,7 @@ export function computeTheophyllineLoadingDose(input: {
     ],
   };
 
-  return { ok: true, vdL, theophyllineLoadMg, aminophyllineLoadMg, tableData };
+  return finiteOk({ ok: true, vdL, theophyllineLoadMg, aminophyllineLoadMg, tableData });
 }
 
 export interface TheoInfusionResult {
@@ -89,7 +90,7 @@ export function computeTheophyllineInfusionRate(input: {
     ],
   };
 
-  return { ok: true, clearanceLHr, theophyllineMgHr, aminophyllineMgHr, tableData };
+  return finiteOk({ ok: true, clearanceLHr, theophyllineMgHr, aminophyllineMgHr, tableData });
 }
 
 export interface AminoConvResult {
@@ -118,5 +119,5 @@ export function computeAminophyllineSaltConv(input: {
     ],
   };
 
-  return { ok: true, theophyllineMg, aminophyllineMg, tableData };
+  return finiteOk({ ok: true, theophyllineMg, aminophyllineMg, tableData });
 }

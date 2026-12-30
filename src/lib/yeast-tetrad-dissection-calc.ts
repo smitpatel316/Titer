@@ -1,5 +1,6 @@
 // Yeast tetrad dissection map distance, spore viability & 2:2 segregation (Roadmap D4-250).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -43,7 +44,7 @@ export function computeTetradMapDistance(input: {
     ],
   };
 
-  return { ok: true, totalTetrads, mapDistanceCm, linkageNote, tableData };
+  return finiteOk({ ok: true, totalTetrads, mapDistanceCm, linkageNote, tableData });
 }
 
 export interface SporeViabilityResult {
@@ -75,7 +76,7 @@ export function computeTetradSporeViability(input: {
     ],
   };
 
-  return { ok: true, viabilityPct, totalSpores, tableData };
+  return finiteOk({ ok: true, viabilityPct, totalSpores, tableData });
 }
 
 export interface Chi2SegResult {
@@ -116,5 +117,5 @@ export function computeTetradChi2Segregation(input: {
     ],
   };
 
-  return { ok: true, chi2, totalTetrads, nonMendelianPct, tableData };
+  return finiteOk({ ok: true, chi2, totalTetrads, nonMendelianPct, tableData });
 }

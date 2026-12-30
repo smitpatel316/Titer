@@ -1,5 +1,6 @@
 // Tacrolimus weight-based dosing, dose-to-trough adjustment & AUC0-12 estimate (Roadmap D4-247).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -36,7 +37,7 @@ export function computeTacrolimusWeightDose(input: {
     ],
   };
 
-  return { ok: true, totalDailyMg, q12hDoseMg, tableData };
+  return finiteOk({ ok: true, totalDailyMg, q12hDoseMg, tableData });
 }
 
 export interface TacAdjResult {
@@ -72,7 +73,7 @@ export function computeTacrolimusDoseRatioAdj(input: {
     ],
   };
 
-  return { ok: true, newDailyDoseMg, newQ12hMg, doseRatio, tableData };
+  return finiteOk({ ok: true, newDailyDoseMg, newQ12hMg, doseRatio, tableData });
 }
 
 export interface TacAucResult {
@@ -105,5 +106,5 @@ export function computeTacrolimusAucTroughEst(input: {
     ],
   };
 
-  return { ok: true, estimatedAuc012, status, tableData };
+  return finiteOk({ ok: true, estimatedAuc012, status, tableData });
 }

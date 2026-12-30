@@ -1,6 +1,7 @@
 // O'Brien (1984) global multi-endpoint rank-sum test (Roadmap S2-316).
 import type { TableData } from "../../store/types";
 import { centralTCdf } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -42,7 +43,7 @@ export function parseObrienMatrixText(raw: string): Result<{ rows: ObrienRow[] }
     }
     rows.push({ group: g, endpoints });
   }
-  return { ok: true, rows };
+  return finiteOk({ ok: true, rows });
 }
 
 function midRanks(vals: number[]): number[] {
@@ -126,5 +127,5 @@ export function computeObrienRankSum(input: {
     ],
   };
 
-  return { ok: true, n0, n1, nEndpoints: p, meanScore0, meanScore1, tStat, df, pValue, tableData };
+  return finiteOk({ ok: true, n0, n1, nEndpoints: p, meanScore0, meanScore1, tStat, df, pValue, tableData });
 }

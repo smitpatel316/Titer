@@ -1,5 +1,6 @@
 // High-dose methotrexate (HDMTX) elimination half-life, nomogram risk & leucovorin rescue (Roadmap D4-241).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -50,7 +51,7 @@ export function computeMtxEliminationHalfLife(input: {
     ],
   };
 
-  return { ok: true, keHr, halfLifeHr, clearanceStatus, tableData };
+  return finiteOk({ ok: true, keHr, halfLifeHr, clearanceStatus, tableData });
 }
 
 export interface MtxNomogramResult {
@@ -88,7 +89,7 @@ export function computeMtxNomogramRisk(input: {
     ],
   };
 
-  return { ok: true, thresholdUm, riskTier, tableData };
+  return finiteOk({ ok: true, thresholdUm, riskTier, tableData });
 }
 
 export interface LeucovorinRescueResult {
@@ -130,5 +131,5 @@ export function computeLeucovorinRescueDose(input: {
     ],
   };
 
-  return { ok: true, doseMgPerM2, totalDoseMg, intervalHr, tableData };
+  return finiteOk({ ok: true, doseMgPerM2, totalDoseMg, intervalHr, tableData });
 }

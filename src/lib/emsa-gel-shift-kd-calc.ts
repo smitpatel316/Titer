@@ -1,5 +1,6 @@
 // EMSA gel-shift fraction bound, Hill apparent Kd & poly(dI-dC) mix (Roadmap D4-244).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -39,7 +40,7 @@ export function computeEmsaBoundFraction(input: {
     ],
   };
 
-  return { ok: true, fractionBound, pctBound, tableData };
+  return finiteOk({ ok: true, fractionBound, pctBound, tableData });
 }
 
 export interface EmsaKdResult {
@@ -72,7 +73,7 @@ export function computeEmsaApparentKdHill(input: {
     ],
   };
 
-  return { ok: true, apparentKdNm, tableData };
+  return finiteOk({ ok: true, apparentKdNm, tableData });
 }
 
 export interface EmsaPolyResult {
@@ -111,5 +112,5 @@ export function computeEmsaPolyDidcMix(input: {
     ],
   };
 
-  return { ok: true, polyDidcUl, bindingBufferUl, tableData };
+  return finiteOk({ ok: true, polyDidcUl, bindingBufferUl, tableData });
 }

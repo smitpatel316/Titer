@@ -1,6 +1,7 @@
 // Cochran's C test for outlier variance across k >= 2 groups (Roadmap S2-305).
 import type { TableData } from "../../store/types";
 import { centralFCdf } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -28,7 +29,7 @@ export function parseCochranGroupsText(raw: string): Result<{ groups: number[][]
     }
     groups.push(vals);
   }
-  return { ok: true, groups };
+  return finiteOk({ ok: true, groups });
 }
 
 export interface CochranCResult {
@@ -97,5 +98,5 @@ export function computeCochranCOutlierVar(input: {
     ],
   };
 
-  return { ok: true, k, maxGroupIndex, cStat, fStat, pValue, balanced, nHarmonic, tableData };
+  return finiteOk({ ok: true, k, maxGroupIndex, cStat, fStat, pValue, balanced, nHarmonic, tableData });
 }

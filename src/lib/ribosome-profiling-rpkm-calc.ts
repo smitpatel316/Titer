@@ -1,5 +1,6 @@
 // Ribosome profiling (Ribo-seq) translation efficiency, RNase I digest & gradient prep (Roadmap D4-246).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -35,7 +36,7 @@ export function computeRiboTranslationEfficiency(input: {
     ],
   };
 
-  return { ok: true, translationEfficiency, log2Te, tableData };
+  return finiteOk({ ok: true, translationEfficiency, log2Te, tableData });
 }
 
 export interface RiboRnaseResult {
@@ -70,7 +71,7 @@ export function computeRiboFootprintRnaseDigest(input: {
     ],
   };
 
-  return { ok: true, rnaseUnits, stockUl, tableData };
+  return finiteOk({ ok: true, rnaseUnits, stockUl, tableData });
 }
 
 export interface RiboGradientResult {
@@ -97,5 +98,5 @@ export function computeRiboSucroseGradientPrep(input: {
     ],
   };
 
-  return { ok: true, sucroseMassG, totalVolMl, tableData };
+  return finiteOk({ ok: true, sucroseMassG, totalVolMl, tableData });
 }

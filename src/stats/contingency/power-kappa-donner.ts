@@ -1,6 +1,7 @@
 // Cantor/Donner binary two-rater Cohen's kappa sample size (Roadmap S2-303).
 import type { TableData } from "../../store/types";
 import { normalQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -80,5 +81,5 @@ export function computePowerKappaDonner(input: {
     ],
   };
 
-  return { ok: true, nRequired, qNull, qAlt, seNull, seAlt, tableData };
+  return finiteOk({ ok: true, nRequired, qNull, qAlt, seNull, seAlt, tableData });
 }

@@ -1,6 +1,7 @@
 // Pratt (1959) paired Wilcoxon signed-rank test retaining zero differences (Roadmap S2-307).
 import type { TableData } from "../../store/types";
 import { normalCdf } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -30,7 +31,7 @@ export function parsePrattPairsText(raw: string): Result<{ pairs: PrattPair[] }>
     }
     pairs.push({ x, y });
   }
-  return { ok: true, pairs };
+  return finiteOk({ ok: true, pairs });
 }
 
 export interface WilcoxonPrattResult {
@@ -110,5 +111,5 @@ export function computeWilcoxonPrattZero(input: {
     ],
   };
 
-  return { ok: true, n, nZeros, tPlus, tMinus, expectedT, varianceT, zStat, pValue, tableData };
+  return finiteOk({ ok: true, n, nZeros, tPlus, tMinus, expectedT, varianceT, zStat, pValue, tableData });
 }

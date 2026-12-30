@@ -1,5 +1,6 @@
 // Single-cell droplet Poisson multiplet rate, loading & read budget (Roadmap D4-248).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -41,7 +42,7 @@ export function computeScMultipletRate(input: {
     ],
   };
 
-  return { ok: true, lambda, occupiedPct: occupied * 100, multipletRatePct, tableData };
+  return finiteOk({ ok: true, lambda, occupiedPct: occupied * 100, multipletRatePct, tableData });
 }
 
 export interface ScLoadResult {
@@ -76,7 +77,7 @@ export function computeScTargetLoadCells(input: {
     ],
   };
 
-  return { ok: true, cellsToLoad, stockVolUl, tableData };
+  return finiteOk({ ok: true, cellsToLoad, stockVolUl, tableData });
 }
 
 export interface ScBudgetResult {
@@ -111,5 +112,5 @@ export function computeScSequencingReadsBudget(input: {
     ],
   };
 
-  return { ok: true, totalReadsM, lanesNeeded, tableData };
+  return finiteOk({ ok: true, totalReadsM, lanesNeeded, tableData });
 }

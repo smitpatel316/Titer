@@ -1,6 +1,7 @@
 // CLSI EP26-A reagent lot-to-lot verification (Roadmap S2-302).
 import type { TableData } from "../../store/types";
 import { normalQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -30,7 +31,7 @@ export function parseEp26PairsText(raw: string): Result<{ pairs: Ep26Pair[] }> {
     }
     pairs.push({ oldLot, newLot });
   }
-  return { ok: true, pairs };
+  return finiteOk({ ok: true, pairs });
 }
 
 export interface ClsiEp26Result {
@@ -103,5 +104,5 @@ export function computeClsiEp26LotReagentVerif(input: {
     ],
   };
 
-  return { ok: true, n, meanDiff, sdDiff, rejectionLimit, criticalDiff, pass, tableData };
+  return finiteOk({ ok: true, n, meanDiff, sdDiff, rejectionLimit, criticalDiff, pass, tableData });
 }

@@ -1,5 +1,6 @@
 // Pulsed-field gel electrophoresis (PFGE) switch time, plug cells & gradient calc (Roadmap D4-238).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -40,7 +41,7 @@ export function computePfgeSwitchTime(input: {
     ],
   };
 
-  return { ok: true, initialSwitchSec, finalSwitchSec, tableData };
+  return finiteOk({ ok: true, initialSwitchSec, finalSwitchSec, tableData });
 }
 
 export interface PfgePlugResult {
@@ -89,7 +90,7 @@ export function computePfgeAgarosePlugCells(input: {
     ],
   };
 
-  return { ok: true, totalCells, cellSuspUl, agaroseUl, tableData };
+  return finiteOk({ ok: true, totalCells, cellSuspUl, agaroseUl, tableData });
 }
 
 export interface PfgeFieldResult {
@@ -124,5 +125,5 @@ export function computePfgeFieldGradient(input: {
     ],
   };
 
-  return { ok: true, voltageV, gradientVCm: targetGradientVCm, tableData };
+  return finiteOk({ ok: true, voltageV, gradientVCm: targetGradientVCm, tableData });
 }

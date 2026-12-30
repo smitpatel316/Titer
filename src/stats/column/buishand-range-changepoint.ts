@@ -1,5 +1,6 @@
 // Buishand (1982) rescaled adjusted range change-point test (Roadmap S2-311).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -16,7 +17,7 @@ export function parseBuishandSeriesText(raw: string): Result<{ values: number[] 
     }
     values.push(n);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 // Buishand (1982) Table 1 critical values for Q/sqrt(n) and R/sqrt(n)
@@ -108,5 +109,5 @@ export function computeBuishandRangeChangepoint(input: {
     ],
   };
 
-  return { ok: true, n, qStat, rStat, changeIndex, preMean, postMean, qCrit05, rCrit05, sigTier, tableData };
+  return finiteOk({ ok: true, n, qStat, rStat, changeIndex, preMean, postMean, qCrit05, rCrit05, sigTier, tableData });
 }

@@ -1,5 +1,6 @@
 // CLSI EP30-A commutable calibrator matrix-bias evaluation (Roadmap S2-318).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -59,5 +60,5 @@ export function computeClsiEp30CommutableCal(input: {
     ],
   };
 
-  return { ok: true, matrixBias, totalBias, expandedU, commutable, strictPass, verdict, tableData };
+  return finiteOk({ ok: true, matrixBias, totalBias, expandedU, commutable, strictPass, verdict, tableData });
 }

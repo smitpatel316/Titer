@@ -1,6 +1,7 @@
 // Noether (1987) distribution-free Mann-Whitney sample size (Roadmap S2-301).
 import type { TableData } from "../../store/types";
 import { normalQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -68,5 +69,5 @@ export function computePowerWilcoxonNoether(input: {
     ],
   };
 
-  return { ok: true, n1, n2, nTotal, rawTotal, pSuperiority: p, tableData };
+  return finiteOk({ ok: true, n1, n2, nTotal, rawTotal, pSuperiority: p, tableData });
 }

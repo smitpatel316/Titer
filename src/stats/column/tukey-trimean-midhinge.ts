@@ -1,5 +1,6 @@
 // Tukey resistant location/spread summary: midhinge, trimean, Gastwirth & fences (Roadmap S2-315).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -16,7 +17,7 @@ export function parseTukeySeriesText(raw: string): Result<{ values: number[] }> 
     }
     values.push(n);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 function quantile(sorted: number[], p: number): number {
@@ -83,5 +84,5 @@ export function computeTukeyTrimeanMidhinge(input: {
     ],
   };
 
-  return { ok: true, n, q1, median, q3, iqr, midhinge, trimean, gastwirth, innerOutliers, outerOutliers, tableData };
+  return finiteOk({ ok: true, n, q1, median, q3, iqr, midhinge, trimean, gastwirth, innerOutliers, outerOutliers, tableData });
 }

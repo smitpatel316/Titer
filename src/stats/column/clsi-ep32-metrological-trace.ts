@@ -1,5 +1,6 @@
 // CLSI EP32 / ISO 17511 metrological traceability uncertainty propagation (Roadmap S2-314).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -59,5 +60,5 @@ export function computeClsiEp32MetrologicalTrace(input: {
     ],
   };
 
-  return { ok: true, uCombinedPct, uExpandedPct, shareCalPct, shareBiasPct, shareRwPct, pass, tableData };
+  return finiteOk({ ok: true, uCombinedPct, uExpandedPct, shareCalPct, shareBiasPct, shareRwPct, pass, tableData });
 }

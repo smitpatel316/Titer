@@ -1,5 +1,6 @@
 // Histology formalin fixation, ethanol dehydration & paraffin trim yield (Roadmap D4-242).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -43,7 +44,7 @@ export function computeFormalinFixationTime(input: {
     ],
   };
 
-  return { ok: true, minFixationHr, recommendedFixativeMl, tableData };
+  return finiteOk({ ok: true, minFixationHr, recommendedFixativeMl, tableData });
 }
 
 export interface EthanolDilResult {
@@ -71,7 +72,7 @@ export function computeEthanolDehydrationSeries(input: {
     ],
   };
 
-  return { ok: true, ethanol100Ml, waterMl, tableData };
+  return finiteOk({ ok: true, ethanol100Ml, waterMl, tableData });
 }
 
 export interface ParaffinYieldResult {
@@ -106,5 +107,5 @@ export function computeParaffinBlockTrimYield(input: {
     ],
   };
 
-  return { ok: true, totalSections, slidesNeeded, tableData };
+  return finiteOk({ ok: true, totalSections, slidesNeeded, tableData });
 }

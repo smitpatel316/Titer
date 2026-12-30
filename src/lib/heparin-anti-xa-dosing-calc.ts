@@ -1,5 +1,6 @@
 // Unfractionated heparin (UFH) anti-Xa & renal enoxaparin dosing (Roadmap D4-251).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -42,7 +43,7 @@ export function computeUfhBolusInfusion(input: {
     ],
   };
 
-  return { ok: true, bolusUnits, infusionUnitsHr, tableData };
+  return finiteOk({ ok: true, bolusUnits, infusionUnitsHr, tableData });
 }
 
 export interface UfhAntiXaResult {
@@ -92,7 +93,7 @@ export function computeUfhAntiXaTitration(input: {
     ],
   };
 
-  return { ok: true, action, newInfusionUnitsHr, tableData };
+  return finiteOk({ ok: true, action, newInfusionUnitsHr, tableData });
 }
 
 export interface LmwhResult {
@@ -120,5 +121,5 @@ export function computeLmwhEnoxaparinRenal(input: {
     ],
   };
 
-  return { ok: true, doseMg, interval, tableData };
+  return finiteOk({ ok: true, doseMg, interval, tableData });
 }
