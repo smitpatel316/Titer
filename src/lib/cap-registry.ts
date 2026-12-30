@@ -928,6 +928,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/clsi-ep22-risk-mitigation.ts:parseStrictFinite": "one panel field",
   "src/lib/rna-scope-smfish-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/colistin-cba-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/terry-hoeffding-scores.ts:parseTwoSampleNormalScoresText": "one pasted panel table/list",
+  "src/stats/column/clsi-ep18-risk-control.ts:parseStrictFinite": "one panel field",
+  "src/lib/merfish-seqfish-panel-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/posaconazole-itraconazole-pk-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

@@ -4818,6 +4818,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Colistin loading dose (capped at 300 mg CBA), CrCl-based daily maintenance CBA, and MU-to-CBA/CMS unit conversion.",
     keywords: ["colistin", "cms", "cba", "polymyxin", "renal", "crcl", "pk", "dosing"],
   },
+  {
+    id: "terry-hoeffding-scores",
+    title: "Terry–Hoeffding Normal Scores",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Two-sample normal scores location test using Blom order-statistic quantiles and permutation variance.",
+    keywords: ["terry", "hoeffding", "normal", "scores", "nonparametric", "blom", "location"],
+  },
+  {
+    id: "clsi-ep18-risk-control",
+    title: "CLSI EP18 Risk-Control Plan",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Evaluate laboratory failure risk index, control detection efficacy, and residual acceptability tier.",
+    keywords: ["clsi", "ep18", "risk", "control", "residual", "severity", "qc"],
+  },
+  {
+    id: "merfish-seqfish-panel",
+    title: "MERFISH / seqFISH Panel Planner",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Plan MHD4 binary codebook capacity, multiplexed imaging runtime, and raw/compressed storage.",
+    keywords: ["merfish", "seqfish", "spatial", "codebook", "mhd4", "imaging", "storage"],
+  },
+  {
+    id: "posaconazole-itraconazole-pk",
+    title: "Posaconazole / Itraconazole TDM",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Antifungal steady-state trough check, proportional dose adjustment, and active moiety sum.",
+    keywords: ["posaconazole", "itraconazole", "hydroxy", "antifungal", "tdm", "trough", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
