@@ -45,6 +45,7 @@ export function computeSampleSizeIccPrecision(input: {
   // Bonett (2002) Statistics in Medicine Eq. (4)
   const rawN = (8 * Z_95 * Z_95 * Math.pow(1 - iccTarget, 2) * Math.pow(1 + (kRaters - 1) * iccTarget, 2)) /
     (kRaters * (kRaters - 1) * ciWidth * ciWidth) + 1;
+  if (!Number.isFinite(rawN)) return { ok: false, error: "Required n overflowed (CI width too small); widen the target CI width." };
   const nRequired = Math.max(4, Math.ceil(rawN));
 
   // Walter-Eliasziw / Fisher-transformed ICC power against null iccNull (one-sided 0.025 / two-sided 0.05)

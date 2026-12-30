@@ -28,6 +28,7 @@ export function computeDialysisExtractionCl(input: {
   }
   const extractionRatio = (cArterial - cVenous) / cArterial;
   const clHdMlMin = bloodFlowMlMin * extractionRatio;
+  if (!Number.isFinite(clHdMlMin)) return { ok: false, error: "Dialysis clearance overflowed to a non-finite value; rescale the inputs." };
   const tableData: TableData = {
     columns: ["Dialyzer Extraction", "Value"],
     rows: [
@@ -57,6 +58,9 @@ export function computeFractionRemovedHd(input: {
   const clTot = clHdLh + clNonDialysisLh;
   const frac = (clHdLh / clTot) * (1 - Math.exp(-(clTot / vdL) * durationH));
   const fractionRemovedPct = frac * 100;
+  if (!Number.isFinite(clTot) || !Number.isFinite(fractionRemovedPct)) {
+    return { ok: false, error: "Fraction removed overflowed to a non-finite value; rescale the clearances." };
+  }
   const tableData: TableData = {
     columns: ["Hemodialysis Removal", "Value"],
     rows: [

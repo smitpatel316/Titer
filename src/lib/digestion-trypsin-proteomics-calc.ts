@@ -60,8 +60,15 @@ export function computeDttIaaAlkylation(input: {
   if ([vol, dttF, dttS, iaaF, iaaS].some((v) => !Number.isFinite(v) || v <= 0) || dttF >= dttS || iaaF >= iaaS) {
     return { ok: false, error: "Require positive volumes/concentrations with final < stock." };
   }
-  const dttVolUl = (vol * dttF) / dttS;
-  const iaaVolUl = ((vol + dttVolUl) * iaaF) / iaaS;
+  // Exact dilution: added volume dilutes itself, so V = base*F/(S-F).
+  // base*F/S understates the volume and the achieved final concentration
+  // falls short of the label (400 mM from 500 mM stock achieved only
+  // 222 mM under the old formula).
+  const dttVolUl = (vol * dttF) / (dttS - dttF);
+  const iaaVolUl = ((vol + dttVolUl) * iaaF) / (iaaS - iaaF);
+  if (!Number.isFinite(dttVolUl) || !Number.isFinite(iaaVolUl)) {
+    return { ok: false, error: "DTT/IAA volumes overflowed to a non-finite value; rescale the inputs." };
+  }
   const tableData: TableData = {
     columns: ["Reduction / Alkylation", "Volume (µL)"],
     rows: [
@@ -88,6 +95,7 @@ export function computeC18StageTipLoad(input: {
     return { ok: false, error: "Peptide mass and disk capacity must be positive." };
   }
   const disksNeeded = Math.max(1, Math.ceil(ug / cap));
+  if (!Number.isFinite(disksNeeded)) return { ok: false, error: "StageTip disk count overflowed; rescale the inputs." };
   const loadPct = (ug / (disksNeeded * cap)) * 100;
   const tableData: TableData = {
     columns: ["C18 StageTip Capacity", "Value"],

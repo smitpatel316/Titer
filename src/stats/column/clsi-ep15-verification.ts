@@ -46,6 +46,9 @@ export function computeClsiEp15Verification(input: {
   const rPass = sRObs <= uvlR;
   const wlPass = sWlObs <= uvlWl;
   const overallPass = rPass && wlPass;
+  if (!Number.isFinite(uvlR) || !Number.isFinite(uvlWl)) {
+    return { ok: false, error: "UVL overflowed to a non-finite value; rescale the claimed SD/CV." };
+  }
 
   const tableData: TableData = {
     columns: ["Component", "Obs / Claim", "UVL / Verdict"],

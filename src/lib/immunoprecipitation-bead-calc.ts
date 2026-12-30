@@ -29,6 +29,9 @@ export function computeBeadSlurryCapacity(input: {
   }
   const settledBeadUl = antibodyUg / cap;
   const slurryVolUl = settledBeadUl / (slurryPct / 100);
+  if (!Number.isFinite(settledBeadUl) || !Number.isFinite(slurryVolUl)) {
+    return { ok: false, error: "Bead volumes overflowed to a non-finite value; rescale the inputs." };
+  }
   const tableData: TableData = {
     columns: ["IP Bead Sizing", "Value"],
     rows: [
@@ -56,6 +59,7 @@ export function computeLysateInputScale(input: {
     return { ok: false, error: "All lysate input parameters must be positive." };
   }
   const lysateVolUl = targetProteinUg / lysateConcUgUl;
+  if (!Number.isFinite(lysateVolUl)) return { ok: false, error: "Lysate volume overflowed to a non-finite value; rescale the inputs." };
   if (lysateVolUl > totalVol) return { ok: false, error: `Lysate volume (${lysateVolUl.toFixed(1)} µL) exceeds target total volume.` };
   const lysisBufferTopUpUl = totalVol - lysateVolUl;
   const tableData: TableData = {
