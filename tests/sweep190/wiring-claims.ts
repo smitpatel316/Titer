@@ -31,19 +31,19 @@ const NEW_TOOLS = [
   "photostability-ich-q1b", "wells-dvt-score",
 ];
 
-check("registry = hub dispatch = MCP cases/examples (776, kind-consistent)", () => {
+check("registry = hub dispatch = MCP cases/examples (780, kind-consistent)", () => {
   const ids = WORKBENCH_TOOLS.map((t) => t.id);
-  assert.equal(ids.length, 776);
-  assert.equal(new Set(ids).size, 776);
+  assert.equal(ids.length, 780);
+  assert.equal(new Set(ids).size, 780);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
   const dialogMounts = [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(panelCases.length, 417, "hub panel cases");
-  assert.equal(dialogMounts.length, 359, "hub dialog mounts");
+  assert.equal(panelCases.length, 419, "hub panel cases");
+  assert.equal(dialogMounts.length, 361, "hub dialog mounts");
   const calc = src("src/lib/workbench-calculator.ts");
   const mcpCases = [...calc.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
-  assert.equal(mcpCases.length, 776, "MCP adapter cases");
-  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 776, "MCP examples");
+  assert.equal(mcpCases.length, 780, "MCP adapter cases");
+  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 780, "MCP examples");
   const panelIds = WORKBENCH_TOOLS.filter((t) => t.kind === "panel").map((t) => t.id);
   const dialogIds = WORKBENCH_TOOLS.filter((t) => t.kind === "dialog").map((t) => t.id);
   assert.deepEqual([...panelCases].sort(), [...panelIds].sort(), "hub panel cases set-equal registry panels");
@@ -78,7 +78,7 @@ check("new panel parsers refuse corrupt first rows; caps hold", () => {
   assert.ok(!parseXyText("NaN,1\n1,3\n2,5").ok, "Theil-Sen corrupt first row is not a header");
   assert.ok(!parseEffectsText("NaN,0.1\n0.5,0.15").ok, "meta corrupt first row is not a header");
   const capped = runWorkbenchCalculator("theil-sen-slope", {
-    points: Array.from({ length: 417 }, (_, i) => ({ x: i, y: i })),
+    points: Array.from({ length: 419 }, (_, i) => ({ x: i, y: i })),
   }) as { ok?: boolean };
   assert.equal(capped.ok, false, "Theil-Sen pairwise cap");
 });

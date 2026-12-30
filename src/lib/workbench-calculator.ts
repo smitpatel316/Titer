@@ -810,6 +810,10 @@ import { computeRogersTanimoto } from "../stats/column/rogers-tanimoto-sim";
 import { computeRusselRao } from "../stats/column/russel-rao-sim";
 import { computeMnaseDigestMix, computeMnaseMonoPct, computeMnaseFragQc } from "./mnase-seq-nuc-calc";
 import { computeMoxTbRegimen, computeMoxFaucMic, computeMoxQtcfGate } from "./moxifloxacin-tb-pk-dosing-calc";
+import { computeSokalMichener } from "../stats/column/sokal-michener-sim";
+import { computeYuleQ } from "../stats/column/yule-q-association";
+import { computeChipIpMix, computeChipFripPct, computeChipNscRscQc } from "./chip-seq-peak-qc-calc";
+import { computeLevTbRegimen, computeLevRenalGate, computeLevFaucMic } from "./levofloxacin-tb-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2700,6 +2704,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "russel-rao-sim": { a: 10, b: 2, c: 2, d: 6 },
   "mnase-seq-nuc-calc": { mode: "mnase-digest-mix", nSamples: 4 },
   "moxifloxacin-tb-pk-dosing": { mode: "mox-tb-regimen", doseMg: 400 },
+  "sokal-michener-sim": { a: 10, b: 2, c: 2, d: 6 },
+  "yule-q-association": { a: 10, b: 2, c: 2, d: 6 },
+  "chip-seq-peak-qc": { mode: "chip-ip-mix", nSamples: 4 },
+  "levofloxacin-tb-pk-dosing": { mode: "lev-tb-regimen", weightKg: 60 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5385,6 +5393,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "mox-fauc-mic") return computeMoxFaucMic(input as never);
         if (mode === "mox-qtcf-gate") return computeMoxQtcfGate(input as never);
         return computeMoxTbRegimen(input as never);
+      }
+      case "sokal-michener-sim": return computeSokalMichener(input as never);
+      case "yule-q-association": return computeYuleQ(input as never);
+      case "chip-seq-peak-qc": {
+        const mode = modeOf(input, ["chip-ip-mix", "chip-frip-pct", "chip-nsc-rsc-qc"], "chip-ip-mix");
+        if (mode === "chip-frip-pct") return computeChipFripPct(input as never);
+        if (mode === "chip-nsc-rsc-qc") return computeChipNscRscQc(input as never);
+        return computeChipIpMix(input as never);
+      }
+      case "levofloxacin-tb-pk-dosing": {
+        const mode = modeOf(input, ["lev-tb-regimen", "lev-renal-gate", "lev-fauc-mic"], "lev-tb-regimen");
+        if (mode === "lev-renal-gate") return computeLevRenalGate(input as never);
+        if (mode === "lev-fauc-mic") return computeLevFaucMic(input as never);
+        return computeLevTbRegimen(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

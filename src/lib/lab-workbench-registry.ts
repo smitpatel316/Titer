@@ -6258,6 +6258,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Moxifloxacin 400-800 mg MDR-TB dosing, fAUC/MIC ratio, and QTcF hold gate.",
     keywords: ["moxifloxacin", "mdr-tb", "fauc", "mic", "qtcf", "pk"],
   },
+  {
+    id: "sokal-michener-sim",
+    title: "Sokal-Michener Similarity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Sokal-Michener simple matching similarity (a+d)/(a+b+c+d) and Hamming distance.",
+    keywords: ["sokal-michener", "simple-matching", "hamming", "binary", "similarity"],
+  },
+  {
+    id: "yule-q-association",
+    title: "Yule's Q Association",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Yule's Q association coefficient (ad-bc)/(ad+bc) and odds ratio from 2x2 counts.",
+    keywords: ["yule", "association", "odds-ratio", "2x2", "binary"],
+  },
+  {
+    id: "chip-seq-peak-qc",
+    title: "ChIP-seq Peak QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "ChIP-seq IP/Input mix, ENCODE FRiP %, and NSC/RSC cross-correlation QC.",
+    keywords: ["chip-seq", "encode", "frip", "nsc", "rsc", "qc"],
+  },
+  {
+    id: "levofloxacin-tb-pk-dosing",
+    title: "Levofloxacin TB PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Levofloxacin 750-1000 mg MDR-TB dosing, CrCl interval gate, and fAUC/MIC ratio.",
+    keywords: ["levofloxacin", "mdr-tb", "crcl", "fauc", "mic", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
