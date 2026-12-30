@@ -51,16 +51,16 @@ const NEW_TOOLS = [
   "grim-sprite-audit", "silac-tmt-proteomics", "in-vitro-clint-ivive",
 ] as const;
 
-check("registry = hub = MCP cases/examples (804, kind-consistent); 40 new tools reachable", () => {
-  assert.equal(WORKBENCH_TOOLS.length, 804);
-  assert.equal(new Set(WORKBENCH_TOOLS.map((t) => t.id)).size, 804);
+check("registry = hub = MCP cases/examples (808, kind-consistent); 40 new tools reachable", () => {
+  assert.equal(WORKBENCH_TOOLS.length, 808);
+  assert.equal(new Set(WORKBENCH_TOOLS.map((t) => t.id)).size, 808);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const calc = src("src/lib/workbench-calculator.ts");
   const panelCases = new Set([...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]));
   const dialogMounts = new Set(
     [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]),
   );
-  assert.equal(panelCases.size + dialogMounts.size, 804);
+  assert.equal(panelCases.size + dialogMounts.size, 808);
   for (const tool of WORKBENCH_TOOLS) {
     if (tool.kind === "panel") assert.ok(panelCases.has(tool.id), `hub panel case missing ${tool.id}`);
     else assert.ok(dialogMounts.has(tool.id), `hub dialog mount missing ${tool.id}`);

@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeStmOtoGate, computeStmRenalGate, computeStmWeightDose } from "../src/lib/streptomycin-tb-pk-dosing-calc";
+const d = computeStmWeightDose({ weightKg: 60, ageYr: 45 });
+assert.equal(d.ok, true); assert.equal(d.doseMg, 900);
+const r = computeStmRenalGate({ crClMlMin: 25 });
+assert.equal(r.ok, true); assert.ok(r.schedule.startsWith("TIW"));
+const o = computeStmOtoGate({ troughUgMl: 1.2, tinnitus: "none" });
+assert.equal(o.ok, true); assert.ok(o.status.startsWith("CONTINUE"));
+assert.equal(computeStmOtoGate({ troughUgMl: 1.2, tinnitus: "bad" }).ok, false);
+assert.equal(computeStmOtoGate({ troughUgMl: 99 }).ok, false);
+console.log("ok   streptomycin-tb-pk-dosing-calc tests passed");

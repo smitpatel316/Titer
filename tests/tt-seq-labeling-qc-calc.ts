@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeTts4suMix, computeTtsCaptureQc, computeTtsIntronQc } from "../src/lib/tt-seq-labeling-qc-calc";
+const m = computeTts4suMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 440) < 1e-9);
+const c = computeTtsCaptureQc({ capturedNg: 4, inputNg: 100 });
+assert.equal(c.ok, true); assert.ok(c.status.startsWith("PASS"));
+const i = computeTtsIntronQc({ intronReads: 60, exonReads: 100 });
+assert.equal(i.ok, true); assert.ok(Math.abs(i.intronExonRatio - 0.6) < 1e-9);
+assert.equal(computeTtsCaptureQc({ capturedNg: 150, inputNg: 100 }).ok, false);
+console.log("ok   tt-seq-labeling-qc-calc tests passed");

@@ -6482,6 +6482,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Rifampin 10 mg/kg / high-dose TB dosing, 2h peak TDM (8-24 µg/mL), and CYP DDI gate.",
     keywords: ["rifampin", "rifampicin", "tb", "tdm", "cyp3a4", "ddi", "pk"],
   },
+  {
+    id: "forbes-assoc-index",
+    title: "Forbes Association Index",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Forbes co-occurrence coefficient N*a/((a+b)(a+c)) and log2 enrichment from 2x2 counts.",
+    keywords: ["forbes", "association", "enrichment", "contingency", "2x2"],
+  },
+  {
+    id: "sokal-sneath4-sim",
+    title: "Sokal-Sneath-4 Similarity",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Sokal-Sneath-4 conditional probability similarity 0.25*(a/(a+b)+a/(a+c)+d/(b+d)+d/(c+d)).",
+    keywords: ["sokal", "sneath", "binary", "similarity", "conditional", "agreement"],
+  },
+  {
+    id: "tt-seq-labeling-qc",
+    title: "TT-seq 4sU Labeling & QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "TT-seq 4sU pulse-labeling mix, biotin-HPDP capture efficiency %, and intron/exon QC.",
+    keywords: ["tt-seq", "4su", "nascent", "intron", "labeling", "qc"],
+  },
+  {
+    id: "streptomycin-tb-pk-dosing",
+    title: "Streptomycin TB PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Streptomycin 15 mg/kg TB dosing, CrCl renal interval gate, and trough/ototoxicity gate.",
+    keywords: ["streptomycin", "aminoglycoside", "tb", "renal", "ototoxicity", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

@@ -678,6 +678,10 @@ import { SimpsonBetaDivPanel } from "./simpson-beta-div-panel";
 import { AnderbergDissimPanel } from "./anderberg-dissim-panel";
 import { GroSeqRunonQcDialog } from "./gro-seq-runon-qc-dialog";
 import { RifampinTbPkDosingDialog } from "./rifampin-tb-pk-dosing-dialog";
+import { ForbesAssocIndexPanel } from "./forbes-assoc-index-panel";
+import { SokalSneath4SimPanel } from "./sokal-sneath4-sim-panel";
+import { TtSeqLabelingQcDialog } from "./tt-seq-labeling-qc-dialog";
+import { StreptomycinTbPkDosingDialog } from "./streptomycin-tb-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1530,6 +1534,10 @@ export function LabWorkbenchDialog({
         return <SimpsonBetaDivPanel onCreateTable={createTable("Simpson Beta")} />;
       case "anderberg-dissim":
         return <AnderbergDissimPanel onCreateTable={createTable("Anderberg")} />;
+      case "forbes-assoc-index":
+        return <ForbesAssocIndexPanel onCreateTable={createTable("Forbes Index")} />;
+      case "sokal-sneath4-sim":
+        return <SokalSneath4SimPanel onCreateTable={createTable("Sokal-Sneath-4")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3730,6 +3738,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "rifampin-tb-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Rifampin TB PK")}
+      />
+      <TtSeqLabelingQcDialog
+        open={openDialogId === "tt-seq-labeling-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("TT-seq QC")}
+      />
+      <StreptomycinTbPkDosingDialog
+        open={openDialogId === "streptomycin-tb-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Streptomycin TB PK")}
       />
     </>
   );
