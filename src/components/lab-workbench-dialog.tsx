@@ -410,6 +410,10 @@ import { PowerKappaDonnerPanel } from "./power-kappa-donner-panel";
 import { ClsiEp10PrelimEvalPanel } from "./clsi-ep10-prelim-eval-panel";
 import { IsothermalLampPrimerMixDialog } from "./isothermal-lamp-primer-mix-dialog";
 import { MethotrexateLeucovorinPkDialog } from "./methotrexate-leucovorin-pk-dialog";
+import { CochranCOutlierVarPanel } from "./cochran-c-outlier-var-panel";
+import { ClsiEp27ErrorGridPanel } from "./clsi-ep27-error-grid-panel";
+import { HistologyParaffinFixationDialog } from "./histology-paraffin-fixation-dialog";
+import { CarbamazepineAutoinductionPkDialog } from "./carbamazepine-autoinduction-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -994,6 +998,10 @@ export function LabWorkbenchDialog({
         return <PowerKappaDonnerPanel onCreateTable={createTable("Kappa Power")} />;
       case "clsi-ep10-prelim-eval":
         return <ClsiEp10PrelimEvalPanel onCreateTable={createTable("CLSI EP10 Prelim")} />;
+      case "cochran-c-outlier-var":
+        return <CochranCOutlierVarPanel onCreateTable={createTable("Cochran C Variance")} />;
+      case "clsi-ep27-error-grid":
+        return <ClsiEp27ErrorGridPanel onCreateTable={createTable("CLSI EP27 Grid")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2524,6 +2532,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "methotrexate-leucovorin-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("HDMTX & Leucovorin")}
+      />
+      <HistologyParaffinFixationDialog
+        open={openDialogId === "histology-paraffin-fixation"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Histology Prep")}
+      />
+      <CarbamazepineAutoinductionPkDialog
+        open={openDialogId === "carbamazepine-autoinduction-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Carbamazepine PK")}
       />
     </>
   );
