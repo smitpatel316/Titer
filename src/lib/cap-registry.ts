@@ -1020,6 +1020,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/camargo-evenness-calc.ts:parseCamargoText": "one pasted panel table/list",
   "src/lib/par-clip-t2c-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/fidaxomicin-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/rarefaction-expected-richness.ts:parseRarefactionText": "one pasted panel table/list",
+  "src/stats/column/jackknife1-richness-est.ts:parseJackknife1Text": "one pasted panel table/list",
+  "src/lib/eclip-seq-input-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/nitrofurantoin-renal-pk-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import { computeNitroCrclGate, computeNitroRegimen, computeNitroUrineMic } from "../src/lib/nitrofurantoin-renal-pk-calc";
+const r = computeNitroRegimen({ formulation: "macrobid" });
+assert.equal(r.ok, true);
+assert.equal(r.dailyMg, 200);
+const gOk = computeNitroCrclGate({ crclMlMin: 45 });
+assert.equal(gOk.ok, true);
+assert.equal(gOk.allowed, true);
+const gBad = computeNitroCrclGate({ crclMlMin: 20 });
+assert.equal(gBad.ok, true);
+assert.equal(gBad.allowed, false);
+const u = computeNitroUrineMic({ urineConcMgL: 160, micMgL: 16 });
+assert.equal(u.ok, true);
+assert.equal(u.ratio, 10);
+console.log("ok   nitrofurantoin-renal-pk-calc tests passed");
