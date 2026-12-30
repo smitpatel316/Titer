@@ -814,6 +814,10 @@ import { computeSokalMichener } from "../stats/column/sokal-michener-sim";
 import { computeYuleQ } from "../stats/column/yule-q-association";
 import { computeChipIpMix, computeChipFripPct, computeChipNscRscQc } from "./chip-seq-peak-qc-calc";
 import { computeLevTbRegimen, computeLevRenalGate, computeLevFaucMic } from "./levofloxacin-tb-pk-dosing-calc";
+import { computeSokalSneath } from "../stats/column/sokal-sneath-sim";
+import { computePhiBinary } from "../stats/column/phi-binary-corr";
+import { computeCntTagMix, computeCntFripPct, computeCntSpikeScale } from "./cutntag-peak-qc-calc";
+import { computePyzWeightDose, computePyzRenalGate, computePyzAltUricGate } from "./pyz-tb-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2708,6 +2712,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "yule-q-association": { a: 10, b: 2, c: 2, d: 6 },
   "chip-seq-peak-qc": { mode: "chip-ip-mix", nSamples: 4 },
   "levofloxacin-tb-pk-dosing": { mode: "lev-tb-regimen", weightKg: 60 },
+  "sokal-sneath-sim": { a: 10, b: 2, c: 3 },
+  "phi-binary-corr": { a: 10, b: 2, c: 2, d: 6 },
+  "cutntag-peak-qc": { mode: "cnt-tag-mix", nSamples: 4 },
+  "pyz-tb-pk-dosing": { mode: "pyz-weight-dose", weightKg: 60 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5407,6 +5415,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "lev-renal-gate") return computeLevRenalGate(input as never);
         if (mode === "lev-fauc-mic") return computeLevFaucMic(input as never);
         return computeLevTbRegimen(input as never);
+      }
+      case "sokal-sneath-sim": return computeSokalSneath(input as never);
+      case "phi-binary-corr": return computePhiBinary(input as never);
+      case "cutntag-peak-qc": {
+        const mode = modeOf(input, ["cnt-tag-mix", "cnt-frip-pct", "cnt-spike-scale"], "cnt-tag-mix");
+        if (mode === "cnt-frip-pct") return computeCntFripPct(input as never);
+        if (mode === "cnt-spike-scale") return computeCntSpikeScale(input as never);
+        return computeCntTagMix(input as never);
+      }
+      case "pyz-tb-pk-dosing": {
+        const mode = modeOf(input, ["pyz-weight-dose", "pyz-renal-gate", "pyz-alt-uric-gate"], "pyz-weight-dose");
+        if (mode === "pyz-renal-gate") return computePyzRenalGate(input as never);
+        if (mode === "pyz-alt-uric-gate") return computePyzAltUricGate(input as never);
+        return computePyzWeightDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

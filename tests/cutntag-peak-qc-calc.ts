@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeCntFripPct, computeCntSpikeScale, computeCntTagMix } from "../src/lib/cutntag-peak-qc-calc";
+const m = computeCntTagMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 220) < 1e-9);
+const f = computeCntFripPct({ peakReads: 32, totalReads: 100 });
+assert.equal(f.ok, true); assert.ok(Math.abs(f.fripPct - 32) < 1e-9);
+const s = computeCntSpikeScale({ spikeReads: 5000, targetConst: 10000 });
+assert.equal(s.ok, true); assert.ok(Math.abs(s.scaleFactor - 2) < 1e-9);
+assert.equal(computeCntSpikeScale({ spikeReads: 0 }).ok, false);
+console.log("ok   cutntag-peak-qc-calc tests passed");

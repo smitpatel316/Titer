@@ -654,6 +654,10 @@ import { SokalMichenerSimPanel } from "./sokal-michener-sim-panel";
 import { YuleQAssociationPanel } from "./yule-q-association-panel";
 import { ChipSeqPeakQcDialog } from "./chip-seq-peak-qc-dialog";
 import { LevofloxacinTbPkDosingDialog } from "./levofloxacin-tb-pk-dosing-dialog";
+import { SokalSneathSimPanel } from "./sokal-sneath-sim-panel";
+import { PhiBinaryCorrPanel } from "./phi-binary-corr-panel";
+import { CutntagPeakQcDialog } from "./cutntag-peak-qc-dialog";
+import { PyzTbPkDosingDialog } from "./pyz-tb-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1482,6 +1486,10 @@ export function LabWorkbenchDialog({
         return <SokalMichenerSimPanel onCreateTable={createTable("Sokal-Michener")} />;
       case "yule-q-association":
         return <YuleQAssociationPanel onCreateTable={createTable("Yule's Q")} />;
+      case "sokal-sneath-sim":
+        return <SokalSneathSimPanel onCreateTable={createTable("Sokal-Sneath")} />;
+      case "phi-binary-corr":
+        return <PhiBinaryCorrPanel onCreateTable={createTable("Phi Binary")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3622,6 +3630,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "levofloxacin-tb-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Levofloxacin TB PK")}
+      />
+      <CutntagPeakQcDialog
+        open={openDialogId === "cutntag-peak-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CUT&Tag QC")}
+      />
+      <PyzTbPkDosingDialog
+        open={openDialogId === "pyz-tb-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Pyrazinamide TB PK")}
       />
     </>
   );

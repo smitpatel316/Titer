@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computePyzAltUricGate, computePyzRenalGate, computePyzWeightDose } from "../src/lib/pyz-tb-pk-dosing-calc";
+const w = computePyzWeightDose({ weightKg: 60 });
+assert.equal(w.ok, true); assert.ok(Math.abs(w.doseMg - 1500) < 1e-9);
+const r = computePyzRenalGate({ crcl: 80 });
+assert.equal(r.ok, true); assert.ok(r.schedule.startsWith("DAILY"));
+const g = computePyzAltUricGate({ altUln: 1.2, uricMgDl: 6.5 });
+assert.equal(g.ok, true); assert.ok(g.status.startsWith("CONTINUE"));
+assert.equal(computePyzAltUricGate({ altUln: 100 }).ok, false);
+console.log("ok   pyz-tb-pk-dosing-calc tests passed");
