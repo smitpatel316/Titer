@@ -5522,6 +5522,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Tetracycline standard/high-dose CRAB regimens, IV dilution/rate, and fAUC24/MIC check (>=25).",
     keywords: ["minocycline", "tetracycline", "crab", "fauc", "mic", "pk"],
   },
+  {
+    id: "mcintosh-diversity-calc",
+    title: "McIntosh Diversity & Evenness",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "McIntosh dominance D_Mc, evenness E_Mc, and Euclidean abundance norm U from taxon counts.",
+    keywords: ["mcintosh", "diversity", "evenness", "dominance", "ecology", "norm"],
+  },
+  {
+    id: "camargo-evenness-calc",
+    title: "Camargo Evenness Index",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Camargo pairwise absolute-difference evenness index E' on [0, 1].",
+    keywords: ["camargo", "evenness", "diversity", "pairwise", "ecology", "qc"],
+  },
+  {
+    id: "par-clip-t2c-calc",
+    title: "PAR-CLIP 4sU & T>C Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "PAR-CLIP 4sU pulse mix, 365 nm UV crosslink exposure time, and diagnostic T>C conversion QC.",
+    keywords: ["parclip", "4su", "uv365", "t2c", "crosslink", "rbp"],
+  },
+  {
+    id: "fidaxomicin-pk-dosing",
+    title: "Fidaxomicin PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Macrocyclic C. diff standard/extended-pulsed regimens, course tablet count, and fecal/MIC ratio.",
+    keywords: ["fidaxomicin", "cdiff", "macrocyclic", "fecal", "mic", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

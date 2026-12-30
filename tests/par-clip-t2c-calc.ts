@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { computeParclip4suPulse, computeParclipT2cQc, computeParclipUv365 } from "../src/lib/par-clip-t2c-calc";
+const p = computeParclip4suPulse({ cultureMl: 10 });
+assert.equal(p.ok, true);
+assert.equal(p.volumeUl, 10);
+const u = computeParclipUv365({ targetMjCm2: 150, intensityMwCm2: 0.5 });
+assert.equal(u.ok, true);
+assert.equal(u.seconds, 300);
+const q = computeParclipT2cQc({ t2cRatePct: 82 });
+assert.equal(q.ok, true);
+assert.equal(q.pass, true);
+assert.equal(computeParclipT2cQc({ t2cRatePct: 120 }).ok, false);
+console.log("ok   par-clip-t2c-calc tests passed");

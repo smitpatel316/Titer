@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeCamargoEvenness, parseCamargoText } from "../src/stats/column/camargo-evenness-calc";
+const p = parseCamargoText("25 25 25 25");
+assert.equal(p.ok, true);
+const r = computeCamargoEvenness(p);
+assert.equal(r.ok, true);
+assert.ok(Math.abs(r.camargoE - 1) < 1e-9);
+const skew = computeCamargoEvenness({ counts: [90, 10] });
+assert.equal(skew.ok, true);
+assert.ok(skew.camargoE < 1 && skew.camargoE > 0.5);
+assert.equal(parseCamargoText("10 0").ok, false);
+console.log("ok   camargo-evenness-calc tests passed");
