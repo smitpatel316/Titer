@@ -4690,6 +4690,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Mycophenolate limited-sampling AUC0-12 (C0/C0.5/C2), proportional dose adjustment (30-60 mg·h/L), and MMF to EC-MPS conversion.",
     keywords: ["mycophenolate", "mpa", "mmf", "ec-mps", "auc", "tdm", "transplant", "pk"],
   },
+  {
+    id: "lilliefors-ks-normal",
+    title: "Lilliefors Normality Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Lilliefors (1967) normality test using sample-standardized empirical CDF D with Stephens (1974) critical quantile modification.",
+    keywords: ["lilliefors", "normality", "ks", "kolmogorov", "stephens", "edf", "goodness-of-fit"],
+  },
+  {
+    id: "clsi-ep16-uncertainty",
+    title: "CLSI EP16 Six-Sigma & BV",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "CLSI EP16 / biological variability desirable CV and bias limits plus Westgard Six-Sigma metric and quality tier.",
+    keywords: ["clsi", "ep16", "six-sigma", "biological-variability", "tea", "cv", "bias"],
+  },
+  {
+    id: "clip-seq-crosslink-calc",
+    title: "CLIP-seq / eCLIP Workflow",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "CLIP-seq and eCLIP RNase I titration dilution, UV crosslink fluence exposure timer, and IP-vs-input CPM fold enrichment.",
+    keywords: ["clip-seq", "eclip", "rnase", "uv", "crosslink", "enrichment", "rna", "molecular"],
+  },
+  {
+    id: "amikacin-interval-pk",
+    title: "Amikacin Extended-Interval PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Amikacin 15 mg/kg starting dose, two-point first-order k_e / t1/2 / peak extrapolation, and Cmax/MIC >= 10 check.",
+    keywords: ["amikacin", "aminoglycoside", "pk", "tdm", "cmax", "mic", "half-life", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(
