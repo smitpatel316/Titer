@@ -940,6 +940,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/peto-prentice-logrank.ts:parsePetoPrenticeText": "one pasted panel table/list",
   "src/lib/mnase-seq-nucleosome-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/daptomycin-auc-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/royston-mvn-normality.ts:parseRoystonText": "one pasted panel table/list",
+  "src/stats/column/bhattacharyya-distance-calc.ts:parseBhattacharyyaText": "one pasted panel table/list",
+  "src/lib/gro-seq-nascent-rna-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/piperacillin-tazo-pkpd-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

@@ -642,6 +642,10 @@ import { computeHenzeZirklerNormality } from "../stats/column/henze-zirkler-norm
 import { computePetoPrenticeLogrank } from "../stats/column/peto-prentice-logrank";
 import { computeMnaseMonoFraction, computeMnaseNrlSpacing, computeMnaseEnzymeTitration } from "./mnase-seq-nucleosome-calc";
 import { computeDaptomycinAucMic, computeDaptomycinWeightDose, computeDaptomycinCminCpk } from "./daptomycin-auc-pk-dosing-calc";
+import { computeRoystonMvnNormality } from "../stats/column/royston-mvn-normality";
+import { computeBhattacharyyaDistance } from "../stats/column/bhattacharyya-distance-calc";
+import { computeGroPausingIndex, computeGroRunonRxn, computeGroAntisenseRatio } from "./gro-seq-nascent-rna-calc";
+import { computePiptazoFtMic, computePiptazoRenalDose, computePiptazoInfusionRate } from "./piperacillin-tazo-pkpd-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2364,6 +2368,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "peto-prentice-logrank": { rows: [{ time: 2, status: 1, group: 0 }, { time: 4, status: 1, group: 0 }, { time: 5, status: 1, group: 0 }, { time: 6, status: 0, group: 0 }, { time: 8, status: 1, group: 1 }, { time: 10, status: 1, group: 1 }, { time: 12, status: 0, group: 1 }, { time: 14, status: 1, group: 1 }] },
   "mnase-seq-nucleosome": { mode: "mnase-mono-fraction", monoReads: 7500, totalReads: 10000 },
   "daptomycin-auc-pk-dosing": { mode: "daptomycin-auc-mic", c1MgL: 60, c2MgL: 20, deltaTHr: 12, micMgL: 0.5 },
+  "royston-mvn-normality": { matrix: [[1.2, 2.1], [1.5, 2.4], [1.8, 2.9], [2.1, 3.0], [2.4, 3.5], [1.9, 2.7], [2.6, 3.8], [1.4, 2.0]] },
+  "bhattacharyya-distance-calc": { groupA: [10.0, 10.5, 11.2, 10.8, 11.0], groupB: [13.0, 13.4, 12.8, 13.6, 13.1] },
+  "gro-seq-nascent-rna": { mode: "gro-pausing-index", promoterRpkm: 18, bodyRpkm: 4 },
+  "piperacillin-tazo-pkpd": { mode: "piptazo-ft-mic", doseG: 4.5, intervalHr: 8, infusionHr: 4, crclMlMin: 80, weightKg: 70, micMgL: 16 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4461,6 +4469,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "daptomycin-weight-dose") return computeDaptomycinWeightDose(input as never);
         if (mode === "daptomycin-cmin-cpk") return computeDaptomycinCminCpk(input as never);
         return computeDaptomycinAucMic(input as never);
+      }
+      case "royston-mvn-normality": return computeRoystonMvnNormality(input as never);
+      case "bhattacharyya-distance-calc": return computeBhattacharyyaDistance(input as never);
+      case "gro-seq-nascent-rna": {
+        const mode = modeOf(input, ["gro-pausing-index", "gro-runon-rxn", "gro-antisense-ratio"], "gro-pausing-index");
+        if (mode === "gro-runon-rxn") return computeGroRunonRxn(input as never);
+        if (mode === "gro-antisense-ratio") return computeGroAntisenseRatio(input as never);
+        return computeGroPausingIndex(input as never);
+      }
+      case "piperacillin-tazo-pkpd": {
+        const mode = modeOf(input, ["piptazo-ft-mic", "piptazo-renal-dose", "piptazo-infusion-rate"], "piptazo-ft-mic");
+        if (mode === "piptazo-renal-dose") return computePiptazoRenalDose(input as never);
+        if (mode === "piptazo-infusion-rate") return computePiptazoInfusionRate(input as never);
+        return computePiptazoFtMic(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
