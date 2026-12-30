@@ -514,6 +514,10 @@ import { computeClsiEp15Verification } from "../stats/column/clsi-ep15-verificat
 import { computeBartlettBoxMCov } from "../stats/multiple/bartlett-box-m-cov";
 import { computeBeadSlurryCapacity, computeElutionLaemmliPrep, computeLysateInputScale } from "./immunoprecipitation-bead-calc";
 import { computeFirstPassFhFg, computeParallelTubeClh, computeWellStirredClh } from "./pk-hepatic-well-stirred-calc";
+import { computeMantelHaenszelBreslowDay } from "../stats/contingency/mantel-haenszel-breslow-day";
+import { computeClsiEp28RefInterval } from "../stats/column/clsi-ep28-ref-interval";
+import { computeInvasionIndexPct, computeTeerOhmCm2, computeTranswellSeedDensity } from "./cell-transwell-migration-calc";
+import { computeFirstOrderKcatKm, computeLinearVelocityWindow, computeSubstrateDepletionPct } from "./enzyme-progress-integrated-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2069,6 +2073,20 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   },
   "immunoprecipitation-bead-calc": { mode: "bead-slurry-capacity", antibodyUg: 4, capacityUgPerUlBeads: 2, slurryPct: 50 },
   "pk-hepatic-well-stirred": { mode: "well-stirred-clh", qhMlMinKg: 21, fuBlood: 0.1, clIntMlMinKg: 100 },
+  "mantel-haenszel-breslow-day": {
+    strata: [
+      { name: "C1", a: 12, b: 8, c: 6, d: 14 },
+      { name: "C2", a: 18, b: 12, c: 9, d: 21 },
+      { name: "C3", a: 10, b: 15, c: 12, d: 5 },
+    ],
+  },
+  "clsi-ep28-ref-interval": {
+    values: [4.2, 4.5, 4.6, 4.8, 4.9, 5.0, 5.1, 5.1, 5.2, 5.3, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 6.0, 6.2, 6.8],
+    refLow: 4.3,
+    refHigh: 6.5,
+  },
+  "cell-transwell-migration": { mode: "transwell-seed-density", targetDensityPerCm2: 100000, stockCellsPerMl: 1000000 },
+  "enzyme-progress-integrated": { mode: "substrate-depletion-pct", s0Um: 100, productFormedUm: 8 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3715,6 +3733,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "parallel-tube-clh") return computeParallelTubeClh(input as never);
         if (mode === "first-pass-fh-fg") return computeFirstPassFhFg(input as never);
         return computeWellStirredClh(input as never);
+      }
+      case "mantel-haenszel-breslow-day": return computeMantelHaenszelBreslowDay(input as never);
+      case "clsi-ep28-ref-interval": return computeClsiEp28RefInterval(input as never);
+      case "cell-transwell-migration": {
+        const mode = modeOf(input, ["transwell-seed-density", "invasion-index-pct", "teer-ohm-cm2"], "transwell-seed-density");
+        if (mode === "invasion-index-pct") return computeInvasionIndexPct(input as never);
+        if (mode === "teer-ohm-cm2") return computeTeerOhmCm2(input as never);
+        return computeTranswellSeedDensity(input as never);
+      }
+      case "enzyme-progress-integrated": {
+        const mode = modeOf(input, ["substrate-depletion-pct", "linear-velocity-window", "first-order-kcat-km"], "substrate-depletion-pct");
+        if (mode === "linear-velocity-window") return computeLinearVelocityWindow(input as never);
+        if (mode === "first-order-kcat-km") return computeFirstOrderKcatKm(input as never);
+        return computeSubstrateDepletionPct(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
