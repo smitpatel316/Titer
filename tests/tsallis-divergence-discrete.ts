@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import { computeTsallisDivergenceDiscrete, parseTsallisDivText } from "../src/stats/column/tsallis-divergence-discrete";
+const p = parseTsallisDivText("10 20 30 40\n25 25 25 25");
+assert.equal(p.ok, true);
+const r = computeTsallisDivergenceDiscrete({ ...p, q: 1.5 });
+assert.equal(r.ok, true);
+assert.ok(r.dqForward > 0 && r.dqReverse > 0 && r.asymmetry > 0);
+const r1 = computeTsallisDivergenceDiscrete({ ...p, q: 1 });
+assert.equal(r1.ok, true);
+assert.ok(r1.dqForward > 0);
+const rSame = computeTsallisDivergenceDiscrete({ distP: [1, 2], distQ: [5, 10], q: 1.5 });
+assert.equal(rSame.ok, true);
+assert.equal(rSame.dqForward, 0);
+assert.equal(parseTsallisDivText("1 2\n-1 2").ok, false);
+console.log("ok   tsallis-divergence-discrete tests passed");

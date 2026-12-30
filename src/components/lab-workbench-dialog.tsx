@@ -526,6 +526,10 @@ import { RenyiDivergenceDiscretePanel } from "./renyi-divergence-discrete-panel"
 import { MorisitaHornOverlapPanel } from "./morisita-horn-overlap-panel";
 import { BruSeqPulseDialog } from "./bru-seq-pulse-dialog";
 import { AnidulafunginPkDosingDialog } from "./anidulafungin-pk-dosing-dialog";
+import { TsallisDivergenceDiscretePanel } from "./tsallis-divergence-discrete-panel";
+import { GoodTuringCoveragePanel } from "./good-turing-coverage-panel";
+import { DripSeqRloopDialog } from "./drip-seq-rloop-dialog";
+import { CaspofunginPkDosingDialog } from "./caspofungin-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1226,6 +1230,10 @@ export function LabWorkbenchDialog({
         return <RenyiDivergenceDiscretePanel onCreateTable={createTable("Renyi Divergence")} />;
       case "morisita-horn-overlap":
         return <MorisitaHornOverlapPanel onCreateTable={createTable("Morisita-Horn")} />;
+      case "tsallis-divergence-discrete":
+        return <TsallisDivergenceDiscretePanel onCreateTable={createTable("Tsallis Divergence")} />;
+      case "good-turing-coverage":
+        return <GoodTuringCoveragePanel onCreateTable={createTable("Good-Turing")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3046,6 +3054,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "anidulafungin-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Anidulafungin PK")}
+      />
+      <DripSeqRloopDialog
+        open={openDialogId === "drip-seq-rloop-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DRIP-seq R-loop")}
+      />
+      <CaspofunginPkDosingDialog
+        open={openDialogId === "caspofungin-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Caspofungin PK")}
       />
     </>
   );

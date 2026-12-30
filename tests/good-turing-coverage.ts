@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import { computeGoodTuringCoverage, parseGoodTuringCountsText } from "../src/stats/column/good-turing-coverage";
+const p = parseGoodTuringCountsText("1 1 2 5 11 30 50");
+assert.equal(p.ok, true);
+const r = computeGoodTuringCoverage(p);
+assert.equal(r.ok, true);
+assert.equal(r.totalN, 100);
+assert.equal(r.singletons, 2);
+assert.equal(r.coveragePct, 98);
+assert.equal(r.extraDepthHint, 50);
+const full = computeGoodTuringCoverage({ counts: [5, 10, 20] });
+assert.equal(full.ok, true);
+assert.equal(full.coveragePct, 100);
+assert.equal(parseGoodTuringCountsText("0 0").ok, false);
+console.log("ok   good-turing-coverage tests passed");

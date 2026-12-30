@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { computeDripGcSkew, computeDripIpMix, computeDripRnasehEnrichment } from "../src/lib/drip-seq-rloop-calc";
+const m = computeDripIpMix({ dnaUg: 4.4 });
+assert.equal(m.ok, true);
+assert.equal(m.antibodyUl, 4.4);
+const r = computeDripRnasehEnrichment({ ipPctInput: 12, rnasehPctInput: 2 });
+assert.equal(r.ok, true);
+assert.equal(r.foldEnrichment, 6);
+const g = computeDripGcSkew({ gCount: 65, cCount: 35 });
+assert.equal(g.ok, true);
+assert.ok(Math.abs(g.gcSkew - 0.3) < 1e-9);
+assert.equal(computeDripGcSkew({ gCount: 0, cCount: 0 }).ok, false);
+console.log("ok   drip-seq-rloop-calc tests passed");

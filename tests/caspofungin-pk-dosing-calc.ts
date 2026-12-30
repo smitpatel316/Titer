@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import { computeCaspofunginAdultDose, computeCaspofunginInfusion, computeCaspofunginPedsBsa } from "../src/lib/caspofungin-pk-dosing-calc";
+const a = computeCaspofunginAdultDose({ childPugh: "A" });
+assert.equal(a.ok, true);
+assert.equal(a.maintMg, 50);
+const b = computeCaspofunginAdultDose({ childPugh: "B" });
+assert.equal(b.ok, true);
+assert.equal(b.maintMg, 35);
+const p = computeCaspofunginPedsBsa({ bsaM2: 0.8 });
+assert.equal(p.ok, true);
+assert.equal(p.maintMg, 40);
+const i = computeCaspofunginInfusion({ doseMg: 50, volumeMl: 250, durationMin: 60 });
+assert.equal(i.ok, true);
+assert.ok(Math.abs(i.rateMlHr - 250) < 1e-9);
+assert.equal(computeCaspofunginPedsBsa({ bsaM2: 0 }).ok, false);
+console.log("ok   caspofungin-pk-dosing-calc tests passed");
