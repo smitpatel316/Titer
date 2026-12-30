@@ -518,6 +518,10 @@ import { computeMantelHaenszelBreslowDay } from "../stats/contingency/mantel-hae
 import { computeClsiEp28RefInterval } from "../stats/column/clsi-ep28-ref-interval";
 import { computeInvasionIndexPct, computeTeerOhmCm2, computeTranswellSeedDensity } from "./cell-transwell-migration-calc";
 import { computeFirstOrderKcatKm, computeLinearVelocityWindow, computeSubstrateDepletionPct } from "./enzyme-progress-integrated-calc";
+import { computeMantelPartialThreeMatrix } from "../stats/multiple/mantel-partial-three-matrix";
+import { computePowerTwoRatesPoisson } from "../stats/column/power-two-rates-poisson";
+import { computeAntibodyCocktailMix, computeBeadEventsAcquisition, computeFmoTubeMatrix } from "./flow-comp-beads-fmo-calc";
+import { computeAbsorptionLagProfile, computeBatemanTmaxCmax, computeOralAucClearance } from "./pk-oral-flipflop-ka-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2087,6 +2091,14 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   },
   "cell-transwell-migration": { mode: "transwell-seed-density", targetDensityPerCm2: 100000, stockCellsPerMl: 1000000 },
   "enzyme-progress-integrated": { mode: "substrate-depletion-pct", s0Um: 100, productFormedUm: 8 },
+  "mantel-partial-three-matrix": {
+    matrixA: [[0, 1, 2, 3], [1, 0, 1, 2], [2, 1, 0, 1], [3, 2, 1, 0]],
+    matrixB: [[0, 1.2, 2.1, 2.9], [1.2, 0, 0.8, 2.2], [2.1, 0.8, 0, 1.1], [2.9, 2.2, 1.1, 0]],
+    matrixC: [[0, 3, 1, 4], [3, 0, 2, 1], [1, 2, 0, 3], [4, 1, 3, 0]],
+  },
+  "power-two-rates-poisson": { lambda1: 0.5, lambda2: 0.8, alpha: 0.05, power: 0.8 },
+  "flow-comp-beads-fmo": { mode: "antibody-cocktail-mix", samples: 10, ulPerTest: 5 },
+  "pk-oral-flipflop-ka": { mode: "bateman-tmax-cmax", doseMg: 100, vdL: 20, kaPerHr: 1.2, kePerHr: 0.2 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3747,6 +3759,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "linear-velocity-window") return computeLinearVelocityWindow(input as never);
         if (mode === "first-order-kcat-km") return computeFirstOrderKcatKm(input as never);
         return computeSubstrateDepletionPct(input as never);
+      }
+      case "mantel-partial-three-matrix": return computeMantelPartialThreeMatrix(input as never);
+      case "power-two-rates-poisson": return computePowerTwoRatesPoisson(input as never);
+      case "flow-comp-beads-fmo": {
+        const mode = modeOf(input, ["antibody-cocktail-mix", "fmo-tube-matrix", "bead-events-acquisition"], "antibody-cocktail-mix");
+        if (mode === "fmo-tube-matrix") return computeFmoTubeMatrix(input as never);
+        if (mode === "bead-events-acquisition") return computeBeadEventsAcquisition(input as never);
+        return computeAntibodyCocktailMix(input as never);
+      }
+      case "pk-oral-flipflop-ka": {
+        const mode = modeOf(input, ["bateman-tmax-cmax", "oral-auc-clearance", "absorption-lag-profile"], "bateman-tmax-cmax");
+        if (mode === "oral-auc-clearance") return computeOralAucClearance(input as never);
+        if (mode === "absorption-lag-profile") return computeAbsorptionLagProfile(input as never);
+        return computeBatemanTmaxCmax(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

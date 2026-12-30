@@ -3922,6 +3922,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Substrate depletion check, maximum linear initial-velocity assay window, and first-order kcat/Km catalytic efficiency.",
     keywords: ["enzyme", "progress curve", "depletion", "initial velocity", "linear window", "kcat", "km", "catalytic efficiency"],
   },
+  {
+    id: "mantel-partial-three-matrix",
+    title: "Partial Mantel Three-Matrix Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Smouse-Long-Sokal partial Mantel correlation r(A,B·C) across three paired symmetric distance matrices.",
+    keywords: ["partial mantel", "mantel", "smouse", "distance matrix", "ecological", "genetic", "correlation"],
+  },
+  {
+    id: "power-two-rates-poisson",
+    title: "Two-Rate Poisson Person-Time Power",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Square-root variance-stabilized person-time sample size, expected events, and power for two Poisson incidence rates.",
+    keywords: ["poisson", "incidence rate", "person-time", "sample size", "power", "epidemiology", "rate ratio"],
+  },
+  {
+    id: "flow-comp-beads-fmo",
+    title: "Flow Cocktail, FMO & Comp-Beads",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Antibody cocktail master-mix with overage, FMO control tube omission matrix, and compensation-bead event acquisition.",
+    keywords: ["flow cytometry", "fmo", "compensation beads", "cocktail", "master mix", "single stain", "facs"],
+  },
+  {
+    id: "pk-oral-flipflop-ka",
+    title: "Oral PK Bateman & Flip-Flop Kinetics",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Bateman oral t_max/C_max with flip-flop ka < ke detection, AUC and CL/F, and absorption-lag C(t) evaluation.",
+    keywords: ["bateman", "oral pk", "flip-flop", "ka", "ke", "tmax", "cmax", "tlag", "auc", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
