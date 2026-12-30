@@ -5874,6 +5874,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Lefamulin CABP IV/PO regimens, Child-Pugh C hepatic gate, and course vial/tablet count.",
     keywords: ["lefamulin", "pleuromutilin", "cabp", "hepatic", "child-pugh", "pk"],
   },
+  {
+    id: "cody-beta-turn",
+    title: "Cody Beta Turnover",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Cody (1975) transect beta turnover (g + l)/2 with total turnover and net change.",
+    keywords: ["cody", "beta", "turnover", "gains", "losses", "transect"],
+  },
+  {
+    id: "pianka-niche-overlap",
+    title: "Pianka Niche Overlap",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Pianka (1973) symmetric niche overlap O_{jk} from paired resource abundance vectors.",
+    keywords: ["pianka", "niche", "overlap", "similarity", "ecology", "qc"],
+  },
+  {
+    id: "m6am-seq-calc",
+    title: "m6Am-seq FTO Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "m6Am-seq FTO demethylase mix, cap-proximal FTO/Mock ratio, and delta QC.",
+    keywords: ["m6am", "fto", "cap", "epitranscriptomics", "rna", "seq"],
+  },
+  {
+    id: "bedaquiline-pk-dosing",
+    title: "Bedaquiline PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Bedaquiline MDR-TB loading/maintenance regimens, 100 mg tablet count, and QTcF >=500 hold gate.",
+    keywords: ["bedaquiline", "mdr-tb", "qtcf", "ecg", "tablets", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

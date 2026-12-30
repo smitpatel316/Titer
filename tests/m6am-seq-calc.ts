@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeM6amCapRatio, computeM6amDeltaQc, computeM6amFtoMix } from "../src/lib/m6am-seq-calc";
+const m = computeM6amFtoMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 220) < 1e-9);
+const r = computeM6amCapRatio({ ftoSignal: 20, mockSignal: 80 });
+assert.equal(r.ok, true); assert.ok(Math.abs(r.ratio - 0.25) < 1e-9);
+const d = computeM6amDeltaQc({ mockPct: 40, ftoPct: 12 });
+assert.equal(d.ok, true); assert.ok(Math.abs(d.dropPct - 28) < 1e-9);
+assert.equal(computeM6amCapRatio({ ftoSignal: 10, mockSignal: 0 }).ok, false);
+console.log("ok   m6am-seq-calc tests passed");
