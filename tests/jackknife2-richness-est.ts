@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeJackknife2Richness, parseJackknife2Text } from "../src/stats/column/jackknife2-richness-est";
+assert.equal(parseJackknife2Text("20 6 2 10").ok, true);
+const r = computeJackknife2Richness({ sObs: 20, q1: 6, q2: 2, nSamples: 10 });
+assert.equal(r.ok, true);
+const expected = 20 + (6 * 17) / 10 - (2 * 64) / 90;
+assert.ok(Math.abs(r.jack2 - expected) < 1e-9);
+assert.ok(Math.abs(r.jack1 - 25.4) < 1e-9);
+assert.equal(computeJackknife2Richness({ sObs: 20, q1: 6, q2: 2, nSamples: 2 }).ok, false);
+console.log("ok   jackknife2-richness-est tests passed");

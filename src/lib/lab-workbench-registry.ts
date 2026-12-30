@@ -5618,6 +5618,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Fosfomycin oral/IV regimens, CrCl-tiered IV interval gate, and urine Cmax/MIC ratio.",
     keywords: ["fosfomycin", "uti", "cystitis", "renal", "crcl", "pk"],
   },
+  {
+    id: "smith-wilson-evenness",
+    title: "Smith-Wilson Evenness",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Scale-invariant Smith-Wilson evenness index E_var = 1 - (2/pi)*atan(Var(ln n)).",
+    keywords: ["smith", "wilson", "evenness", "evar", "diversity", "ecology"],
+  },
+  {
+    id: "jackknife2-richness-est",
+    title: "Jackknife-2 Richness Estimator",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Second-order Jackknife incidence richness estimator from S_obs, Q1, Q2, and k samples.",
+    keywords: ["jackknife2", "richness", "incidence", "completeness", "estimator", "qc"],
+  },
+  {
+    id: "nomeseq-gpcc-calc",
+    title: "NOMe-seq GpC Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "NOMe-seq M.CviPI GpC methyltransferase mix, bisulfite conversion QC, and GCH/WCG ratio.",
+    keywords: ["nomeseq", "mcvipi", "gpcc", "nucleosome", "methylation", "bisulfite"],
+  },
+  {
+    id: "dalbavancin-pk-dosing",
+    title: "Dalbavancin PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Dalbavancin single/two-dose ABSSSI regimens, CrCl <30 dose reduction, and D5W 30-min infusion.",
+    keywords: ["dalbavancin", "lipoglycopeptide", "absssi", "renal", "d5w", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

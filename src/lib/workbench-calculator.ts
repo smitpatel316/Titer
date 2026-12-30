@@ -730,6 +730,10 @@ import { computeFisherAlpha } from "../stats/column/fisher-alpha-diversity";
 import { computeChao2Richness } from "../stats/column/chao2-incidence-richness";
 import { computeIclipUv254, computeIclipL3Ligation, computeIclipCircQc } from "./iclip-seq-cdna-calc";
 import { computeFosfoRegimen, computeFosfoRenalGate, computeFosfoUrineMic } from "./fosfomycin-uti-pk-calc";
+import { computeSmithWilsonEvenness } from "../stats/column/smith-wilson-evenness";
+import { computeJackknife2Richness } from "../stats/column/jackknife2-richness-est";
+import { computeNomeMcvipiMix, computeNomeBsConv, computeNomeGchWcg } from "./nomeseq-gpcc-calc";
+import { computeDalbaRegimen, computeDalbaRenalGate, computeDalbaInfusion } from "./dalbavancin-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2540,6 +2544,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "chao2-incidence-richness": { sObs: 20, q1: 6, q2: 2, nSamples: 10 },
   "iclip-seq-cdna-calc": { mode: "iclip-uv-254", targetMjCm2: 150 },
   "fosfomycin-uti-pk": { mode: "fosfo-regimen", regimen: "oral_single" },
+  "smith-wilson-evenness": { abundances: [10, 10, 10, 10] },
+  "jackknife2-richness-est": { sObs: 20, q1: 6, q2: 2, nSamples: 10 },
+  "nomeseq-gpcc-calc": { mode: "nome-mcvipi-mix", nSamples: 4 },
+  "dalbavancin-pk-dosing": { mode: "dalba-regimen", regimen: "single_dose" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4945,6 +4953,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "fosfo-renal-gate") return computeFosfoRenalGate(input as never);
         if (mode === "fosfo-urine-mic") return computeFosfoUrineMic(input as never);
         return computeFosfoRegimen(input as never);
+      }
+      case "smith-wilson-evenness": return computeSmithWilsonEvenness(input as never);
+      case "jackknife2-richness-est": return computeJackknife2Richness(input as never);
+      case "nomeseq-gpcc-calc": {
+        const mode = modeOf(input, ["nome-mcvipi-mix", "nome-bs-conv", "nome-gch-wcg"], "nome-mcvipi-mix");
+        if (mode === "nome-bs-conv") return computeNomeBsConv(input as never);
+        if (mode === "nome-gch-wcg") return computeNomeGchWcg(input as never);
+        return computeNomeMcvipiMix(input as never);
+      }
+      case "dalbavancin-pk-dosing": {
+        const mode = modeOf(input, ["dalba-regimen", "dalba-renal-gate", "dalba-infusion-rate"], "dalba-regimen");
+        if (mode === "dalba-renal-gate") return computeDalbaRenalGate(input as never);
+        if (mode === "dalba-infusion-rate") return computeDalbaInfusion(input as never);
+        return computeDalbaRegimen(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
