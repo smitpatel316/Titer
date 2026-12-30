@@ -666,6 +666,10 @@ import { computeKullbackLeiblerDiscrete } from "../stats/column/kullback-leibler
 import { computeMmdRbfTwoSample } from "../stats/column/mmd-rbf-two-sample";
 import { computeRepliseqElRatio, computeRepliseqPulseLabel, computeRepliseqSphaseFractions } from "./brdu-seq-replication-calc";
 import { computeAztreonamFtMic, computeAztreonamRenalDose, computeAztreonamInfusionMix } from "./aztreonam-renal-pkpd-calc";
+import { computeCochranArmitageExact } from "../stats/column/cochran-armitage-exact";
+import { computeChiSquareDivergence } from "../stats/column/chi-square-divergence";
+import { computeChirpProbeTiling, computeChirpEvenOddQc, computeChirpCrosslinkMix } from "./chrip-seq-rna-chromatin-calc";
+import { computeErtapenemFtMic, computeErtapenemRenalDose, computeErtapenemAlbuminFu } from "./ertapenem-renal-pkpd-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2412,6 +2416,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "mmd-rbf-two-sample": { groupA: [1, 2, 3, 4, 5], groupB: [5, 6, 7, 8, 9] },
   "brdu-seq-replication-calc": { mode: "repliseq-el-ratio", earlyReads: 400, lateReads: 100 },
   "aztreonam-renal-pkpd": { mode: "aztreonam-ft-mic", doseG: 2, intervalHr: 8, infusionHr: 2, crclMlMin: 70, weightKg: 70, micMgL: 4 },
+  "cochran-armitage-exact": { rows: [{ score: 0, cases: 5, controls: 45 }, { score: 1, cases: 12, controls: 38 }, { score: 2, cases: 22, controls: 28 }, { score: 3, cases: 30, controls: 20 }] },
+  "chi-square-divergence": { distP: [10, 20, 30, 40], distQ: [40, 30, 20, 10] },
+  "chrip-seq-rna-chromatin": { mode: "chirp-probe-tiling", rnaLengthNt: 2000 },
+  "ertapenem-renal-pkpd": { mode: "ertapenem-ft-mic", doseMg: 1000, intervalHr: 24, infusionHr: 0.5, crclMlMin: 60, weightKg: 70, micMgL: 0.5 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4593,6 +4601,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "aztreonam-renal-dose") return computeAztreonamRenalDose(input as never);
         if (mode === "aztreonam-infusion-mix") return computeAztreonamInfusionMix(input as never);
         return computeAztreonamFtMic(input as never);
+      }
+      case "cochran-armitage-exact": return computeCochranArmitageExact(input as never);
+      case "chi-square-divergence": return computeChiSquareDivergence(input as never);
+      case "chrip-seq-rna-chromatin": {
+        const mode = modeOf(input, ["chirp-probe-tiling", "chirp-even-odd-qc", "chirp-crosslink-mix"], "chirp-probe-tiling");
+        if (mode === "chirp-even-odd-qc") return computeChirpEvenOddQc(input as never);
+        if (mode === "chirp-crosslink-mix") return computeChirpCrosslinkMix(input as never);
+        return computeChirpProbeTiling(input as never);
+      }
+      case "ertapenem-renal-pkpd": {
+        const mode = modeOf(input, ["ertapenem-ft-mic", "ertapenem-renal-dose", "ertapenem-albumin-fu"], "ertapenem-ft-mic");
+        if (mode === "ertapenem-renal-dose") return computeErtapenemRenalDose(input as never);
+        if (mode === "ertapenem-albumin-fu") return computeErtapenemAlbuminFu(input as never);
+        return computeErtapenemFtMic(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
