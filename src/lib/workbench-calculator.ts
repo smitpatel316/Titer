@@ -646,6 +646,10 @@ import { computeRoystonMvnNormality } from "../stats/column/royston-mvn-normalit
 import { computeBhattacharyyaDistance } from "../stats/column/bhattacharyya-distance-calc";
 import { computeGroPausingIndex, computeGroRunonRxn, computeGroAntisenseRatio } from "./gro-seq-nascent-rna-calc";
 import { computePiptazoFtMic, computePiptazoRenalDose, computePiptazoInfusionRate } from "./piperacillin-tazo-pkpd-calc";
+import { computeGehanBreslowWilcoxon } from "../stats/column/gehan-breslow-wilcoxon";
+import { computeHellingerDistance } from "../stats/column/hellinger-distance-calc";
+import { computeRipFoldEnrichment, computeRipPctInput, computeRipBeadAntibody } from "./rip-seq-rna-ip-calc";
+import { computeFlucytosinePeakCheck, computeFlucytosineRenalInterval, computeFlucytosineWeightDose } from "./flucytosine-tdm-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2372,6 +2376,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "bhattacharyya-distance-calc": { groupA: [10.0, 10.5, 11.2, 10.8, 11.0], groupB: [13.0, 13.4, 12.8, 13.6, 13.1] },
   "gro-seq-nascent-rna": { mode: "gro-pausing-index", promoterRpkm: 18, bodyRpkm: 4 },
   "piperacillin-tazo-pkpd": { mode: "piptazo-ft-mic", doseG: 4.5, intervalHr: 8, infusionHr: 4, crclMlMin: 80, weightKg: 70, micMgL: 16 },
+  "gehan-breslow-wilcoxon": { rows: [{ time: 2, status: 1, group: 0 }, { time: 4, status: 1, group: 0 }, { time: 5, status: 1, group: 0 }, { time: 6, status: 0, group: 0 }, { time: 8, status: 1, group: 1 }, { time: 10, status: 1, group: 1 }, { time: 12, status: 0, group: 1 }, { time: 14, status: 1, group: 1 }] },
+  "hellinger-distance-calc": { distP: [10, 20, 30, 40], distQ: [40, 30, 20, 10] },
+  "rip-seq-rna-ip-calc": { mode: "rip-fold-enrichment", ipSignal: 80, iggSignal: 10 },
+  "flucytosine-tdm-pk": { mode: "flucytosine-peak-check", peakMgL: 55 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4483,6 +4491,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "piptazo-renal-dose") return computePiptazoRenalDose(input as never);
         if (mode === "piptazo-infusion-rate") return computePiptazoInfusionRate(input as never);
         return computePiptazoFtMic(input as never);
+      }
+      case "gehan-breslow-wilcoxon": return computeGehanBreslowWilcoxon(input as never);
+      case "hellinger-distance-calc": return computeHellingerDistance(input as never);
+      case "rip-seq-rna-ip-calc": {
+        const mode = modeOf(input, ["rip-fold-enrichment", "rip-pct-input", "rip-bead-antibody"], "rip-fold-enrichment");
+        if (mode === "rip-pct-input") return computeRipPctInput(input as never);
+        if (mode === "rip-bead-antibody") return computeRipBeadAntibody(input as never);
+        return computeRipFoldEnrichment(input as never);
+      }
+      case "flucytosine-tdm-pk": {
+        const mode = modeOf(input, ["flucytosine-peak-check", "flucytosine-renal-interval", "flucytosine-weight-dose"], "flucytosine-peak-check");
+        if (mode === "flucytosine-renal-interval") return computeFlucytosineRenalInterval(input as never);
+        if (mode === "flucytosine-weight-dose") return computeFlucytosineWeightDose(input as never);
+        return computeFlucytosinePeakCheck(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
