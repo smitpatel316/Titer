@@ -41,6 +41,9 @@ export function computeLampPrimerMastermix(input: {
   const loopUl = 0.1 * ratio * scale; // each of LF & LB
   const totalVol = volPerRxn * scale;
   const waterUl = totalVol - 2 * (fipBipUl + f3B3Ul + loopUl);
+  if (![fipBipUl, f3B3Ul, loopUl, waterUl].every(Number.isFinite)) {
+    return { ok: false, error: "Inputs are too extreme to represent the primer mix (overflow)." };
+  }
   if (waterUl < 0) {
     return { ok: false, error: "Primer stock volumes exceed total primer mix volume." };
   }
@@ -89,6 +92,9 @@ export function computeLampBstReactionSetup(input: {
   const primer10xUl = (rxnVolUl / 10) * scale;
   const waterUl = (rxnVolUl - rxnVolUl / 2 - rxnVolUl / 10 - templateUl) * scale;
   const totalUl = rxnVolUl * scale;
+  if (![mastermix2xUl, primer10xUl, waterUl, totalUl].every(Number.isFinite)) {
+    return { ok: false, error: "Inputs are too extreme to represent the reaction setup (overflow)." };
+  }
 
   const tableData: TableData = {
     columns: [`LAMP Bst Setup (${nReactions} rxn + ${overagePct}%)`, "Volume (µL)"],
@@ -126,6 +132,9 @@ export function computeLampColorimetricLod(input: {
   }
   const neededConc = target / templateUl;
   const stockDilutionFactor = stock / neededConc;
+  if (!Number.isFinite(neededConc) || !Number.isFinite(stockDilutionFactor)) {
+    return { ok: false, error: "Inputs are too extreme to represent the LOD dilution (overflow)." };
+  }
   if (stockDilutionFactor < 1) {
     return { ok: false, error: "Stock concentration is lower than required LOD target copies/µL." };
   }

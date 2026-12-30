@@ -27,6 +27,9 @@ export function computePfgeSwitchTime(input: {
   // Standard CHEF empirical scaling (~0.055 s/kb at 6 V/cm, 120 deg, 14 C)
   const initialSwitchSec = 0.055 * minSizeKb;
   const finalSwitchSec = 0.055 * maxSizeKb;
+  if (!Number.isFinite(initialSwitchSec) || !Number.isFinite(finalSwitchSec)) {
+    return { ok: false, error: "Size window is too extreme to represent switch times (overflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["PFGE CHEF Switch Ramp", "Value"],
@@ -67,6 +70,9 @@ export function computePfgeAgarosePlugCells(input: {
   const agaroseUl = plugVolUl / 2;
   const totalCells = targetCellsPerPlug;
   const requiredStockUl = (totalCells / stockConcCellsMl) * 1000;
+  if (!Number.isFinite(requiredStockUl) || !Number.isFinite(cellSuspUl)) {
+    return { ok: false, error: "Inputs are too extreme to represent the plug setup (overflow)." };
+  }
   if (requiredStockUl > cellSuspUl * 20) {
     return { ok: false, error: "Cell stock too dilute; pellet and resuspend before embedding." };
   }
@@ -77,6 +83,9 @@ export function computePfgeAgarosePlugCells(input: {
       ["Cell Suspension (in plug)", `${cellSuspUl.toFixed(1)} µL`],
       ["2% Low-Melt Agarose", `${agaroseUl.toFixed(1)} µL`],
       ["Equivalent Stock Volume", `${requiredStockUl.toFixed(1)} µL`],
+      ...(requiredStockUl > cellSuspUl
+        ? [["Preparation", `Pellet ${requiredStockUl.toFixed(1)} µL of stock and resuspend in ${cellSuspUl.toFixed(1)} µL before mixing`] as [string, string]]
+        : []),
     ],
   };
 
@@ -102,6 +111,9 @@ export function computePfgeFieldGradient(input: {
     return { ok: false, error: "Require gradient in (0, 15] V/cm and electrode gap > 0 cm." };
   }
   const voltageV = targetGradientVCm * electrodeGapCm;
+  if (!Number.isFinite(voltageV)) {
+    return { ok: false, error: "Electrode gap is too extreme to represent the voltage (overflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["PFGE Electric Field Gradient", "Value"],

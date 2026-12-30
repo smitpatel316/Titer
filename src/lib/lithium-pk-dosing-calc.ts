@@ -62,6 +62,9 @@ export function computeLithiumMaintenanceDose(input: {
   // 300 mg Li2CO3 = 8.12 mEq Li+
   const dailyMeq = (targetCssMeqL * lithiumClLDay) / F;
   const dailyLi2co3Mg = dailyMeq * (300 / 8.12);
+  if (!Number.isFinite(dailyMeq) || !Number.isFinite(dailyLi2co3Mg)) {
+    return { ok: false, error: "Inputs are too extreme to represent the maintenance dose (overflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["Lithium Carbonate Maintenance", "Value"],
@@ -97,6 +100,9 @@ export function computeLithiumSteadyStateCss(input: {
   }
   const dailyMeq = dailyLi2co3Mg * (8.12 / 300);
   const predictedCssMeqL = (F * dailyMeq) / lithiumClLDay;
+  if (!Number.isFinite(dailyMeq) || !Number.isFinite(predictedCssMeqL)) {
+    return { ok: false, error: "Inputs are too extreme to represent predicted Css (overflow)." };
+  }
   const therapeuticTier =
     predictedCssMeqL < 0.6
       ? "Subtherapeutic (<0.6 mEq/L)"

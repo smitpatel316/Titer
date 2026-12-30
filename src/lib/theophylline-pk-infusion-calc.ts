@@ -35,6 +35,9 @@ export function computeTheophyllineLoadingDose(input: {
   const vdL = 0.5 * weightKg;
   const theophyllineLoadMg = (targetMgL - currentMgL) * vdL;
   const aminophyllineLoadMg = theophyllineLoadMg / 0.8;
+  if (![vdL, theophyllineLoadMg, aminophyllineLoadMg].every(Number.isFinite)) {
+    return { ok: false, error: "Weight is too extreme to represent the loading dose (overflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["Theophylline Loading Dose", "Value"],
@@ -73,6 +76,9 @@ export function computeTheophyllineInfusionRate(input: {
   const clearanceLHr = (smoker ? 0.064 : 0.04) * weightKg;
   const theophyllineMgHr = targetCssMgL * clearanceLHr;
   const aminophyllineMgHr = theophyllineMgHr / 0.8;
+  if (![clearanceLHr, theophyllineMgHr, aminophyllineMgHr].every(Number.isFinite)) {
+    return { ok: false, error: "Weight is too extreme to represent the infusion rate (overflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["Theophylline IV Infusion", "Value"],
@@ -100,6 +106,9 @@ export function computeAminophyllineSaltConv(input: {
     return { ok: false, error: "Require aminophylline mass >= 0 mg." };
   }
   const theophyllineMg = aminophyllineMg * 0.8;
+  if (!Number.isFinite(theophyllineMg)) {
+    return { ok: false, error: "Mass is too extreme to represent the conversion (overflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["Aminophylline Salt Conversion", "Value"],

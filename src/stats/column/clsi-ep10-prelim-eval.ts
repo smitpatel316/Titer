@@ -73,6 +73,9 @@ export function computeClsiEp10PrelimEval(input: {
     for (let i = 0; i < 10; i++) {
       const lvl = EP10_LEVELS[i];
       const err = row[i] - targetOf[lvl];
+      if (!Number.isFinite(err)) {
+        return { ok: false, error: `Run ${r + 1}, pos ${i + 1}: error vs target is too extreme to represent (overflow).` };
+      }
       diffs[lvl].push(err);
       posX.push(i + 1);
       posErr.push(err);
@@ -82,21 +85,24 @@ export function computeClsiEp10PrelimEval(input: {
     lAfterL.push(row[6]);
   }
 
-  const mean = (arr: number[]) => arr.reduce((s, v) => s + v, 0) / arr.length;
+  const mean = (arr: number[]) => arr.reduce((s, v) => s + v / arr.length, 0);
   const biasLow = mean(diffs.L);
   const biasMid = mean(diffs.M);
   const biasHigh = mean(diffs.H);
   const carryoverLow = mean(lAfterH) - mean(lAfterL);
 
-  // Linear drift slope of error vs position 1..10
+  // Linear drift slope of error vs position 1..10, with errors demeaned
+  // within level so level-specific bias is not mistaken for drift.
+  const levelMeanErr = { L: biasLow, M: biasMid, H: biasHigh } as const;
+  const demeanedErr = posErr.map((e, i) => e - levelMeanErr[EP10_LEVELS[i % 10]]);
   const xBar = mean(posX);
-  const eBar = mean(posErr);
+  const eBar = mean(demeanedErr);
   let sxx = 0;
   let sxe = 0;
   for (let i = 0; i < posX.length; i++) {
     const dx = posX[i] - xBar;
     sxx += dx * dx;
-    sxe += dx * (posErr[i] - eBar);
+    sxe += dx * (demeanedErr[i] - eBar);
   }
   const driftSlopePerPos = sxx > 0 ? sxe / sxx : 0;
 
@@ -109,6 +115,9 @@ export function computeClsiEp10PrelimEval(input: {
     dfWithin += diffs[lvl].length - 1;
   }
   const repeatabilitySd = dfWithin > 0 ? Math.sqrt(ssWithin / dfWithin) : 0;
+  if (![biasLow, biasMid, biasHigh, carryoverLow, driftSlopePerPos, repeatabilitySd].every(Number.isFinite)) {
+    return { ok: false, error: "Values are too extreme to represent the EP10 statistics (overflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["CLSI EP10 Prelim Metric", "Value", "Note"],
