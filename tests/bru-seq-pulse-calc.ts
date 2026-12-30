@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import { computeBruBeadCapture, computeBruElongationIndex, computeBruPulseMix } from "../src/lib/bru-seq-pulse-calc";
+const m = computeBruPulseMix({ cultureMl: 10 });
+assert.equal(m.ok, true);
+assert.equal(m.volumeUl, 200);
+const b = computeBruBeadCapture({ rnaUg: 50 });
+assert.equal(b.ok, true);
+assert.equal(b.beadUl, 500);
+assert.equal(b.rnaUl, 200);
+const e = computeBruElongationIndex({ waveFrontKb: 60, chaseMin: 30 });
+assert.equal(e.ok, true);
+assert.equal(e.rateKbMin, 2);
+assert.equal(computeBruElongationIndex({ waveFrontKb: 10, chaseMin: 30, baselineKb: 15 }).ok, false);
+console.log("ok   bru-seq-pulse-calc tests passed");

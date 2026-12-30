@@ -522,6 +522,10 @@ import { AlphaDivergenceDiscretePanel } from "./alpha-divergence-discrete-panel"
 import { Chao1RichnessEstimatorPanel } from "./chao1-richness-estimator-panel";
 import { SlamSeqT2cDialog } from "./slam-seq-t2c-dialog";
 import { MicafunginPkDosingDialog } from "./micafungin-pk-dosing-dialog";
+import { RenyiDivergenceDiscretePanel } from "./renyi-divergence-discrete-panel";
+import { MorisitaHornOverlapPanel } from "./morisita-horn-overlap-panel";
+import { BruSeqPulseDialog } from "./bru-seq-pulse-dialog";
+import { AnidulafunginPkDosingDialog } from "./anidulafungin-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1218,6 +1222,10 @@ export function LabWorkbenchDialog({
         return <AlphaDivergenceDiscretePanel onCreateTable={createTable("Alpha Divergence")} />;
       case "chao1-richness-estimator":
         return <Chao1RichnessEstimatorPanel onCreateTable={createTable("Chao1 Richness")} />;
+      case "renyi-divergence-discrete":
+        return <RenyiDivergenceDiscretePanel onCreateTable={createTable("Renyi Divergence")} />;
+      case "morisita-horn-overlap":
+        return <MorisitaHornOverlapPanel onCreateTable={createTable("Morisita-Horn")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3028,6 +3036,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "micafungin-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Micafungin PK")}
+      />
+      <BruSeqPulseDialog
+        open={openDialogId === "bru-seq-pulse-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Bru-seq RNA")}
+      />
+      <AnidulafunginPkDosingDialog
+        open={openDialogId === "anidulafungin-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Anidulafungin PK")}
       />
     </>
   );

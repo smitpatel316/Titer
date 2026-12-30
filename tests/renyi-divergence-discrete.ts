@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import { computeRenyiDivergenceDiscrete, parseRenyiDivText } from "../src/stats/column/renyi-divergence-discrete";
+const p = parseRenyiDivText("10 20 30 40\n25 25 25 25");
+assert.equal(p.ok, true);
+const r2 = computeRenyiDivergenceDiscrete({ ...p, alpha: 2 });
+assert.equal(r2.ok, true);
+assert.ok(r2.dAlphaNats > 0 && r2.bhattacharyyaDiv > 0 && r2.maxDivergence > 0);
+const r1 = computeRenyiDivergenceDiscrete({ ...p, alpha: 1 });
+assert.equal(r1.ok, true);
+assert.ok(r1.dAlphaNats > 0);
+const rSame = computeRenyiDivergenceDiscrete({ distP: [1, 3], distQ: [2, 6], alpha: 2 });
+assert.equal(rSame.ok, true);
+assert.equal(rSame.dAlphaNats, 0);
+assert.equal(parseRenyiDivText("1 2\n1 0").ok, false);
+console.log("ok   renyi-divergence-discrete tests passed");

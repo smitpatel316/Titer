@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import { computeMorisitaHornOverlap, parseMorisitaHornText } from "../src/stats/column/morisita-horn-overlap";
+const p = parseMorisitaHornText("10 20 30 40\n12 18 32 38");
+assert.equal(p.ok, true);
+const r = computeMorisitaHornOverlap(p);
+assert.equal(r.ok, true);
+assert.ok(r.overlap > 0.99 && r.overlap <= 1);
+const rSame = computeMorisitaHornOverlap({ sampleA: [1, 2, 3], sampleB: [10, 20, 30] });
+assert.equal(rSame.ok, true);
+assert.equal(rSame.overlap, 1);
+const rDisj = computeMorisitaHornOverlap({ sampleA: [10, 0], sampleB: [0, 10] });
+assert.equal(rDisj.ok, true);
+assert.equal(rDisj.overlap, 0);
+assert.equal(parseMorisitaHornText("0 0\n1 2").ok, false);
+console.log("ok   morisita-horn-overlap tests passed");

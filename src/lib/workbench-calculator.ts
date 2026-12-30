@@ -682,6 +682,10 @@ import { computeAlphaDivergenceDiscrete } from "../stats/column/alpha-divergence
 import { computeChao1Richness } from "../stats/column/chao1-richness-estimator";
 import { computeSlam4suMix, computeSlamIaaAlkylation, computeSlamT2cHalflife } from "./slam-seq-t2c-calc";
 import { computeMicafunginDose, computeMicafunginInfusion, computeMicafunginAucMic } from "./micafungin-pk-dosing-calc";
+import { computeRenyiDivergenceDiscrete } from "../stats/column/renyi-divergence-discrete";
+import { computeMorisitaHornOverlap } from "../stats/column/morisita-horn-overlap";
+import { computeBruPulseMix, computeBruBeadCapture, computeBruElongationIndex } from "./bru-seq-pulse-calc";
+import { computeAnidulafunginDose, computeAnidulafunginInfusion, computeAnidulafunginAucMic } from "./anidulafungin-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2444,6 +2448,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "chao1-richness-estimator": { counts: [1, 1, 1, 1, 2, 2, 5, 12, 28] },
   "slam-seq-t2c-calc": { mode: "slam-4su-mix", cultureMl: 10 },
   "micafungin-pk-dosing": { mode: "micafungin-indication-dose", weightKg: 70 },
+  "renyi-divergence-discrete": { distP: [10, 20, 30, 40], distQ: [25, 25, 25, 25], alpha: 2 },
+  "morisita-horn-overlap": { sampleA: [10, 20, 30, 40], sampleB: [12, 18, 32, 38] },
+  "bru-seq-pulse-calc": { mode: "bru-pulse-mix", cultureMl: 10 },
+  "anidulafungin-pk-dosing": { mode: "anidulafungin-dose", indication: "candidemia" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4681,6 +4689,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "micafungin-infusion-rate") return computeMicafunginInfusion(input as never);
         if (mode === "micafungin-auc-mic") return computeMicafunginAucMic(input as never);
         return computeMicafunginDose(input as never);
+      }
+      case "renyi-divergence-discrete": return computeRenyiDivergenceDiscrete(input as never);
+      case "morisita-horn-overlap": return computeMorisitaHornOverlap(input as never);
+      case "bru-seq-pulse-calc": {
+        const mode = modeOf(input, ["bru-pulse-mix", "bru-bead-capture", "bru-elongation-index"], "bru-pulse-mix");
+        if (mode === "bru-bead-capture") return computeBruBeadCapture(input as never);
+        if (mode === "bru-elongation-index") return computeBruElongationIndex(input as never);
+        return computeBruPulseMix(input as never);
+      }
+      case "anidulafungin-pk-dosing": {
+        const mode = modeOf(input, ["anidulafungin-dose", "anidulafungin-infusion-rate", "anidulafungin-auc-mic"], "anidulafungin-dose");
+        if (mode === "anidulafungin-infusion-rate") return computeAnidulafunginInfusion(input as never);
+        if (mode === "anidulafungin-auc-mic") return computeAnidulafunginAucMic(input as never);
+        return computeAnidulafunginDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

@@ -5234,6 +5234,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Echinocandin adult/pediatric indication dosing, infusion pump rate, and AUC24/MIC target check.",
     keywords: ["micafungin", "echinocandin", "antifungal", "auc", "mic", "infusion", "pk"],
   },
+  {
+    id: "renyi-divergence-discrete",
+    title: "Rényi Divergence",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Rényi divergence D_α(P‖Q) with KL limit, Bhattacharyya distance, and max-divergence D_∞.",
+    keywords: ["renyi", "divergence", "kl", "bhattacharyya", "alpha", "discrete"],
+  },
+  {
+    id: "morisita-horn-overlap",
+    title: "Morisita–Horn Overlap",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Scale-invariant Morisita–Horn community and repertoire overlap index (0–1) with dissimilarity and tier.",
+    keywords: ["morisita", "horn", "overlap", "similarity", "repertoire", "ecology"],
+  },
+  {
+    id: "bru-seq-pulse-calc",
+    title: "Bru-seq Nascent RNA Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Bru-seq bromouridine pulse mix, anti-BrdU bead capture ratio, and nascent elongation index.",
+    keywords: ["bru", "bruseq", "brdu", "nascent", "elongation", "bead", "transcription"],
+  },
+  {
+    id: "anidulafungin-pk-dosing",
+    title: "Anidulafungin PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Echinocandin loading/maintenance dosing, infusion rate cap (<=1.1 mg/min), and AUC24/MIC check.",
+    keywords: ["anidulafungin", "echinocandin", "antifungal", "infusion", "auc", "mic", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
