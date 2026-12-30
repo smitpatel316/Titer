@@ -706,6 +706,10 @@ import { computeGiniSimpson } from "../stats/column/gini-simpson-index";
 import { computeChebyshevDistance } from "../stats/column/chebyshev-distance-calc";
 import { computeOxbsOxidationMix, computeOxbs5hmcSubtract, computeOxbsEfficiencyQc } from "./oxbs-seq-5mc-calc";
 import { computeClindaDose, computeClindaIvConc, computeClindaInfusionRate } from "./clindamycin-pk-dosing-calc";
+import { computeOchiaiSimilarity } from "../stats/column/ochiai-similarity-index";
+import { computeKulczynskiSimilarity } from "../stats/column/kulczynski-similarity-calc";
+import { computeRrbsMspiDigest, computeRrbsSizeWindow, computeRrbsBsQc } from "./rrbs-seq-digest-calc";
+import { computeTigeRegimen, computeTigeInfusionRate, computeTigeFaucMic } from "./tigecycline-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2492,6 +2496,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "chebyshev-distance-calc": { vecA: [1, 2, 3], vecB: [1, 5, 2] },
   "oxbs-seq-5mc-calc": { mode: "oxbs-oxidation-mix", nSamples: 10 },
   "clindamycin-pk-dosing": { mode: "clinda-dose", weightKg: 70 },
+  "ochiai-similarity-index": { sampleA: [1, 1, 0, 1], sampleB: [1, 0, 1, 1] },
+  "kulczynski-similarity-calc": { sampleA: [10, 20, 0], sampleB: [10, 10, 20] },
+  "rrbs-seq-digest-calc": { mode: "rrbs-mspi-digest", dnaNg: 1000 },
+  "tigecycline-pk-dosing": { mode: "tige-regimen", modeName: "standard" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4813,6 +4821,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "clinda-iv-conc") return computeClindaIvConc(input as never);
         if (mode === "clinda-infusion-rate") return computeClindaInfusionRate(input as never);
         return computeClindaDose(input as never);
+      }
+      case "ochiai-similarity-index": return computeOchiaiSimilarity(input as never);
+      case "kulczynski-similarity-calc": return computeKulczynskiSimilarity(input as never);
+      case "rrbs-seq-digest-calc": {
+        const mode = modeOf(input, ["rrbs-mspi-digest", "rrbs-size-window", "rrbs-bs-qc"], "rrbs-mspi-digest");
+        if (mode === "rrbs-size-window") return computeRrbsSizeWindow(input as never);
+        if (mode === "rrbs-bs-qc") return computeRrbsBsQc(input as never);
+        return computeRrbsMspiDigest(input as never);
+      }
+      case "tigecycline-pk-dosing": {
+        const mode = modeOf(input, ["tige-regimen", "tige-infusion-rate", "tige-fauc-mic"], "tige-regimen");
+        if (mode === "tige-infusion-rate") return computeTigeInfusionRate(input as never);
+        if (mode === "tige-fauc-mic") return computeTigeFaucMic(input as never);
+        return computeTigeRegimen(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

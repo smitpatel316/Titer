@@ -1004,6 +1004,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/chebyshev-distance-calc.ts:parseChebyshevText": "one pasted panel table/list",
   "src/lib/oxbs-seq-5mc-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/clindamycin-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/ochiai-similarity-index.ts:parseOchiaiText": "one pasted panel table/list",
+  "src/stats/column/kulczynski-similarity-calc.ts:parseKulczynskiText": "one pasted panel table/list",
+  "src/lib/rrbs-seq-digest-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/tigecycline-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeKulczynskiSimilarity, parseKulczynskiText } from "../src/stats/column/kulczynski-similarity-calc";
+const p = parseKulczynskiText("10 20 0\n10 10 20");
+assert.equal(p.ok, true);
+const r = computeKulczynskiSimilarity(p);
+assert.equal(r.ok, true);
+assert.ok(Math.abs(r.quantKulc - 0.5 * (20/30 + 20/40)) < 1e-9);
+assert.ok(Math.abs(r.binaryKulc - 5 / 6) < 1e-9);
+assert.equal(parseKulczynskiText("0 0\n1 2").ok, false);
+console.log("ok   kulczynski-similarity-calc tests passed");
