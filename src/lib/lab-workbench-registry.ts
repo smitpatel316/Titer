@@ -4562,6 +4562,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "mTOR inhibitor weight-based loading/maintenance starting dose, proportional trough adjustment, and steady-state washout days.",
     keywords: ["sirolimus", "everolimus", "mtor", "trough", "tdm", "washout", "steady-state", "pk"],
   },
+  {
+    id: "spearman-footrule-rank",
+    title: "Spearman Footrule Rank Test",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Diaconis-Graham Spearman footrule L1 rank-order discrepancy metric, normalized similarity, exact expectation/variance, and normal z-test.",
+    keywords: ["spearman", "footrule", "rank", "discrepancy", "diaconis", "graham", "concordance", "qc"],
+  },
+  {
+    id: "clsi-ep29-traceability",
+    title: "CLSI EP29 Uncertainty Budget",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "CLSI EP29-A measurement uncertainty budget combining u_Rw, u_cal, and u_bias into expanded U and % of TEa.",
+    keywords: ["clsi", "ep29", "uncertainty", "budget", "traceability", "tea", "rss", "quality"],
+  },
+  {
+    id: "crispr-prime-peg-rna-calc",
+    title: "CRISPR Prime Editing pegRNA",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Prime editing pegRNA PBS/RTT length and Tm estimator, PE3 nicking guide distance check, and plasmid mass stoichiometry.",
+    keywords: ["crispr", "prime", "pegrna", "pbs", "rtt", "pe3", "nick", "molecular"],
+  },
+  {
+    id: "voriconazole-cyp2c19-pk",
+    title: "Voriconazole CYP2C19 PK & TDM",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Voriconazole weight-based loading/maintenance dosing, proportional trough adjustment (1-5.5 mg/L), and Child-Pugh hepatic reduction.",
+    keywords: ["voriconazole", "cyp2c19", "trough", "tdm", "hepatic", "child-pugh", "pk", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(
