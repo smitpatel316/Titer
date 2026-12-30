@@ -5586,6 +5586,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Nitrofurantoin Macrobid/Macrodantin regimens, CrCl >=30 safety gate, and urine/MIC ratio.",
     keywords: ["nitrofurantoin", "macrobid", "uti", "renal", "crcl", "pk"],
   },
+  {
+    id: "fisher-alpha-diversity",
+    title: "Fisher's Alpha Diversity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Fisher's log-series alpha solved via bisection on S = alpha ln(1 + N/alpha) with SE and x parameter.",
+    keywords: ["fisher", "alpha", "log-series", "diversity", "richness", "ecology"],
+  },
+  {
+    id: "chao2-incidence-richness",
+    title: "Chao2 Incidence Richness",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Chao2 incidence-based richness estimator with bias-corrected Q2=0 fallback and log-normal 95% CI.",
+    keywords: ["chao2", "incidence", "richness", "uniques", "duplicates", "qc"],
+  },
+  {
+    id: "iclip-seq-cdna-calc",
+    title: "iCLIP-seq cDNA Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "iCLIP 254 nm UV crosslink time, L3 linker ligation master mix, and cDNA unique-read complexity QC.",
+    keywords: ["iclip", "uv254", "l3-linker", "cdna", "rbp", "clip-seq"],
+  },
+  {
+    id: "fosfomycin-uti-pk",
+    title: "Fosfomycin UTI PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Fosfomycin oral/IV regimens, CrCl-tiered IV interval gate, and urine Cmax/MIC ratio.",
+    keywords: ["fosfomycin", "uti", "cystitis", "renal", "crcl", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

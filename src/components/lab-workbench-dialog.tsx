@@ -566,6 +566,10 @@ import { RarefactionExpectedRichnessPanel } from "./rarefaction-expected-richnes
 import { Jackknife1RichnessEstPanel } from "./jackknife1-richness-est-panel";
 import { EclipSeqInputDialog } from "./eclip-seq-input-dialog";
 import { NitrofurantoinRenalPkDialog } from "./nitrofurantoin-renal-pk-dialog";
+import { FisherAlphaDiversityPanel } from "./fisher-alpha-diversity-panel";
+import { Chao2IncidenceRichnessPanel } from "./chao2-incidence-richness-panel";
+import { IclipSeqCdnaDialog } from "./iclip-seq-cdna-dialog";
+import { FosfomycinUtiPkDialog } from "./fosfomycin-uti-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1306,6 +1310,10 @@ export function LabWorkbenchDialog({
         return <RarefactionExpectedRichnessPanel onCreateTable={createTable("Hurlbert Rarefaction")} />;
       case "jackknife1-richness-est":
         return <Jackknife1RichnessEstPanel onCreateTable={createTable("Jackknife-1")} />;
+      case "fisher-alpha-diversity":
+        return <FisherAlphaDiversityPanel onCreateTable={createTable("Fisher's Alpha")} />;
+      case "chao2-incidence-richness":
+        return <Chao2IncidenceRichnessPanel onCreateTable={createTable("Chao2 Richness")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3226,6 +3234,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "nitrofurantoin-renal-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Nitrofurantoin PK")}
+      />
+      <IclipSeqCdnaDialog
+        open={openDialogId === "iclip-seq-cdna-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("iCLIP cDNA")}
+      />
+      <FosfomycinUtiPkDialog
+        open={openDialogId === "fosfomycin-uti-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Fosfomycin PK")}
       />
     </>
   );

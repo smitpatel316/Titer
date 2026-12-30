@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import { computeIclipCircQc, computeIclipL3Ligation, computeIclipUv254 } from "../src/lib/iclip-seq-cdna-calc";
+const uv = computeIclipUv254({ targetMjCm2: 150, irradianceMwCm2: 5 });
+assert.equal(uv.ok, true);
+assert.ok(Math.abs(uv.exposureSec - 30) < 1e-9);
+assert.equal(computeIclipUv254({ targetMjCm2: 0 }).ok, false);
+const lig = computeIclipL3Ligation({ nSamples: 4, overage: 1.1 });
+assert.equal(lig.ok, true);
+assert.ok(Math.abs(lig.totalUl - 88) < 1e-9);
+const qc = computeIclipCircQc({ uniqueReads: 420000, totalReads: 1000000 });
+assert.equal(qc.ok, true);
+assert.ok(Math.abs(qc.uniquePct - 42) < 1e-9);
+assert.equal(computeIclipCircQc({ uniqueReads: 1200, totalReads: 1000 }).ok, false);
+console.log("ok   iclip-seq-cdna-calc tests passed");

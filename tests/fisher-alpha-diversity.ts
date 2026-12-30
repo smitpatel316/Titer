@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeFisherAlpha, parseFisherAlphaText } from "../src/stats/column/fisher-alpha-diversity";
+const p = parseFisherAlphaText("40 20 10 5 3 2");
+assert.equal(p.ok, true);
+const r = computeFisherAlpha({ counts: [40, 20, 10, 5, 3, 2] });
+assert.equal(r.ok, true);
+assert.ok(Math.abs(r.alpha * Math.log1p(r.totalN / r.alpha) - r.sObs) < 1e-8);
+assert.ok(r.xParam > 0 && r.xParam < 1 && r.seAlpha > 0);
+assert.equal(computeFisherAlpha({ counts: [1, 1, 1, 1] }).ok, false);
+assert.equal(parseFisherAlphaText("10 20 x").ok, false);
+console.log("ok   fisher-alpha-diversity tests passed");

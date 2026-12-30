@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import { computeFosfoRegimen, computeFosfoRenalGate, computeFosfoUrineMic } from "../src/lib/fosfomycin-uti-pk-calc";
+const r1 = computeFosfoRegimen({ regimen: "oral_single" });
+assert.equal(r1.ok, true);
+assert.equal(r1.doseG, 3);
+const g1 = computeFosfoRenalGate({ crclMlMin: 35 });
+assert.equal(g1.ok, true);
+assert.equal(g1.ivIntervalHr, 12);
+const g2 = computeFosfoRenalGate({ crclMlMin: 5 });
+assert.equal(g2.ok, true);
+assert.equal(g2.ivIntervalHr, null);
+const u = computeFosfoUrineMic({ urinePeakMgL: 2000, micMgL: 64 });
+assert.equal(u.ok, true);
+assert.ok(Math.abs(u.ratio - 31.25) < 1e-9);
+assert.equal(computeFosfoRenalGate({ crclMlMin: -1 }).ok, false);
+console.log("ok   fosfomycin-uti-pk-calc tests passed");

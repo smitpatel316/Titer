@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import { computeChao2Richness, parseChao2Text } from "../src/stats/column/chao2-incidence-richness";
+const p = parseChao2Text("20 6 2 10");
+assert.equal(p.ok, true);
+const r = computeChao2Richness({ sObs: 20, q1: 6, q2: 2, nSamples: 10 });
+assert.equal(r.ok, true);
+assert.ok(Math.abs(r.chao2 - 28.1) < 1e-9);
+assert.ok(Math.abs(r.chao2Bc - 24.5) < 1e-9);
+assert.equal(r.usedBcFallback, false);
+assert.ok(r.ciLow >= 20 && r.ciHigh >= r.chao2Bc);
+const z = computeChao2Richness({ sObs: 10, q1: 4, q2: 0, nSamples: 5 });
+assert.equal(z.ok, true);
+assert.equal(z.usedBcFallback, true);
+assert.ok(Math.abs(z.chao2Bc - 14.8) < 1e-9);
+assert.equal(computeChao2Richness({ sObs: 5, q1: 4, q2: 3, nSamples: 5 }).ok, false);
+console.log("ok   chao2-incidence-richness tests passed");
