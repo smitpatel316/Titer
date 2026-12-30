@@ -1,0 +1,21 @@
+import { useMemo, useState } from "react";
+import { Dialog } from "../ui/dialog";
+import { Button } from "../ui/controls";
+import type { TableData } from "../store/types";
+import { computeTtseq4suPulse, computeTtseqHalflifeRatio, computeTtseqSynthesisRate, parseStrictFinite } from "../lib/tt-seq-nascent-calc";
+type Tab = "ttseq-4su-pulse" | "ttseq-synthesis-rate" | "ttseq-halflife-ratio";
+export function TtSeqNascentDialog({ open, onClose, onCreateTable }: { open: boolean; onClose: () => void; onCreateTable?: (table: TableData) => void }) {
+  const [tab, setTab] = useState<Tab>("ttseq-4su-pulse");
+  const [ml, setMl] = useState("10"); const [nr, setNr] = useState("500"); const [pm, setPm] = useState("5"); const [kb, setKb] = useState("10"); const [tot, setTot] = useState("200"); const [nas, setNas] = useState("50");
+  const pRes = useMemo(() => { const v = parseStrictFinite(ml); return v === null ? { ok: false as const, error: "Volume must be finite." } : computeTtseq4suPulse({ cultureMl: v }); }, [ml]);
+  const sRes = useMemo(() => { const a = parseStrictFinite(nr), b = parseStrictFinite(pm), c = parseStrictFinite(kb); return a === null || b === null || c === null ? { ok: false as const, error: "Inputs must be finite." } : computeTtseqSynthesisRate({ nascentReads: a, pulseMin: b, geneKb: c }); }, [nr, pm, kb]);
+  const hRes = useMemo(() => { const a = parseStrictFinite(tot), b = parseStrictFinite(nas), c = parseStrictFinite(pm); return a === null || b === null || c === null ? { ok: false as const, error: "Inputs must be finite." } : computeTtseqHalflifeRatio({ totalRpkm: a, nascentRpkm: b, pulseMin: c }); }, [tot, nas, pm]);
+  const active = tab === "ttseq-4su-pulse" ? pRes : tab === "ttseq-synthesis-rate" ? sRes : hRes;
+  return (<Dialog open={open} onClose={onClose} title="TT-seq Nascent RNA"><div className="flex flex-col gap-3 text-small">
+    <div className="flex gap-1">{([["ttseq-4su-pulse", "4sU"], ["ttseq-synthesis-rate", "Synthesis"], ["ttseq-halflife-ratio", "Half-Life"]] as [Tab, string][]).map(([id, label]) => (<button key={id} type="button" data-testid={`tt-tab-${id}`} onClick={() => setTab(id)} className={`rounded border px-2 py-1 text-xs ${tab === id ? "border-accent bg-accent text-white" : "border-separator bg-control text-secondary"}`}>{label}</button>))}</div>
+    {tab === "ttseq-4su-pulse" && <input data-testid="tt-ml" value={ml} onChange={(e) => setMl(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 font-mono text-primary" />}
+    {tab === "ttseq-synthesis-rate" && <div className="grid grid-cols-3 gap-2"><input value={nr} onChange={(e) => setNr(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 font-mono text-primary" /><input value={pm} onChange={(e) => setPm(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 font-mono text-primary" /><input value={kb} onChange={(e) => setKb(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 font-mono text-primary" /></div>}
+    {tab === "ttseq-halflife-ratio" && <div className="grid grid-cols-3 gap-2"><input value={tot} onChange={(e) => setTot(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 font-mono text-primary" /><input value={nas} onChange={(e) => setNas(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 font-mono text-primary" /><input value={pm} onChange={(e) => setPm(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 font-mono text-primary" /></div>}
+    {!active.ok ? <div role="alert" data-testid="tt-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div> : (<><div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="tt-output">{tab === "ttseq-4su-pulse" && pRes.ok && `4sU=${pRes.volumeUl.toFixed(0)} µL`}{tab === "ttseq-synthesis-rate" && sRes.ok && `Rate=${sRes.readsPerMinKb.toFixed(1)}`}{tab === "ttseq-halflife-ratio" && hRes.ok && `t1/2=${hRes.halfLifeMin.toFixed(1)} m`}</div>{onCreateTable && <Button data-testid="tt-insert-btn" onClick={() => onCreateTable(active.tableData)}>Insert Table</Button>}</>)}
+  </div></Dialog>);
+}
