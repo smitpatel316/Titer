@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeCageCapEfficiency, computeCagePromoterWidth, computeCageTssEnrichment } from "../src/lib/cageseq-tss-enrichment-calc";
+const t = computeCageTssEnrichment({ promoterDensity: 25, bgDensity: 4 });
+assert.equal(t.ok && t.qcPass, true);
+const c = computeCageCapEfficiency({ cappedRnaNg: 45, inputRnaNg: 100 });
+assert.equal(c.ok && Math.abs(c.recoveryPct - 45) < 1e-9, true);
+const w = computeCagePromoterWidth({ q10Pos: 102, q90Pos: 108 });
+assert.equal(w.ok && w.shapeClass, "Sharp (<10 bp)");
+assert.equal(computeCageCapEfficiency({ cappedRnaNg: 120, inputRnaNg: 100 }).ok, false);
+console.log("ok   cageseq-tss-enrichment-calc tests passed");

@@ -5010,6 +5010,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "First-line TB 2-hr/6-hr peak target check, delayed absorption flag, and adult weight bands.",
     keywords: ["isoniazid", "rifampin", "inh", "rif", "tuberculosis", "tdm", "peak"],
   },
+  {
+    id: "jensen-shannon-divergence",
+    title: "Jensen–Shannon Divergence",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Symmetric Jensen–Shannon divergence (bits/nats) and JS distance metric.",
+    keywords: ["jensen", "shannon", "divergence", "entropy", "distribution", "metric"],
+  },
+  {
+    id: "clsi-ep33-drift-verify",
+    title: "CLSI EP33 Drift Verify",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Analytical drift verification via OLS slope per run, total drift %, and pass/fail verdict.",
+    keywords: ["clsi", "ep33", "drift", "verify", "slope", "stability", "qc"],
+  },
+  {
+    id: "cageseq-tss-enrichment",
+    title: "CAGE-seq TSS Enrichment QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "CAGE-seq TSS enrichment fold, cap-capture recovery %, and promoter IQW width.",
+    keywords: ["cageseq", "tss", "promoter", "cap", "iqw", "enrichment", "rna"],
+  },
+  {
+    id: "ceftazidime-avibactam-pk",
+    title: "Ceftazidime-Avibactam PK/PD",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "CAZ-AVI fT > MIC %, CrCl renal dosing band, and free avibactam trough check.",
+    keywords: ["ceftazidime", "avibactam", "cazavi", "pkpd", "mic", "renal", "trough"],
+  },
 ];
 
 export function searchWorkbenchTools(

@@ -494,6 +494,10 @@ import { Wasserstein1dDistancePanel } from "./wasserstein-1d-distance-panel";
 import { ClsiEp20ErrorBudgetPanel } from "./clsi-ep20-error-budget-panel";
 import { ProSeqRunonDialog } from "./pro-seq-runon-dialog";
 import { IsoniazidRifampinTdmDialog } from "./isoniazid-rifampin-tdm-dialog";
+import { JensenShannonDivergencePanel } from "./jensen-shannon-divergence-panel";
+import { ClsiEp33DriftVerifyPanel } from "./clsi-ep33-drift-verify-panel";
+import { CageseqTssEnrichmentDialog } from "./cageseq-tss-enrichment-dialog";
+import { CeftazidimeAvibactamPkDialog } from "./ceftazidime-avibactam-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1162,6 +1166,10 @@ export function LabWorkbenchDialog({
         return <Wasserstein1dDistancePanel onCreateTable={createTable("Wasserstein-1D")} />;
       case "clsi-ep20-error-budget":
         return <ClsiEp20ErrorBudgetPanel onCreateTable={createTable("CLSI EP20 Budget")} />;
+      case "jensen-shannon-divergence":
+        return <JensenShannonDivergencePanel onCreateTable={createTable("Jensen-Shannon")} />;
+      case "clsi-ep33-drift-verify":
+        return <ClsiEp33DriftVerifyPanel onCreateTable={createTable("CLSI EP33 Drift")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2902,6 +2910,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "isoniazid-rifampin-tdm"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("TB TDM")}
+      />
+      <CageseqTssEnrichmentDialog
+        open={openDialogId === "cageseq-tss-enrichment"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CAGE-seq QC")}
+      />
+      <CeftazidimeAvibactamPkDialog
+        open={openDialogId === "ceftazidime-avibactam-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CAZ-AVI PK")}
       />
     </>
   );
