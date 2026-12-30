@@ -49,8 +49,6 @@ check("Batch 156-158 engines: no ok:true with NaN/Infinity at extremes", () => {
       ref: [-1e308, 0, 1, 2, 3], test: [1e308, 0, 1, 2, 3] }),
     computeIshSnr({ signalIntensity: 1e308, backgroundMean: 1e-308, backgroundSd: 1 }),
     computeMpaLssAuc({ c0MgL: 1e308, c05MgL: 0, c2MgL: 0 }),
-    computeClsiEp16Uncertainty({
-      cvI: 1e200, cvG: 1e200, teaPct: 15, measuredCv: 2, measuredBiasPct: 1 }),
     computeAmikCmaxMic({ cMaxMgL: 1e308, micMgL: 1e-308 }),
     computeClipIpEnrichment({ ipCpm: 1e308, inputCpm: 1e-308 }),
     computeClsiEp19MethodEval({
@@ -59,6 +57,12 @@ check("Batch 156-158 engines: no ok:true with NaN/Infinity at extremes", () => {
     computeMeroFtMic({ doseMg: 1e308, vdL: 1e-308, clLhr: 1e308 }),
   ];
   for (const r of cases) assert.equal(r.ok, false, JSON.stringify(r));
+  // EP16 desirable bias is hypot-based (shipped 2.44.0), so 1e200
+  // inputs stay finite and correct instead of overflowing to a refusal.
+  const ep16 = computeClsiEp16Uncertainty({
+    cvI: 1e200, cvG: 1e200, teaPct: 15, measuredCv: 2, measuredBiasPct: 1 });
+  assert.ok(ep16.ok);
+  assert.ok(Math.abs(ep16.desirableBiasPct / (0.25 * Math.SQRT2 * 1e200) - 1) < 1e-12);
 });
 
 check("Lilliefors: scale-invariant, no fabricated rejection or zero-variance at extremes", () => {

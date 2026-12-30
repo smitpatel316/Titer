@@ -67,7 +67,11 @@ export function computeScTargetLoadCells(input: {
     return { ok: false, error: "Require target cells > 0, capture efficiency in (0, 1], stock > 0 cells/µL." };
   }
   // Sweep195: volume must match the whole-cell count actually displayed.
-  const cellsToLoad = Math.ceil(targetRecovered / eff);
+  // Sweep196 (CodeRabbit): 21/0.7 = 30.000000000000004 in floating point;
+  // shave a relative 1e-12 before ceil so exact quotients stay exact
+  // while genuine fractions (>>1e-12 relative above an integer) round up.
+  const quotient = targetRecovered / eff;
+  const cellsToLoad = Math.ceil(quotient * (1 - 1e-12));
   const stockVolUl = cellsToLoad / stockConcPerUl;
 
   const tableData: TableData = {

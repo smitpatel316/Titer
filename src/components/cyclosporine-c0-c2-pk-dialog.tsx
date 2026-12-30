@@ -126,7 +126,7 @@ export function CyclosporineC0C2PkDialog({
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="csa-output">
             {tab === "csa-weight-dose" && wtRes.ok && <span>Daily={wtRes.totalDailyMg.toFixed(0)} mg</span>}
-            {tab === "csa-c2-absorption-adj" && adjRes.ok && <span>New={adjRes.newDailyMg.toFixed(0)} mg</span>}
+            {tab === "csa-c2-absorption-adj" && adjRes.ok && <span>New={adjRes.newDailyMg.toFixed(0)} mg{adjRes.warning ? ` — Warning: ${adjRes.warning}` : ""}</span>}
             {tab === "csa-auc04-c2-proxy" && aucRes.ok && <span>AUC={aucRes.estimatedAuc04.toFixed(0)}</span>}
           </div>
         )}

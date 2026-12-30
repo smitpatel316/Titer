@@ -59,10 +59,20 @@ export function computeClsiC28PartitionHarris(input: {
   }
   const n1 = x.length;
   const n2 = y.length;
-  const m1 = x.reduce((s, v) => s + v, 0) / n1;
-  const m2 = y.reduce((s, v) => s + v, 0) / n2;
-  const v1 = x.reduce((s, v) => s + (v - m1) * (v - m1), 0) / (n1 - 1);
-  const v2 = y.reduce((s, v) => s + (v - m2) * (v - m2), 0) / (n2 - 1);
+  // Sweep196 (CodeRabbit): z and SD ratio are scale-invariant; normalize
+  // both groups by a common magnitude before squaring, and detect
+  // constant subgroups from the observations (rounding noise otherwise
+  // gives them a tiny nonzero variance and a fabricated huge z).
+  const scale = [...x, ...y].reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  const stats = (g: number[]) => {
+    const scaled = scale > 0 ? g.map((v) => v / scale) : g;
+    if (g.every((v) => v === g[0])) return { mean: scaled[0], variance: 0 };
+    const mean = scaled.reduce((s, v) => s + v, 0) / g.length;
+    const variance = scaled.reduce((s, v) => s + (v - mean) * (v - mean), 0) / (g.length - 1);
+    return { mean, variance };
+  };
+  const { mean: m1, variance: v1 } = stats(x);
+  const { mean: m2, variance: v2 } = stats(y);
   const s1 = Math.sqrt(v1);
   const s2 = Math.sqrt(v2);
   const se = Math.sqrt(v1 / n1 + v2 / n2);

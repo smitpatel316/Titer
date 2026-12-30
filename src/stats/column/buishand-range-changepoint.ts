@@ -63,8 +63,15 @@ export function computeBuishandRangeChangepoint(input: {
     return { ok: false, error: "All observations must be finite numbers." };
   }
   const n = values.length;
-  const mean = values.reduce((s, v) => s + v, 0) / n;
-  const sPop = Math.sqrt(values.reduce((s, v) => s + (v - mean) * (v - mean), 0) / n);
+  // Sweep196 (CodeRabbit): Q/R are scale-invariant; normalize by max
+  // |value| before squaring so tiny/huge scales keep full precision.
+  const scale = values.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  if (scale === 0) {
+    return { ok: false, error: "Series has zero variance; Buishand range statistic is undefined." };
+  }
+  const scaled = values.map((v) => v / scale);
+  const mean = scaled.reduce((s, v) => s + v, 0) / n;
+  const sPop = Math.sqrt(scaled.reduce((s, v) => s + (v - mean) * (v - mean), 0) / n);
   if (sPop === 0) { // scale-invariant: no absolute pivot
     return { ok: false, error: "Series has zero variance; Buishand range statistic is undefined." };
   }
@@ -74,7 +81,7 @@ export function computeBuishandRangeChangepoint(input: {
   let maxAbs = -1;
   let changeIndex = 1;
   for (let i = 0; i < n; i++) {
-    cum += values[i] - mean;
+    cum += scaled[i] - mean;
     if (cum < minS) minS = cum;
     if (cum > maxS) maxS = cum;
     if (i < n - 1 && Math.abs(cum) > maxAbs) {
@@ -90,8 +97,8 @@ export function computeBuishandRangeChangepoint(input: {
   const rCrit05 = interpCrit(n, R_CRIT_05);
   const rCrit01 = interpCrit(n, R_CRIT_01);
 
-  const preMean = values.slice(0, changeIndex).reduce((s, v) => s + v, 0) / changeIndex;
-  const postMean = values.slice(changeIndex).reduce((s, v) => s + v, 0) / (n - changeIndex);
+  const preMean = scale * (scaled.slice(0, changeIndex).reduce((s, v) => s + v, 0) / changeIndex);
+  const postMean = scale * (scaled.slice(changeIndex).reduce((s, v) => s + v, 0) / (n - changeIndex));
 
   const sigTier =
     rStat > rCrit01 || qStat > qCrit01

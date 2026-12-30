@@ -86,11 +86,16 @@ export function computeUfhAntiXaTitration(input: {
     deltaPerKg = -3;
     action = "Hold 60 min + ↓3 U/kg/hr";
   }
-  const newInfusionUnitsHr = Math.round((currentRateUnitsHr + deltaPerKg * weightKg) / 50) * 50;
+  const unroundedRate = currentRateUnitsHr + deltaPerKg * weightKg;
+  const newInfusionUnitsHr = Math.round(unroundedRate / 50) * 50;
   // Sweep195: do not clamp a decrease to a stopped (0 U/hr) infusion, and do
   // not let nearest-50 rounding silently erase the protocol adjustment.
+  // Sweep196 (CodeRabbit): a positive rate rounding to zero is a rounding
+  // limitation, not an excessive decrease.
   if (newInfusionUnitsHr <= 0) {
-    return { ok: false, error: "Protocol decrease meets or exceeds the current rate; hold and reassess rather than infusing at 0 U/hr." };
+    return { ok: false, error: unroundedRate <= 0
+      ? "Protocol decrease meets or exceeds the current rate; hold and reassess rather than infusing at 0 U/hr."
+      : "Nearest-50 rounding rounds this positive rate to 0 U/hr; adjust by the unrounded delta instead." };
   }
   if (deltaPerKg !== 0 && newInfusionUnitsHr === currentRateUnitsHr) {
     return { ok: false, error: "Nearest-50 rounding erases this anti-Xa adjustment at this weight/rate; adjust by the unrounded delta." };

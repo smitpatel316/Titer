@@ -47,7 +47,8 @@ export function computeCaptureDoublets(input: {
     };
   }
 
-  const cellsToLoad = Math.ceil(targetRecoveredCells / (captureEfficiencyPct / 100));
+  const quotient = targetRecoveredCells / (captureEfficiencyPct / 100);
+  const cellsToLoad = Math.ceil(quotient * (1 - 1e-12)); // exact-quotient FP noise, cf. multiplet calc
   const expectedDoubletPct = (targetRecoveredCells / 1000) * doubletRatePer1kPct;
   if (expectedDoubletPct >= 100) {
     return { ok: false, error: "Linear doublet model exceeds 100% at this loading; reduce target cells or doublet rate (model is only valid well below saturation)." };

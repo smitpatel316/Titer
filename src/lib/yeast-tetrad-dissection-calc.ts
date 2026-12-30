@@ -38,11 +38,11 @@ export function computeTetradMapDistance(input: {
   // flag Perkins distances > 50 cM as not interpretable as a map distance.
   const asymZ = pd + npd > 0 ? (pd - npd) / Math.sqrt(pd + npd) : 0;
   const linkageNote =
-    pd > npd * 2 && asymZ > 1.645
+    (pd > npd * 2 && asymZ > 1.645
       ? "Linked (PD >> NPD)"
-      : mapDistanceCm > 50
-        ? "Unlinked / Distant (Perkins > 50 cM not interpretable)"
-        : "Unlinked / Distant / Inconclusive";
+      : "Unlinked / Distant / Inconclusive") +
+    // Sweep196 (CodeRabbit): >50 cM warning applies even when linked.
+    (mapDistanceCm > 50 ? " (Perkins > 50 cM not interpretable as map distance)" : "");
 
   const tableData: TableData = {
     columns: ["Yeast Tetrad Linkage (Perkins)", "Value"],

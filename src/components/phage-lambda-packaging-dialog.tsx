@@ -25,6 +25,7 @@ export function PhageLambdaPackagingDialog({
   const [plaques, setPlaques] = useState("120");
   const [dil, setDil] = useState("1e6");
   const [dnaUg, setDnaUg] = useState("0.5");
+  const [totalPfu, setTotalPfu] = useState("1.2e9");
   const [cells, setCells] = useState("1e9");
   const [stock, setStock] = useState("1e9");
 
@@ -37,12 +38,14 @@ export function PhageLambdaPackagingDialog({
   }, [plaques, dil]);
 
   const pkgRes = useMemo(() => {
+    // Sweep196 (CodeRabbit): packaging efficiency is total PFU per ug DNA;
+    // the PFU/mL titer from the first tab has the wrong units for it.
     const u = parseStrictFinite(dnaUg);
-    if (!pfuRes.ok) return pfuRes;
-    return u === null
-      ? { ok: false as const, error: "DNA mass must be finite." }
-      : computeLambdaPackagingEfficiency({ totalPfu: pfuRes.pfuPerMl, dnaMassUg: u });
-  }, [dnaUg, pfuRes]);
+    const t = parseStrictFinite(totalPfu);
+    return u === null || t === null
+      ? { ok: false as const, error: "Total PFU and DNA mass must be finite." }
+      : computeLambdaPackagingEfficiency({ totalPfu: t, dnaMassUg: u });
+  }, [dnaUg, totalPfu]);
 
   const moiRes = useMemo(() => {
     const c = parseStrictFinite(cells);
@@ -106,10 +109,16 @@ export function PhageLambdaPackagingDialog({
           </div>
         )}
         {tab === "lambda-packaging-efficiency" && (
-          <label className="flex flex-col gap-1 text-secondary">
-            <span>Packaged DNA Mass (µg)</span>
-            <input value={dnaUg} onChange={(e) => setDnaUg(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
-          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="flex flex-col gap-1 text-secondary">
+              <span>Total PFU Recovered</span>
+              <input data-testid="lam-total-pfu" value={totalPfu} onChange={(e) => setTotalPfu(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+            </label>
+            <label className="flex flex-col gap-1 text-secondary">
+              <span>Packaged DNA Mass (µg)</span>
+              <input value={dnaUg} onChange={(e) => setDnaUg(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+            </label>
+          </div>
         )}
         {tab === "lambda-moi-lysate-prep" && (
           <div className="grid grid-cols-2 gap-2">
