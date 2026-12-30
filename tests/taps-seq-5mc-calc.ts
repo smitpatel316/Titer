@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeTapsBoraneMix, computeTapsCtRate, computeTapsSpikeQc } from "../src/lib/taps-seq-5mc-calc";
+const m = computeTapsBoraneMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 220) < 1e-9);
+const c = computeTapsCtRate({ ctReads: 92, totalReads: 100 });
+assert.equal(c.ok, true); assert.ok(Math.abs(c.ctPct - 92) < 1e-9);
+const s = computeTapsSpikeQc({ convPct: 92 });
+assert.equal(s.ok, true); assert.ok(s.status.startsWith("PASS"));
+assert.equal(computeTapsSpikeQc({ convPct: 120 }).ok, false);
+console.log("ok   taps-seq-5mc-calc tests passed");

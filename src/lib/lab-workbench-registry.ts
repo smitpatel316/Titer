@@ -5970,6 +5970,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Pretomanid BPaL/BPaLM 200 mg daily regimen, tablet count, and ALT/ULN hold gate.",
     keywords: ["pretomanid", "bpal", "bpalm", "mdr-tb", "alt", "pk"],
   },
+  {
+    id: "chord-distance-calc",
+    title: "Orloci Chord Distance",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Orloci (1967) chord distance sqrt(2(1 - cos)) on L2-normalized community vectors.",
+    keywords: ["chord", "orloci", "distance", "cosine", "beta", "ecology"],
+  },
+  {
+    id: "ruzicka-sim-calc",
+    title: "Ruzicka Similarity",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Ruzicka (1958) quantitative Jaccard similarity sum min / sum max and dissimilarity.",
+    keywords: ["ruzicka", "jaccard", "similarity", "quantitative", "ecology", "qc"],
+  },
+  {
+    id: "taps-seq-5mc-calc",
+    title: "TAPS-seq 5mC Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "TAPS-seq pyridine borane reduction mix, C>T conversion %, and 5mC spike-in QC.",
+    keywords: ["taps", "5mc", "borane", "tet", "methylation", "seq"],
+  },
+  {
+    id: "clofazimine-pk-dosing",
+    title: "Clofazimine PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Clofazimine MDR-TB/leprosy regimens, 50 mg capsule count, and QTcF >=500 hold gate.",
+    keywords: ["clofazimine", "mdr-tb", "leprosy", "qtcf", "capsules", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
