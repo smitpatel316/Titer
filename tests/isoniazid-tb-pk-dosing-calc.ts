@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeInhPeakTdm, computeInhSafetyGate, computeInhWeightDose } from "../src/lib/isoniazid-tb-pk-dosing-calc";
+const d = computeInhWeightDose({ weightKg: 60, schedule: "daily" });
+assert.equal(d.ok, true); assert.equal(d.doseMg, 300);
+assert.equal(computeInhWeightDose({ weightKg: 60, schedule: "weekly" }).ok, false);
+const t = computeInhPeakTdm({ c2hUgMl: 4.5 });
+assert.equal(t.ok, true); assert.ok(t.status.startsWith("TARGET"));
+const s = computeInhSafetyGate({ altUln: 1.0, neuropathy: "none" });
+assert.equal(s.ok, true); assert.ok(s.status.startsWith("CONTINUE"));
+assert.equal(computeInhSafetyGate({ altUln: 1.0, neuropathy: "bad" }).ok, false);
+assert.equal(computeInhPeakTdm({ c2hUgMl: 99 }).ok, false);
+console.log("ok   isoniazid-tb-pk-dosing-calc tests passed");

@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computePrpPauseIdx, computePrpRunonMix, computePrpSpikeQc } from "../src/lib/pro-seq-pause-qc-calc";
+const m = computePrpRunonMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 440) < 1e-9);
+const p = computePrpPauseIdx({ promoterDensity: 12, bodyDensity: 3 });
+assert.equal(p.ok, true); assert.ok(Math.abs(p.pausingIndex - 4) < 1e-9); assert.ok(p.status.startsWith("PAUSED"));
+const s = computePrpSpikeQc({ spikeReads: 4, totalReads: 100 });
+assert.equal(s.ok, true); assert.ok(s.status.startsWith("PASS"));
+assert.equal(computePrpSpikeQc({ spikeReads: 150, totalReads: 100 }).ok, false);
+console.log("ok   pro-seq-pause-qc-calc tests passed");

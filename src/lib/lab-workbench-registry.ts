@@ -6418,6 +6418,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Ethambutol 15-25 mg/kg TB dosing, CrCl <30 TIW renal gate, and optic acuity gate.",
     keywords: ["ethambutol", "tb", "renal", "optic", "neuritis", "pk"],
   },
+  {
+    id: "kulczynski-binary-sim",
+    title: "Binary Kulczynski-2 Similarity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Binary Kulczynski-2 similarity 0.5*(a/(a+b) + a/(a+c)) and distance from (a, b, c).",
+    keywords: ["kulczynski", "binary", "similarity", "distance", "presence-absence"],
+  },
+  {
+    id: "braun-blanquet-sim",
+    title: "Braun-Blanquet Similarity",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Braun-Blanquet similarity a/max(a+b,a+c) and Simpson overlap from (a, b, c).",
+    keywords: ["braun-blanquet", "simpson", "overlap", "binary", "similarity"],
+  },
+  {
+    id: "pro-seq-pause-qc",
+    title: "PRO-seq Pausing & Spike-in QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "PRO-seq biotin-NTP run-on mix, promoter-proximal pausing index, and spike-in QC.",
+    keywords: ["pro-seq", "nascent", "pausing", "run-on", "spike-in", "qc"],
+  },
+  {
+    id: "isoniazid-tb-pk-dosing",
+    title: "Isoniazid TB PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Isoniazid 5 mg/kg / 900 mg TIW TB dosing, NAT2 peak TDM (3-6 µg/mL), and ALT/neuropathy gate.",
+    keywords: ["isoniazid", "inh", "nat2", "tb", "tdm", "pyridoxine", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

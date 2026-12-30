@@ -670,6 +670,10 @@ import { YuleYColligationPanel } from "./yule-y-colligation-panel";
 import { SokalSneath2SimPanel } from "./sokal-sneath2-sim-panel";
 import { AtacMitoQcCalcDialog } from "./atac-mito-qc-calc-dialog";
 import { EthambutolTbPkDosingDialog } from "./ethambutol-tb-pk-dosing-dialog";
+import { KulczynskiBinarySimPanel } from "./kulczynski-binary-sim-panel";
+import { BraunBlanquetSimPanel } from "./braun-blanquet-sim-panel";
+import { ProSeqPauseQcDialog } from "./pro-seq-pause-qc-dialog";
+import { IsoniazidTbPkDosingDialog } from "./isoniazid-tb-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1514,6 +1518,10 @@ export function LabWorkbenchDialog({
         return <YuleYColligationPanel onCreateTable={createTable("Yule's Y")} />;
       case "sokal-sneath2-sim":
         return <SokalSneath2SimPanel onCreateTable={createTable("Sokal-Sneath-2")} />;
+      case "kulczynski-binary-sim":
+        return <KulczynskiBinarySimPanel onCreateTable={createTable("Binary Kulczynski-2")} />;
+      case "braun-blanquet-sim":
+        return <BraunBlanquetSimPanel onCreateTable={createTable("Braun-Blanquet")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3694,6 +3702,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "ethambutol-tb-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Ethambutol TB PK")}
+      />
+      <ProSeqPauseQcDialog
+        open={openDialogId === "pro-seq-pause-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("PRO-seq QC")}
+      />
+      <IsoniazidTbPkDosingDialog
+        open={openDialogId === "isoniazid-tb-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Isoniazid TB PK")}
       />
     </>
   );
