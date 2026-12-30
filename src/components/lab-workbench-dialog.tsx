@@ -634,6 +634,10 @@ import { HornOverlapIndexPanel } from "./horn-overlap-index-panel";
 import { SoergelDistanceCalcPanel } from "./soergel-distance-calc-panel";
 import { DipSeq5hmcDialog } from "./dip-seq-5hmc-dialog";
 import { TerizidonePkDosingDialog } from "./terizidone-pk-dosing-dialog";
+import { KulczynskiDistCalcPanel } from "./kulczynski-dist-calc-panel";
+import { MountfordSimCalcPanel } from "./mountford-sim-calc-panel";
+import { SmfSeqFootprintDialog } from "./smf-seq-footprint-dialog";
+import { CapreomycinPkDosingDialog } from "./capreomycin-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1442,6 +1446,10 @@ export function LabWorkbenchDialog({
         return <HornOverlapIndexPanel onCreateTable={createTable("Horn Overlap")} />;
       case "soergel-distance-calc":
         return <SoergelDistanceCalcPanel onCreateTable={createTable("Soergel Distance")} />;
+      case "kulczynski-dist-calc":
+        return <KulczynskiDistCalcPanel onCreateTable={createTable("Kulczynski Dist")} />;
+      case "mountford-sim-calc":
+        return <MountfordSimCalcPanel onCreateTable={createTable("Mountford Sim")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3532,6 +3540,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "terizidone-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Terizidone PK")}
+      />
+      <SmfSeqFootprintDialog
+        open={openDialogId === "smf-seq-footprint-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("SMF-seq")}
+      />
+      <CapreomycinPkDosingDialog
+        open={openDialogId === "capreomycin-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Capreomycin PK")}
       />
     </>
   );

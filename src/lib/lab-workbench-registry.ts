@@ -6130,6 +6130,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Terizidone 10-15 mg/kg MDR-TB dosing, CrCl renal gate, and peak TDM.",
     keywords: ["terizidone", "mdr-tb", "crcl", "tdm", "pk", "dosing"],
   },
+  {
+    id: "kulczynski-dist-calc",
+    title: "Kulczynski Dissimilarity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Quantitative Kulczynski dissimilarity 1 - 0.5*(min/A + min/B) between vectors.",
+    keywords: ["kulczynski", "dissimilarity", "distance", "community", "overlap"],
+  },
+  {
+    id: "mountford-sim-calc",
+    title: "Mountford Similarity",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Mountford (1962) similarity index solved numerically from counts (a, b, j).",
+    keywords: ["mountford", "similarity", "presence-absence", "species", "index"],
+  },
+  {
+    id: "smf-seq-footprint-calc",
+    title: "SMF-seq Footprinting",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Single-molecule footprinting M.CviPI mix, GpC/CpG methylation %, and co-occupancy QC.",
+    keywords: ["smf", "footprinting", "cvipi", "gpc", "methylation", "qc"],
+  },
+  {
+    id: "capreomycin-pk-dosing",
+    title: "Capreomycin PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Capreomycin 15 mg/kg IM/IV dosing, CrCl interval adjustment, and K+/auditory gate.",
+    keywords: ["capreomycin", "mdr-tb", "crcl", "potassium", "ototoxicity", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

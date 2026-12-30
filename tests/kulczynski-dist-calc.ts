@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeKulczynskiDist, parseKulczynskiDistText } from "../src/stats/column/kulczynski-dist-calc";
+assert.equal(parseKulczynskiDistText("10 20 30\n10 20 30").ok, true);
+const eq = computeKulczynskiDist({ groupA: [10, 20, 30], groupB: [10, 20, 30] });
+assert.equal(eq.ok, true); assert.ok(Math.abs(eq.kulczynskiDist) < 1e-12); assert.ok(Math.abs(eq.kulczynskiSim - 1) < 1e-12);
+const d = computeKulczynskiDist({ groupA: [1, 0], groupB: [0, 1] });
+assert.equal(d.ok, true); assert.ok(Math.abs(d.kulczynskiDist - 1) < 1e-12);
+const sc = computeKulczynskiDist({ groupA: [1e307, 2e307], groupB: [1e307, 2e307] });
+assert.equal(sc.ok, true); assert.ok(Math.abs(sc.kulczynskiDist) < 1e-12);
+assert.equal(computeKulczynskiDist({ groupA: [0, 0], groupB: [1, 2] }).ok, false);
+console.log("ok   kulczynski-dist-calc tests passed");

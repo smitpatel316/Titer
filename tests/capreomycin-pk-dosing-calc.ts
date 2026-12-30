@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeCapRenalGate, computeCapSafetyGate, computeCapWeightDose } from "../src/lib/capreomycin-pk-dosing-calc";
+const w = computeCapWeightDose({ weightKg: 60 });
+assert.equal(w.ok, true); assert.ok(Math.abs(w.doseMg - 900) < 1e-9);
+const r = computeCapRenalGate({ crcl: 80 });
+assert.equal(r.ok, true); assert.ok(r.interval.startsWith("DAILY"));
+const s = computeCapSafetyGate({ potassiumMeqL: 4.0, auditoryShiftDb: 5 });
+assert.equal(s.ok, true); assert.ok(s.status.startsWith("CONTINUE"));
+assert.equal(computeCapSafetyGate({ potassiumMeqL: 15 }).ok, false);
+console.log("ok   capreomycin-pk-dosing-calc tests passed");

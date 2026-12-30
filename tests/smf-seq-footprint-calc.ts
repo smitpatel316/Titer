@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeSmfCooccQc, computeSmfMethPct, computeSmfMtaseMix } from "../src/lib/smf-seq-footprint-calc";
+const m = computeSmfMtaseMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 220) < 1e-9);
+const p = computeSmfMethPct({ methReads: 62, totalReads: 100 });
+assert.equal(p.ok, true); assert.ok(Math.abs(p.methPct - 62) < 1e-9);
+const q = computeSmfCooccQc({ cooccPct: 35 });
+assert.equal(q.ok, true); assert.ok(q.status.startsWith("PASS"));
+assert.equal(computeSmfCooccQc({ cooccPct: 120 }).ok, false);
+console.log("ok   smf-seq-footprint-calc tests passed");

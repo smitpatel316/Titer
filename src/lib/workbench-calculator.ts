@@ -794,6 +794,10 @@ import { computeHornOverlap } from "../stats/column/horn-overlap-index";
 import { computeSoergelDist } from "../stats/column/soergel-distance-calc";
 import { computeDipLabelMix, computeDipEnrichRatio, computeDipBgQc } from "./dip-seq-5hmc-calc";
 import { computeTrzWeightDose, computeTrzRenalGate, computeTrzPeakTdm } from "./terizidone-pk-dosing-calc";
+import { computeKulczynskiDist } from "../stats/column/kulczynski-dist-calc";
+import { computeMountfordSim } from "../stats/column/mountford-sim-calc";
+import { computeSmfMtaseMix, computeSmfMethPct, computeSmfCooccQc } from "./smf-seq-footprint-calc";
+import { computeCapWeightDose, computeCapRenalGate, computeCapSafetyGate } from "./capreomycin-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2668,6 +2672,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "soergel-distance-calc": { groupA: [10, 20, 30], groupB: [10, 20, 30] },
   "dip-seq-5hmc-calc": { mode: "dip-label-mix", nSamples: 4 },
   "terizidone-pk-dosing": { mode: "trz-weight-dose", weightKg: 60 },
+  "kulczynski-dist-calc": { groupA: [10, 20, 30], groupB: [10, 20, 30] },
+  "mountford-sim-calc": { a: 10, b: 8, j: 4 },
+  "smf-seq-footprint-calc": { mode: "smf-mtase-mix", nSamples: 4 },
+  "capreomycin-pk-dosing": { mode: "cap-weight-dose", weightKg: 60 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5297,6 +5305,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "trz-renal-gate") return computeTrzRenalGate(input as never);
         if (mode === "trz-peak-tdm") return computeTrzPeakTdm(input as never);
         return computeTrzWeightDose(input as never);
+      }
+      case "kulczynski-dist-calc": return computeKulczynskiDist(input as never);
+      case "mountford-sim-calc": return computeMountfordSim(input as never);
+      case "smf-seq-footprint-calc": {
+        const mode = modeOf(input, ["smf-mtase-mix", "smf-meth-pct", "smf-coocc-qc"], "smf-mtase-mix");
+        if (mode === "smf-meth-pct") return computeSmfMethPct(input as never);
+        if (mode === "smf-coocc-qc") return computeSmfCooccQc(input as never);
+        return computeSmfMtaseMix(input as never);
+      }
+      case "capreomycin-pk-dosing": {
+        const mode = modeOf(input, ["cap-weight-dose", "cap-renal-gate", "cap-safety-gate"], "cap-weight-dose");
+        if (mode === "cap-renal-gate") return computeCapRenalGate(input as never);
+        if (mode === "cap-safety-gate") return computeCapSafetyGate(input as never);
+        return computeCapWeightDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
