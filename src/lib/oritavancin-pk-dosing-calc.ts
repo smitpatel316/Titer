@@ -17,6 +17,8 @@ export function computeOritaRegimen(input: { product?: "orbactiv" | "kimyrsa" })
 
 export function computeOritaInfusion(input: { bagMl?: number; hours?: number; product?: "orbactiv" | "kimyrsa" }): Result<{ rateMlHr: number; diluentWarning: string; tableData: TableData }> {
   const p = input?.product ?? "orbactiv";
+  // Sweep196: a product typo must not fall through to the Kimyrsa
+  // diluent branch ("D5W or NS permitted") for an Orbactiv infusion.
   if (p !== "orbactiv" && p !== "kimyrsa") return { ok: false, error: `Unknown product "${String(p)}".` };
   const bag = input?.bagMl ?? (p === "kimyrsa" ? 250 : 1000);
   const hrs = input?.hours ?? (p === "kimyrsa" ? 1 : 3);

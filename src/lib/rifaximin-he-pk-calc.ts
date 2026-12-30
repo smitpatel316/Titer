@@ -14,6 +14,9 @@ export function computeRifaxRegimen(input: { indication?: "td" | "ibs_d" | "he" 
 
 export function computeRifaxCourseTabs(input: { indication?: "td" | "ibs_d" | "he"; days?: number }): Result<{ tablets: number; tableData: TableData }> {
   const ind = input?.indication ?? "ibs_d";
+  // Sweep196: an indication typo must not silently fabricate a
+  // 30-day, 3-tablets/day course (the ternary else), and a
+  // non-string indication must error here, not throw on toUpperCase.
   if (ind !== "td" && ind !== "ibs_d" && ind !== "he") return { ok: false, error: `Unknown indication "${String(ind)}".` };
   const defaultDays = ind === "td" ? 3 : ind === "ibs_d" ? 14 : 30;
   const d = input?.days ?? defaultDays;

@@ -26,6 +26,9 @@ export function computeCeftoloFtMic(input: { doseG: number; intervalHr: number; 
 }
 export function computeCeftoloRenalDose(input: { crclMlMin: number; indication?: "pneumonia" | "cuti" }): Result<{ recommendedRegimen: string; tableData: TableData }> {
   const c = input?.crclMlMin; const ind = input?.indication ?? "pneumonia";
+  // Sweep196: an indication typo must not silently take the cUTI
+  // branch (half the pneumonia dose) via the ternary else.
+  if (ind !== "pneumonia" && ind !== "cuti") return { ok: false, error: `Unknown indication "${String(ind)}".` };
   if (!Number.isFinite(c) || c < 0) return { ok: false, error: "CrCl must be finite and >= 0." };
   if (ind !== "pneumonia" && ind !== "cuti") return { ok: false, error: `Unknown indication "${String(ind)}".` };
   const recommendedRegimen = ind === "pneumonia"
