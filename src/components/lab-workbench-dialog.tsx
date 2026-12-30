@@ -366,6 +366,10 @@ import { ClsiEp07InterferenceBiasPanel } from "./clsi-ep07-interference-bias-pan
 import { LepageLocationScalePanel } from "./lepage-location-scale-panel";
 import { UltrafiltrationMwcoConcDialog } from "./ultrafiltration-mwco-conc-dialog";
 import { PkBiliaryEnterohepaticDialog } from "./pk-biliary-enterohepatic-dialog";
+import { ClsiEp25ReagentStabilityPanel } from "./clsi-ep25-reagent-stability-panel";
+import { CucconiLocationScalePanel } from "./cucconi-location-scale-panel";
+import { CryostatSectionSlidePlanDialog } from "./cryostat-section-slide-plan-dialog";
+import { PkBrainKpUuUnboundDialog } from "./pk-brain-kp-uu-unbound-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -906,6 +910,10 @@ export function LabWorkbenchDialog({
         return <ClsiEp07InterferenceBiasPanel onCreateTable={createTable("CLSI EP07 Interference")} />;
       case "lepage-location-scale":
         return <LepageLocationScalePanel onCreateTable={createTable("Lepage Test")} />;
+      case "clsi-ep25-reagent-stability":
+        return <ClsiEp25ReagentStabilityPanel onCreateTable={createTable("CLSI EP25 Stability")} />;
+      case "cucconi-location-scale":
+        return <CucconiLocationScalePanel onCreateTable={createTable("Cucconi Test")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2326,6 +2334,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pk-biliary-enterohepatic"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Biliary EHR PK")}
+      />
+      <CryostatSectionSlidePlanDialog
+        open={openDialogId === "cryostat-section-slide-plan"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cryostat & Slide Prep")}
+      />
+      <PkBrainKpUuUnboundDialog
+        open={openDialogId === "pk-brain-kp-uu-unbound"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CNS Kp,uu PK")}
       />
     </>
   );

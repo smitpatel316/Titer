@@ -3986,6 +3986,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Enterohepatic recirculation AUC inflation factor, biliary clearance CL_bile, and secondary peak recirculation ratio.",
     keywords: ["biliary", "enterohepatic", "ehr", "recirculation", "clbile", "secondary peak", "pk"],
   },
+  {
+    id: "clsi-ep25-reagent-stability",
+    title: "CLSI EP25 Reagent Stability",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "OLS drift slope, 95% confidence interval, predicted target-time drift, and estimated shelf-life against allowable drift.",
+    keywords: ["clsi", "ep25", "stability", "shelf-life", "drift", "slope", "reagent", "ols"],
+  },
+  {
+    id: "cucconi-location-scale",
+    title: "Cucconi Location-and-Scale Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Nonparametric Cucconi two-sample rank test for joint location and scale shift with asymptotic Exp(1) p-value.",
+    keywords: ["cucconi", "location", "scale", "nonparametric", "two-sample", "rank test", "dispersion"],
+  },
+  {
+    id: "cryostat-section-slide-plan",
+    title: "Cryostat Sectioning & Slide Staining",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Block section and slide count planning, IF/IHC primary antibody working mix, and Coplin jar wash buffer batch volume.",
+    keywords: ["cryostat", "histology", "microtome", "sectioning", "ihc", "immunofluorescence", "slides", "coplin"],
+  },
+  {
+    id: "pk-brain-kp-uu-unbound",
+    title: "CNS Brain Partition Kp & Unbound Kp,uu",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Total brain-to-plasma partition Kp, unbound Kp,uu BBB disposition tier, and CSF-to-unbound-plasma exposure ratio.",
+    keywords: ["cns", "brain", "kpuu", "kp", "bbb", "csf", "unbound", "pk", "partition"],
+  },
 ];
 
 export function searchWorkbenchTools(

@@ -526,6 +526,10 @@ import { computeClsiEp07InterferenceBias } from "../stats/xy/clsi-ep07-interfere
 import { computeLepageLocationScale } from "../stats/column/lepage-location-scale";
 import { computeDiafiltrationExchange, computeFoldConcentration, computeMwcoRetentionSizing } from "./ultrafiltration-mwco-conc-calc";
 import { computeBiliaryClearance, computeEhrFractionAuc, computeSecondaryPeakRecirc } from "./pk-biliary-enterohepatic-calc";
+import { computeClsiEp25ReagentStability } from "../stats/xy/clsi-ep25-reagent-stability";
+import { computeCucconiLocationScale } from "../stats/column/cucconi-location-scale";
+import { computeBlockSectionCount, computeBufferWashBatch, computeSlideAntibodyVolume } from "./cryostat-section-slide-plan-calc";
+import { computeCsfUnboundRatio, computeKpTotalPartition, computeKpuuUnboundBrain } from "./pk-brain-kp-uu-unbound-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2110,6 +2114,14 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "lepage-location-scale": { x: [1, 2, 3, 4, 5, 6], y: [10, 11, 12, 13, 14, 15] },
   "ultrafiltration-mwco-conc": { mode: "fold-concentration", initialVolMl: 10, finalVolMl: 2, initialConcMgMl: 1 },
   "pk-biliary-enterohepatic": { mode: "ehr-fraction-auc", fractionBiliary: 0.5, fractionReabsorbed: 0.5 },
+  "clsi-ep25-reagent-stability": {
+    points: [{ time: 0, response: 100 }, { time: 3, response: 99.5 }, { time: 6, response: 99.1 }, { time: 9, response: 98.4 }, { time: 12, response: 97.9 }],
+    driftLimit: 5,
+    tTarget: 12,
+  },
+  "cucconi-location-scale": { x: [1, 2, 3, 4, 5, 6], y: [10, 11, 12, 13, 14, 15] },
+  "cryostat-section-slide-plan": { mode: "block-section-count", blockDepthUm: 300 },
+  "pk-brain-kp-uu-unbound": { mode: "kp-total-partition", aucBrain: 200, aucPlasma: 100 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3798,6 +3810,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "biliary-clearance") return computeBiliaryClearance(input as never);
         if (mode === "secondary-peak-recirc") return computeSecondaryPeakRecirc(input as never);
         return computeEhrFractionAuc(input as never);
+      }
+      case "clsi-ep25-reagent-stability": return computeClsiEp25ReagentStability(input as never);
+      case "cucconi-location-scale": return computeCucconiLocationScale(input as never);
+      case "cryostat-section-slide-plan": {
+        const mode = modeOf(input, ["block-section-count", "slide-antibody-volume", "buffer-wash-batch"], "block-section-count");
+        if (mode === "slide-antibody-volume") return computeSlideAntibodyVolume(input as never);
+        if (mode === "buffer-wash-batch") return computeBufferWashBatch(input as never);
+        return computeBlockSectionCount(input as never);
+      }
+      case "pk-brain-kp-uu-unbound": {
+        const mode = modeOf(input, ["kp-total-partition", "kpuu-unbound-brain", "csf-unbound-ratio"], "kp-total-partition");
+        if (mode === "kpuu-unbound-brain") return computeKpuuUnboundBrain(input as never);
+        if (mode === "csf-unbound-ratio") return computeCsfUnboundRatio(input as never);
+        return computeKpTotalPartition(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
