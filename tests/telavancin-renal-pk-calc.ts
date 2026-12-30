@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeTelaInfusion, computeTelaRenalGate, computeTelaWeightDose } from "../src/lib/telavancin-renal-pk-calc";
+const w = computeTelaWeightDose({ weightKg: 75 });
+assert.equal(w.ok, true); assert.equal(w.doseMg, 750); assert.equal(w.vials750, 1);
+const g = computeTelaRenalGate({ crclMlMin: 40 });
+assert.equal(g.ok, true); assert.equal(g.mgPerKg, 7.5); assert.equal(g.intervalHr, 24);
+const i = computeTelaInfusion({ bagMl: 250, durationMin: 60 });
+assert.equal(i.ok, true); assert.ok(Math.abs(i.rateMlHr - 250) < 1e-9);
+assert.equal(computeTelaRenalGate({ crclMlMin: -1 }).ok, false);
+console.log("ok   telavancin-renal-pk-calc tests passed");

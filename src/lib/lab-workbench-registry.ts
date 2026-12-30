@@ -5714,6 +5714,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Rifaximin TD, IBS-D, and hepatic encephalopathy regimens, tablet count, and fecal/MIC ratio.",
     keywords: ["rifaximin", "he", "ibs", "fecal", "mic", "pk"],
   },
+  {
+    id: "sheldon-evenness-calc",
+    title: "Sheldon Evenness Index",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Sheldon evenness E = exp(H')/S with Shannon H' and Hill effective numbers N1 and N2.",
+    keywords: ["sheldon", "evenness", "hill", "shannon", "diversity", "ecology"],
+  },
+  {
+    id: "whittaker-beta-div",
+    title: "Whittaker Beta Diversity",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Whittaker multiplicative beta diversity gamma/mean(alpha) - 1 from regional and site richness.",
+    keywords: ["whittaker", "beta", "gamma", "alpha", "diversity", "turnover"],
+  },
+  {
+    id: "psiseq-cmc-calc",
+    title: "Pseudo-seq CMC Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Pseudo-seq CMC modification mix, alkaline reversal buffer, and RT-stop ratio QC.",
+    keywords: ["pseudouridine", "psiseq", "cmc", "epitranscriptomics", "rna", "seq"],
+  },
+  {
+    id: "telavancin-renal-pk",
+    title: "Telavancin Renal PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Telavancin 10 mg/kg weight dosing, CrCl renal adjustment gate, and 60-min infusion rate.",
+    keywords: ["telavancin", "lipoglycopeptide", "renal", "crcl", "infusion", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
