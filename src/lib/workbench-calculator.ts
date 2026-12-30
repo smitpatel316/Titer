@@ -702,6 +702,10 @@ import { computeMargalefMenhinick } from "../stats/column/margalef-menhinick-ric
 import { computeSorensenDiceOverlap } from "../stats/column/sorensen-dice-overlap";
 import { computeEmseqMasterMix, computeEmseqLambdaQc, computeEmseqPuc19Qc } from "./em-seq-conversion-calc";
 import { computeDoxyRegimen, computeDoxyIvConc, computeDoxyFaucMic } from "./doxycycline-pk-dosing-calc";
+import { computeGiniSimpson } from "../stats/column/gini-simpson-index";
+import { computeChebyshevDistance } from "../stats/column/chebyshev-distance-calc";
+import { computeOxbsOxidationMix, computeOxbs5hmcSubtract, computeOxbsEfficiencyQc } from "./oxbs-seq-5mc-calc";
+import { computeClindaDose, computeClindaIvConc, computeClindaInfusionRate } from "./clindamycin-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2484,6 +2488,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "sorensen-dice-overlap": { sampleA: [10, 20, 0, 10], sampleB: [10, 10, 20, 0] },
   "em-seq-conversion-calc": { mode: "emseq-master-mix", nSamples: 10 },
   "doxycycline-pk-dosing": { mode: "doxy-regimen", indication: "adult" },
+  "gini-simpson-index": { counts: [25, 25, 25, 25] },
+  "chebyshev-distance-calc": { vecA: [1, 2, 3], vecB: [1, 5, 2] },
+  "oxbs-seq-5mc-calc": { mode: "oxbs-oxidation-mix", nSamples: 10 },
+  "clindamycin-pk-dosing": { mode: "clinda-dose", weightKg: 70 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4791,6 +4799,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "doxy-iv-conc") return computeDoxyIvConc(input as never);
         if (mode === "doxy-fauc-mic") return computeDoxyFaucMic(input as never);
         return computeDoxyRegimen(input as never);
+      }
+      case "gini-simpson-index": return computeGiniSimpson(input as never);
+      case "chebyshev-distance-calc": return computeChebyshevDistance(input as never);
+      case "oxbs-seq-5mc-calc": {
+        const mode = modeOf(input, ["oxbs-oxidation-mix", "oxbs-5hmc-subtract", "oxbs-efficiency-qc"], "oxbs-oxidation-mix");
+        if (mode === "oxbs-5hmc-subtract") return computeOxbs5hmcSubtract(input as never);
+        if (mode === "oxbs-efficiency-qc") return computeOxbsEfficiencyQc(input as never);
+        return computeOxbsOxidationMix(input as never);
+      }
+      case "clindamycin-pk-dosing": {
+        const mode = modeOf(input, ["clinda-dose", "clinda-iv-conc", "clinda-infusion-rate"], "clinda-dose");
+        if (mode === "clinda-iv-conc") return computeClindaIvConc(input as never);
+        if (mode === "clinda-infusion-rate") return computeClindaInfusionRate(input as never);
+        return computeClindaDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

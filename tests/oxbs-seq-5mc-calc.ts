@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { computeOxbs5hmcSubtract, computeOxbsEfficiencyQc, computeOxbsOxidationMix } from "../src/lib/oxbs-seq-5mc-calc";
+const m = computeOxbsOxidationMix({ nSamples: 10, overagePct: 10 });
+assert.equal(m.ok, true);
+assert.ok(Math.abs(m.oxidantUl - 11) < 1e-9);
+const s = computeOxbs5hmcSubtract({ bsBeta: 0.8, oxbsBeta: 0.55 });
+assert.equal(s.ok, true);
+assert.ok(Math.abs(s.delta5hmc - 0.25) < 1e-9);
+const e = computeOxbsEfficiencyQc({ spike5hmcConvertedPct: 94 });
+assert.equal(e.ok, true);
+assert.equal(e.pass, true);
+assert.equal(computeOxbs5hmcSubtract({ bsBeta: 1.2, oxbsBeta: 0.5 }).ok, false);
+console.log("ok   oxbs-seq-5mc-calc tests passed");

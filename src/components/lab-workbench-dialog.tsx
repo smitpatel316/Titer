@@ -542,6 +542,10 @@ import { MargalefMenhinickRichnessPanel } from "./margalef-menhinick-richness-pa
 import { SorensenDiceOverlapPanel } from "./sorensen-dice-overlap-panel";
 import { EmSeqConversionDialog } from "./em-seq-conversion-dialog";
 import { DoxycyclinePkDosingDialog } from "./doxycycline-pk-dosing-dialog";
+import { GiniSimpsonIndexPanel } from "./gini-simpson-index-panel";
+import { ChebyshevDistanceCalcPanel } from "./chebyshev-distance-calc-panel";
+import { OxbsSeq5mcDialog } from "./oxbs-seq-5mc-dialog";
+import { ClindamycinPkDosingDialog } from "./clindamycin-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1258,6 +1262,10 @@ export function LabWorkbenchDialog({
         return <MargalefMenhinickRichnessPanel onCreateTable={createTable("Margalef-Menhinick")} />;
       case "sorensen-dice-overlap":
         return <SorensenDiceOverlapPanel onCreateTable={createTable("Sorensen-Dice")} />;
+      case "gini-simpson-index":
+        return <GiniSimpsonIndexPanel onCreateTable={createTable("Gini-Simpson")} />;
+      case "chebyshev-distance-calc":
+        return <ChebyshevDistanceCalcPanel onCreateTable={createTable("Chebyshev Distance")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3118,6 +3126,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "doxycycline-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Doxycycline PK")}
+      />
+      <OxbsSeq5mcDialog
+        open={openDialogId === "oxbs-seq-5mc-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("oxBS-seq 5mC")}
+      />
+      <ClindamycinPkDosingDialog
+        open={openDialogId === "clindamycin-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Clindamycin PK")}
       />
     </>
   );

@@ -5394,6 +5394,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Tetracycline adult/pediatric dosing, IV phlebitis concentration check (0.1–1.0 mg/mL), and fAUC24/MIC.",
     keywords: ["doxycycline", "tetracycline", "phlebitis", "fauc", "mic", "pk"],
   },
+  {
+    id: "gini-simpson-index",
+    title: "Gini–Simpson Diversity Index",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Simpson dominance D, Gini–Simpson (1 - D), and inverse Simpson (1 / D) diversity indices.",
+    keywords: ["gini", "simpson", "dominance", "diversity", "inverse", "hill"],
+  },
+  {
+    id: "chebyshev-distance-calc",
+    title: "Chebyshev Distance",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Chebyshev L_infinity peak-coordinate distance, Manhattan L_1 distance, and dominant coordinate.",
+    keywords: ["chebyshev", "linf", "manhattan", "distance", "max", "qc"],
+  },
+  {
+    id: "oxbs-seq-5mc-calc",
+    title: "oxBS-seq 5mC / 5hmC Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "oxBS-seq potassium perruthenate oxidation mix, 5hmC subtraction (BS - oxBS), and spike-in QC.",
+    keywords: ["oxbs", "5mc", "5hmc", "oxidation", "bisulfite", "methylation"],
+  },
+  {
+    id: "clindamycin-pk-dosing",
+    title: "Clindamycin PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Lincosamide adult/pediatric dosing, IV concentration cap (<=18 mg/mL), and rate cap (<=30 mg/min).",
+    keywords: ["clindamycin", "lincosamide", "infusion", "concentration", "pediatric", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

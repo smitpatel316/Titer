@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import { computeClindaDose, computeClindaInfusionRate, computeClindaIvConc } from "../src/lib/clindamycin-pk-dosing-calc";
+const d = computeClindaDose({ weightKg: 70, indication: "adult" });
+assert.equal(d.ok, true);
+assert.equal(d.dailyMg, 1800);
+const p = computeClindaDose({ weightKg: 20, indication: "peds" });
+assert.equal(p.ok, true);
+assert.equal(p.dailyMg, 600);
+const c = computeClindaIvConc({ doseMg: 600, volumeMl: 50 });
+assert.equal(c.ok, true);
+assert.equal(c.withinCap, true);
+const r = computeClindaInfusionRate({ doseMg: 600, durationMin: 30 });
+assert.equal(r.ok, true);
+assert.equal(r.withinCap, true);
+console.log("ok   clindamycin-pk-dosing-calc tests passed");

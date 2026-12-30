@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeGiniSimpson, parseGiniSimpsonText } from "../src/stats/column/gini-simpson-index";
+const p = parseGiniSimpsonText("25 25 25 25");
+assert.equal(p.ok, true);
+const r = computeGiniSimpson(p);
+assert.equal(r.ok, true);
+assert.ok(Math.abs(r.giniSimpson - 0.75) < 1e-9);
+assert.ok(Math.abs(r.inverseSimpson - 4) < 1e-9);
+assert.equal(parseGiniSimpsonText("0 0").ok, false);
+console.log("ok   gini-simpson-index tests passed");
