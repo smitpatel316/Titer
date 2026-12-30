@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeIceAgRate, computeIceCyanoMix, computeIceEditQc } from "../src/lib/inosine-seq-ice-calc";
+const m = computeIceCyanoMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 132) < 1e-9);
+const a = computeIceAgRate({ gReads: 72, totalReads: 200 });
+assert.equal(a.ok, true); assert.ok(Math.abs(a.agPct - 36) < 1e-9);
+const e = computeIceEditQc({ mockAgPct: 36, cePlusAgPct: 8 });
+assert.equal(e.ok, true); assert.ok(Math.abs(e.deltaPct - 28) < 1e-9);
+assert.equal(computeIceAgRate({ gReads: 250, totalReads: 200 }).ok, false);
+console.log("ok   inosine-seq-ice-calc tests passed");

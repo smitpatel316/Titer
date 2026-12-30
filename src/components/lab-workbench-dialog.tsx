@@ -594,6 +594,10 @@ import { MolinariEvennessCalcPanel } from "./molinari-evenness-calc-panel";
 import { WilliamsBetaTurnPanel } from "./williams-beta-turn-panel";
 import { M7gSeqAlkDialog } from "./m7g-seq-alk-dialog";
 import { EravacyclinePkDosingDialog } from "./eravacycline-pk-dosing-dialog";
+import { KvalsethEvennessCalcPanel } from "./kvalseth-evenness-calc-panel";
+import { LennonBetaSimPanel } from "./lennon-beta-sim-panel";
+import { InosineSeqIceDialog } from "./inosine-seq-ice-dialog";
+import { OmadacyclinePkDosingDialog } from "./omadacycline-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1362,6 +1366,10 @@ export function LabWorkbenchDialog({
         return <MolinariEvennessCalcPanel onCreateTable={createTable("Molinari G21")} />;
       case "williams-beta-turn":
         return <WilliamsBetaTurnPanel onCreateTable={createTable("Williams Beta")} />;
+      case "kvalseth-evenness-calc":
+        return <KvalsethEvennessCalcPanel onCreateTable={createTable("Kvalseth Evenness")} />;
+      case "lennon-beta-sim":
+        return <LennonBetaSimPanel onCreateTable={createTable("Lennon Beta")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3352,6 +3360,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "eravacycline-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Eravacycline PK")}
+      />
+      <InosineSeqIceDialog
+        open={openDialogId === "inosine-seq-ice-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ICE-seq Inosine")}
+      />
+      <OmadacyclinePkDosingDialog
+        open={openDialogId === "omadacycline-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Omadacycline PK")}
       />
     </>
   );
