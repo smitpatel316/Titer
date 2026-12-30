@@ -598,6 +598,14 @@ import { computeKlotzNormalScoresScale } from "../stats/column/klotz-normal-scor
 import { computeClsiEp30CommutableCal } from "../stats/column/clsi-ep30-commutable-cal";
 import { computeDnaseTitrationDilution, computeFootprintingSpecificActivity, computeFootprintProtection } from "./dna-footprinting-dnase-calc";
 import { computeMtorStartDose, computeMtorSteadyStateWashout, computeMtorTroughAdjust } from "./sirolimus-everolimus-pk-calc";
+import { computeSpearmanFootrule } from "../stats/column/spearman-footrule-rank";
+import { computeClsiEp29Traceability } from "../stats/column/clsi-ep29-traceability";
+import { computePe3NickDistance, computePegRnaPbsRttTm, computePrimePlasmidRatio } from "./crispr-prime-peg-rna-calc";
+import { computeVoriHepaticChildPugh, computeVoriStartDose, computeVoriTroughAdjust } from "./voriconazole-cyp2c19-pk-calc";
+import { computeAbbeVonNeumannRatio } from "../stats/column/abbe-von-neumann-ratio";
+import { computeBlomqvistBetaMedial } from "../stats/column/blomqvist-beta-medial";
+import { computeCutRunLibraryNm, computeCutRunReactionMix, computeCutRunSpikeInScale } from "./cut-and-run-tag-calc";
+import { computeBuAucAdjust, computeBuCumulativeExposure, computeBuStartDose } from "./busulfan-auc-conditioning-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2276,6 +2284,14 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "clsi-ep30-commutable-cal": { calTarget: 100, calMeasured: 101.2, predFromPatients: 100.5, uCal: 0.4, allowableBias: 2.0 },
   "dna-footprinting-dnase-calc": { mode: "probe-specific-activity", countsCpm: 200000, probeFmol: 100 },
   "sirolimus-everolimus-pk": { mode: "mtor-start-dose", weightKg: 70 },
+  "spearman-footrule-rank": { x: [1, 2, 3, 4, 5, 6, 7, 8], y: [1, 2, 3, 4, 5, 6, 7, 8] },
+  "clsi-ep29-traceability": { uRw: 1.5, uCal: 0.8, uBias: 0.6, tea: 5.0 },
+  "crispr-prime-peg-rna-calc": { mode: "pegrna-pbs-rtt-tm", pbsLen: 13, pbsGcPct: 50, rttLen: 16 },
+  "voriconazole-cyp2c19-pk": { mode: "vori-start-dose", weightKg: 70 },
+  "abbe-von-neumann-ratio": { values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+  "blomqvist-beta-medial": { x: [1, 2, 3, 4, 5, 6, 7, 8], y: [2, 3, 4, 5, 6, 7, 8, 9] },
+  "cut-and-run-tag-calc": { mode: "cutrun-reaction-mix", samples: 8 },
+  "busulfan-auc-conditioning": { mode: "bu-start-dose", weightKg: 70 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4219,6 +4235,34 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "mtor-trough-adjust") return computeMtorTroughAdjust(input as never);
         if (mode === "mtor-steady-state-washout") return computeMtorSteadyStateWashout(input as never);
         return computeMtorStartDose(input as never);
+      }
+      case "spearman-footrule-rank": return computeSpearmanFootrule(input as never);
+      case "clsi-ep29-traceability": return computeClsiEp29Traceability(input as never);
+      case "crispr-prime-peg-rna-calc": {
+        const mode = modeOf(input, ["pegrna-pbs-rtt-tm", "pe3-nick-distance", "prime-plasmid-ratio"], "pegrna-pbs-rtt-tm");
+        if (mode === "pe3-nick-distance") return computePe3NickDistance(input as never);
+        if (mode === "prime-plasmid-ratio") return computePrimePlasmidRatio(input as never);
+        return computePegRnaPbsRttTm(input as never);
+      }
+      case "voriconazole-cyp2c19-pk": {
+        const mode = modeOf(input, ["vori-start-dose", "vori-trough-adjust", "vori-hepatic-child-pugh"], "vori-start-dose");
+        if (mode === "vori-trough-adjust") return computeVoriTroughAdjust(input as never);
+        if (mode === "vori-hepatic-child-pugh") return computeVoriHepaticChildPugh(input as never);
+        return computeVoriStartDose(input as never);
+      }
+      case "abbe-von-neumann-ratio": return computeAbbeVonNeumannRatio(input as never);
+      case "blomqvist-beta-medial": return computeBlomqvistBetaMedial(input as never);
+      case "cut-and-run-tag-calc": {
+        const mode = modeOf(input, ["cutrun-reaction-mix", "cutrun-spikein-scale", "cutrun-library-nm"], "cutrun-reaction-mix");
+        if (mode === "cutrun-spikein-scale") return computeCutRunSpikeInScale(input as never);
+        if (mode === "cutrun-library-nm") return computeCutRunLibraryNm(input as never);
+        return computeCutRunReactionMix(input as never);
+      }
+      case "busulfan-auc-conditioning": {
+        const mode = modeOf(input, ["bu-start-dose", "bu-auc-adjust", "bu-cumulative-exposure"], "bu-start-dose");
+        if (mode === "bu-auc-adjust") return computeBuAucAdjust(input as never);
+        if (mode === "bu-cumulative-exposure") return computeBuCumulativeExposure(input as never);
+        return computeBuStartDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
