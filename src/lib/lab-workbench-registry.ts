@@ -5810,6 +5810,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Eravacycline 1 mg/kg q12h dosing, CYP3A4 inducer adjustment (1.5 mg/kg), and IV infusion rate.",
     keywords: ["eravacycline", "fluorocycline", "cyp3a4", "inducer", "vial", "pk"],
   },
+  {
+    id: "kvalseth-evenness-calc",
+    title: "Kvalseth Odds Evenness",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Kvalseth (1991) odds-measure evenness E_k = (N2 - 1)/(S - 1) from positive abundances.",
+    keywords: ["kvalseth", "evenness", "odds", "hill", "diversity", "ecology"],
+  },
+  {
+    id: "lennon-beta-sim",
+    title: "Lennon Beta Turnover",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Lennon/Simpson pairwise turnover beta_sim = min(b, c)/(a + min(b, c)).",
+    keywords: ["lennon", "beta", "simpson", "turnover", "pairwise", "qc"],
+  },
+  {
+    id: "inosine-seq-ice-calc",
+    title: "ICE-seq Inosine Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "ICE-seq acrylonitrile cyanoethylation mix, A>G conversion rate %, and CE+ erase delta QC.",
+    keywords: ["inosine", "ice-seq", "adar", "editing", "rna", "seq"],
+  },
+  {
+    id: "omadacycline-pk-dosing",
+    title: "Omadacycline PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Omadacycline ABSSSI/CABP IV-PO regimens, 150 mg tablet count, and 4h/2h fasting gate.",
+    keywords: ["omadacycline", "absssi", "cabp", "fasting", "tablets", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

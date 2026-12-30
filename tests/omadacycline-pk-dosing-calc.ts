@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeOmadaCourseTabs, computeOmadaFastingGate, computeOmadaRegimen } from "../src/lib/omadacycline-pk-dosing-calc";
+const r = computeOmadaRegimen({ regimen: "absssi_po_only" });
+assert.equal(r.ok, true); assert.equal(r.loadMg, 450);
+const t = computeOmadaCourseTabs({ totalDays: 7, poOnly: true });
+assert.equal(t.ok, true); assert.equal(t.tablets150, 16);
+const f = computeOmadaFastingGate({ hoursFastPre: 4, hoursFastPost: 2 });
+assert.equal(f.ok, true); assert.equal(f.okWindow, true);
+assert.equal(computeOmadaFastingGate({ hoursFastPre: -1, hoursFastPost: 2 }).ok, false);
+console.log("ok   omadacycline-pk-dosing-calc tests passed");

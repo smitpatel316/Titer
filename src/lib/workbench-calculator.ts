@@ -754,6 +754,10 @@ import { computeMolinariEvenness } from "../stats/column/molinari-evenness-calc"
 import { computeWilliamsBeta } from "../stats/column/williams-beta-turn";
 import { computeM7gRedMix, computeM7gCleavageRate, computeM7gDeltaQc } from "./m7g-seq-alk-calc";
 import { computeEravaDose, computeEravaCypGate, computeEravaInfusion } from "./eravacycline-pk-dosing-calc";
+import { computeKvalsethEvenness } from "../stats/column/kvalseth-evenness-calc";
+import { computeLennonBetaSim } from "../stats/column/lennon-beta-sim";
+import { computeIceCyanoMix, computeIceAgRate, computeIceEditQc } from "./inosine-seq-ice-calc";
+import { computeOmadaRegimen, computeOmadaCourseTabs, computeOmadaFastingGate } from "./omadacycline-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2588,6 +2592,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "williams-beta-turn": { gamma: 24, siteAlphas: [10, 12, 14] },
   "m7g-seq-alk-calc": { mode: "m7g-red-mix", nSamples: 4 },
   "eravacycline-pk-dosing": { mode: "erava-dose", weightKg: 70 },
+  "kvalseth-evenness-calc": { abundances: [10, 10, 10, 10] },
+  "lennon-beta-sim": { aShared: 6, bUnique: 2, cUnique: 4 },
+  "inosine-seq-ice-calc": { mode: "ice-cyano-mix", nSamples: 4 },
+  "omadacycline-pk-dosing": { mode: "omada-regimen", regimen: "absssi_po_only" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5077,6 +5085,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "erava-cyp-gate") return computeEravaCypGate(input as never);
         if (mode === "erava-infusion-rate") return computeEravaInfusion(input as never);
         return computeEravaDose(input as never);
+      }
+      case "kvalseth-evenness-calc": return computeKvalsethEvenness(input as never);
+      case "lennon-beta-sim": return computeLennonBetaSim(input as never);
+      case "inosine-seq-ice-calc": {
+        const mode = modeOf(input, ["ice-cyano-mix", "ice-ag-rate", "ice-edit-qc"], "ice-cyano-mix");
+        if (mode === "ice-ag-rate") return computeIceAgRate(input as never);
+        if (mode === "ice-edit-qc") return computeIceEditQc(input as never);
+        return computeIceCyanoMix(input as never);
+      }
+      case "omadacycline-pk-dosing": {
+        const mode = modeOf(input, ["omada-regimen", "omada-course-tabs", "omada-fasting-gate"], "omada-regimen");
+        if (mode === "omada-course-tabs") return computeOmadaCourseTabs(input as never);
+        if (mode === "omada-fasting-gate") return computeOmadaFastingGate(input as never);
+        return computeOmadaRegimen(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
