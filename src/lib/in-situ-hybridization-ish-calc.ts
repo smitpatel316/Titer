@@ -1,5 +1,6 @@
 // ISH / FISH probe dilution, formamide stringency Tm & SNR (Roadmap D4-262).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -35,11 +36,11 @@ export function computeIshProbeDilution(input: {
   const tableData: TableData = {
     columns: ["ISH / FISH Probe Mix", "Value"],
     rows: [
-      ["Probe Stock Volume", `${probeVolUl.toFixed(2)} µL`],
-      ["Hybridization Buffer", `${bufferVolUl.toFixed(2)} µL`],
+      ["Probe Stock Volume", `${probeVolUl.toPrecision(4)} µL`],
+      ["Hybridization Buffer", `${bufferVolUl.toPrecision(4)} µL`],
     ],
   };
-  return { ok: true, probeVolUl, bufferVolUl, tableData };
+  return finiteOk({ ok: true, probeVolUl, bufferVolUl, tableData });
 }
 
 export interface IshTmResult {
@@ -57,15 +58,17 @@ export function computeIshFormamideTm(input: {
     return { ok: false, error: "Require finite base Tm and formamide % in [0, 100]." };
   }
   const effectiveTmC = baseTmC - 0.65 * formamidePct;
-  const washTmC = effectiveTmC + 2;
+  // Stringency wash runs below the effective Tm; washing above it
+  // dissociates the probe the wash is meant to retain.
+  const washTmC = effectiveTmC - 5;
   const tableData: TableData = {
     columns: ["ISH Stringency Tm (Formamide)", "Value"],
     rows: [
       ["Effective Tm (-0.65 °C/% formamide)", `${effectiveTmC.toFixed(1)} °C`],
-      ["Suggested Stringency Wash", `${washTmC.toFixed(1)} °C`],
+      ["Suggested Stringency Wash (Tm - 5 °C)", `${washTmC.toFixed(1)} °C`],
     ],
   };
-  return { ok: true, effectiveTmC, washTmC, tableData };
+  return finiteOk({ ok: true, effectiveTmC, washTmC, tableData });
 }
 
 export interface IshSnrResult {
@@ -81,10 +84,11 @@ export function computeIshSnr(input: {
 }): Result<IshSnrResult> {
   const { signalIntensity, backgroundMean, backgroundSd } = input ?? {};
   if (
-    !Number.isFinite(signalIntensity) || !Number.isFinite(backgroundMean) || !Number.isFinite(backgroundSd) ||
+    !Number.isFinite(signalIntensity) || signalIntensity < 0 ||
+    !Number.isFinite(backgroundMean) || !Number.isFinite(backgroundSd) ||
     backgroundMean <= 0 || backgroundSd <= 0
   ) {
-    return { ok: false, error: "Require finite intensities with background mean and SD > 0." };
+    return { ok: false, error: "Require signal >= 0 with background mean and SD > 0." };
   }
   const sbr = signalIntensity / backgroundMean;
   const snr = (signalIntensity - backgroundMean) / backgroundSd;
@@ -95,5 +99,5 @@ export function computeIshSnr(input: {
       ["Signal-to-Noise Ratio (SNR)", snr.toFixed(2)],
     ],
   };
-  return { ok: true, sbr, snr, tableData };
+  return finiteOk({ ok: true, sbr, snr, tableData });
 }

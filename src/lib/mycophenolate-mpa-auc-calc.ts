@@ -1,5 +1,6 @@
 // Mycophenolate (MPA) limited-sampling AUC, adjustment & salt conversion (Roadmap D4-263).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -32,9 +33,12 @@ export function computeMpaLssAuc(input: {
     rows: [
       ["Estimated AUC0-12", `${auc012MgHrL.toFixed(2)} mg·h/L`],
       ["Target Range (30–60 mg·h/L)", inTarget ? "In range" : "Out of range"],
+      ...(c0MgL === 0 && c05MgL === 0 && c2MgL === 0
+        ? [["Warning", "All concentrations zero: estimate is the regression intercept only"] as [string, string]]
+        : []),
     ],
   };
-  return { ok: true, auc012MgHrL, inTarget, tableData };
+  return finiteOk({ ok: true, auc012MgHrL, inTarget, tableData });
 }
 
 export interface MpaAdjResult {
@@ -64,10 +68,10 @@ export function computeMpaDoseAdjust(input: {
     columns: ["MPA Proportional Dose Adjust", "Value"],
     rows: [
       ["Measured → Target AUC", `${measuredAuc.toFixed(1)} → ${targetAuc.toFixed(1)} mg·h/L`],
-      ["Suggested Dose", `${newDoseMg.toFixed(0)} mg q12h`],
+      ["Suggested Dose", `${newDoseMg.toPrecision(4)} mg q12h`],
     ],
   };
-  return { ok: true, newDoseMg, ratio, tableData };
+  return finiteOk({ ok: true, newDoseMg, ratio, tableData });
 }
 
 export interface MpaSaltResult {
@@ -87,8 +91,8 @@ export function computeMpaSaltConvert(input: {
     columns: ["MMF to EC-MPS Conversion", "Value"],
     rows: [
       ["MMF Input Dose", `${mmfDoseMg.toFixed(0)} mg`],
-      ["Equimolar EC-MPS (×0.72)", `${ecMpsEquivMg.toFixed(0)} mg`],
+      ["Equimolar EC-MPS (×0.72)", `${ecMpsEquivMg.toPrecision(4)} mg`],
     ],
   };
-  return { ok: true, ecMpsEquivMg, tableData };
+  return finiteOk({ ok: true, ecMpsEquivMg, tableData });
 }

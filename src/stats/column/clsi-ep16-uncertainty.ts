@@ -1,5 +1,6 @@
 // CLSI EP16 / biological-variability imprecision, bias & Six-Sigma metric (Roadmap S2-328).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -56,5 +57,5 @@ export function computeClsiEp16Uncertainty(input: {
     ],
   };
 
-  return { ok: true, desirableCvPct, desirableBiasPct, sigmaMetric, tier, tableData };
+  return finiteOk({ ok: true, desirableCvPct, desirableBiasPct, sigmaMetric, tier, tableData });
 }

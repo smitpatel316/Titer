@@ -66,17 +66,21 @@ function betai(x: number, a: number, b: number): number {
 
 function invertMatrix(mat: number[][]): number[][] | null {
   const m = mat.length;
-  // Relative singularity threshold: an absolute 1e-14 pivot falsely
-  // rejects well-conditioned covariances of small-unit variables.
-  const scale = Math.max(...mat.flat().map((v) => Math.abs(v)));
-  if (!(scale > 0) || !Number.isFinite(scale)) return null;
-  const aug = mat.map((row, i) => [...row, ...Array.from({ length: m }, (_, j) => (i === j ? 1 : 0))]);
+  // Equilibrate to correlation form first: a pivot threshold relative
+  // to the largest entry still falsely rejects well-conditioned
+  // mixed-unit covariances (variances 1 and 1e-20 on the diagonal).
+  // Sigma^-1 = D^-1/2 R^-1 D^-1/2 with D = diag(Sigma).
+  const diag = mat.map((r, i) => r[i]);
+  if (diag.some((d) => !(d > 0) || !Number.isFinite(d))) return null;
+  const corr = mat.map((r, i) => r.map((v, j) => v / Math.sqrt(diag[i]) / Math.sqrt(diag[j])));
+  if (corr.flat().some((v) => !Number.isFinite(v))) return null;
+  const aug = corr.map((row, i) => [...row, ...Array.from({ length: m }, (_, j) => (i === j ? 1 : 0))]);
   for (let col = 0; col < m; col++) {
     let pivotRow = col;
     for (let r = col + 1; r < m; r++) {
       if (Math.abs(aug[r][col]) > Math.abs(aug[pivotRow][col])) pivotRow = r;
     }
-    if (Math.abs(aug[pivotRow][col]) < 1e-12 * scale) return null;
+    if (Math.abs(aug[pivotRow][col]) < 1e-12) return null;
     if (pivotRow !== col) [aug[col], aug[pivotRow]] = [aug[pivotRow], aug[col]];
     const piv = aug[col][col];
     for (let j = 0; j < 2 * m; j++) aug[col][j] /= piv;
@@ -86,7 +90,8 @@ function invertMatrix(mat: number[][]): number[][] | null {
       for (let j = 0; j < 2 * m; j++) aug[r][j] -= factor * aug[col][j];
     }
   }
-  return aug.map((row) => row.slice(m));
+  return aug.map((row, i) =>
+    row.slice(m).map((v, j) => v / Math.sqrt(diag[i]) / Math.sqrt(diag[j])));
 }
 
 export interface HotellingProfileResult {

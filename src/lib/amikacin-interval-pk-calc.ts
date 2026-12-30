@@ -1,5 +1,6 @@
 // Amikacin extended-interval dosing, two-point ke/t1/2 & Cmax/MIC (Roadmap D4-265).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -29,10 +30,10 @@ export function computeAmikStartDose(input: {
     columns: ["Amikacin Extended-Interval Dose", "Value"],
     rows: [
       ["Weight / Regimen", `${weightKg} kg × ${mgPerKg} mg/kg`],
-      ["Calculated Dose (q24h)", `${doseMg.toFixed(0)} mg`],
+      ["Calculated Dose (q24h)", `${doseMg.toPrecision(4)} mg`],
     ],
   };
-  return { ok: true, doseMg, tableData };
+  return finiteOk({ ok: true, doseMg, tableData });
 }
 
 export interface AmikKeResult {
@@ -55,7 +56,9 @@ export function computeAmikTwoPointKe(input: {
   ) {
     return { ok: false, error: "Require c1 > c2 > 0 and t2 > t1 >= 0." };
   }
-  const kePerHr = Math.log(c1 / c2) / (t2Hr - t1Hr);
+  // log(c1) - log(c2), not log(c1/c2): the ratio overflows to Infinity
+  // (ke = Infinity, t1/2 = 0, Cmax NaN at t1 = 0) for extreme pairs.
+  const kePerHr = (Math.log(c1) - Math.log(c2)) / (t2Hr - t1Hr);
   const tHalfHr = Math.LN2 / kePerHr;
   const cMaxPeak = c1 * Math.exp(kePerHr * t1Hr);
   const tableData: TableData = {
@@ -66,7 +69,7 @@ export function computeAmikTwoPointKe(input: {
       ["Extrapolated Cmax (t=0)", `${cMaxPeak.toFixed(2)} mg/L`],
     ],
   };
-  return { ok: true, kePerHr, tHalfHr, cMaxPeak, tableData };
+  return finiteOk({ ok: true, kePerHr, tHalfHr, cMaxPeak, tableData });
 }
 
 export interface AmikCmaxMicResult {
@@ -99,5 +102,5 @@ export function computeAmikCmaxMic(input: {
       [`Target (>= ${targetRatio})`, attained ? "ATTAINED" : "BELOW TARGET"],
     ],
   };
-  return { ok: true, ratio, attained, tableData };
+  return finiteOk({ ok: true, ratio, attained, tableData });
 }

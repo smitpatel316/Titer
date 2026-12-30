@@ -9,7 +9,9 @@ import {
 assert.equal(parseStrictFinite("1000"), 1000);
 assert.equal(parseStrictFinite("  "), null);
 const ft = computeMeroFtMic({ doseMg: 1000 });
-assert.ok(ft.ok && Math.abs(ft.c0UnboundMgL - 49) < 1e-9 && ft.fTAboveMicPct > 62 && ft.fTAboveMicPct < 63);
+// 3 h extended infusion: free end-of-infusion peak
+// 0.98*(1000/3)/10*(1-e^-1.5) = 25.38 mg/L; fT>MIC ~ 80.4% of q8h.
+assert.ok(ft.ok && Math.abs(ft.c0UnboundMgL - 25.379) < 0.01 && ft.fTAboveMicPct > 80 && ft.fTAboveMicPct < 81);
 const ren = computeMeroRenalCrcl({ standardDoseMg: 1000, crclMlMin: 35 });
 assert.ok(ren.ok && ren.recommendedRegimen === "1000 mg q12h");
 const rate = computeMeroInfusionRate({ doseMg: 1000 });

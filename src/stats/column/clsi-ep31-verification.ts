@@ -1,5 +1,6 @@
 // CLSI EP31 comparative method verification & drift tolerance (Roadmap S2-326).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -26,7 +27,7 @@ export function parseEp31PairsText(raw: string): Result<{ ref: number[]; test: n
     ref.push(a);
     test.push(b);
   }
-  return { ok: true, ref, test };
+  return finiteOk({ ok: true, ref, test });
 }
 
 export interface ClsiEp31Result {
@@ -70,11 +71,11 @@ export function computeClsiEp31Verification(input: {
     columns: ["CLSI EP31 Verification Metric", "Value", "Criterion"],
     rows: [
       ["Pairs (n)", String(n), `Tolerance ±${tolerance.toFixed(2)}`],
-      ["Mean Bias (Test - Ref)", meanDiff.toFixed(3), `SD diff = ${sdDiff.toFixed(3)}`],
-      ["95% Limits of Agreement", `[${loaLo.toFixed(3)}, ${loaHi.toFixed(3)}]`, "Mean ± 1.96·SD"],
-      ["Within Tolerance", `${withinTolCount}/${n} (${pctWithinTol.toFixed(1)}%)`, pctWithinTol >= 95 ? "PASS (>=95%)" : "REVIEW (<95%)"],
+      ["Mean Bias (Test - Ref)", meanDiff.toPrecision(4), `SD diff = ${sdDiff.toPrecision(4)}`],
+      ["95% Limits of Agreement", `[${loaLo.toPrecision(4)}, ${loaHi.toPrecision(4)}]`, "Mean ± 1.96·SD"],
+      ["Within Tolerance", `${withinTolCount}/${n} (${pctWithinTol.toFixed(1)}%)`, pctWithinTol >= 95 ? ">=95% within tolerance" : "<95% within tolerance"],
     ],
   };
 
-  return { ok: true, n, meanDiff, sdDiff, loaLo, loaHi, withinTolCount, pctWithinTol, tableData };
+  return finiteOk({ ok: true, n, meanDiff, sdDiff, loaLo, loaHi, withinTolCount, pctWithinTol, tableData });
 }
