@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeIcsClickQc, computeIcsNaiMix, computeIcsRtStopQc } from "../src/lib/icshape-rna-qc-calc";
+const m = computeIcsNaiMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 440) < 1e-9);
+const c = computeIcsClickQc({ capturedNg: 18, inputNg: 100 });
+assert.equal(c.ok, true); assert.ok(c.status.startsWith("PASS"));
+const r = computeIcsRtStopQc({ rtStopSnr: 3.4 });
+assert.equal(r.ok, true); assert.ok(r.status.startsWith("PASS"));
+assert.equal(computeIcsRtStopQc({ rtStopSnr: 250 }).ok, false);
+console.log("ok   icshape-rna-qc-calc tests passed");

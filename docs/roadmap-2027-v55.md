@@ -15,11 +15,11 @@ Clean-room GPL-3.0-or-later continuation of [roadmap-2027-v54.md](roadmap-2027-v
 - **`D4-380` (`slam-seq-conv-qc`, dialog, `Molecular & Wet Lab`):** SLAM-seq IAA alkylation mix, T>C conversion % QC, and background mismatch QC.
 - **`D4-381` (`clarithromycin-ntm-pk-dosing`, dialog, `Pharmacology & Assays`):** Clarithromycin NTM daily/TIW dosing, CrCl <30 renal reduction gate, and QTc/CYP3A4 DDI gate.
 
-## Track V55-B — Gilbert ETS, Heidke Skill Score, Bru-seq QC & Azithromycin NTM PK (Batch 216, `816 -> 820`)
+## Track V55-B — Gilbert ETS, Heidke Skill Score, icSHAPE RNA QC & Azithromycin NTM PK (Batch 216, `816 -> 820`)
 
 - **`S2-445` (`gilbert-skill-index`, panel, `Statistics & Power`):** Gilbert Skill Score (Equitable Threat Score) `(a - a_ref)/(a + b + c - a_ref)`.
 - **`S2-446` (`heidke-skill-index`, panel, `Clinical & Method Comparison`):** Heidke Skill Score `2(ad-bc)/((a+c)(c+d)+(a+b)(b+d))`.
-- **`D4-382` (`bru-seq-nascent-qc`, dialog, `Molecular & Wet Lab`):** Bru-seq BrU pulse mix, anti-BrdU capture yield %, and nascent elongation rate QC.
+- **`D4-382` (`icshape-rna-qc`, dialog, `Molecular & Wet Lab`):** icSHAPE NAI-N3 RNA probing mix, click-biotin enrichment QC, and RT-stop signal-to-noise QC.
 - **`D4-383` (`azithromycin-ntm-pk-dosing`, dialog, `Pharmacology & Assays`):** Azithromycin NTM daily/TIW dosing, QTc prolongation gate, and ototoxicity/GI tolerance check.
 
 ## Track V55-C — Doolittle/Clayton Skill, Sokal-Sneath-3, Start-seq QC & Imipenem NTM PK (Batch 217, `820 -> 824`)

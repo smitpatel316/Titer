@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeAzmNtmDose, computeAzmOtoGiGate, computeAzmQtcGate } from "../src/lib/azithromycin-ntm-pk-dosing-calc";
+const d = computeAzmNtmDose({ regimen: "tiw" });
+assert.equal(d.ok, true); assert.equal(d.doseMg, 500);
+assert.equal(computeAzmNtmDose({ regimen: "weekly" }).ok, false);
+const q = computeAzmQtcGate({ qtcMs: 430 });
+assert.equal(q.ok, true); assert.ok(q.status.startsWith("PROCEED"));
+const s = computeAzmOtoGiGate({ symptom: "none" });
+assert.equal(s.ok, true); assert.ok(s.status.startsWith("CONTINUE"));
+assert.equal(computeAzmOtoGiGate({ symptom: "bad" }).ok, false);
+assert.equal(computeAzmQtcGate({ qtcMs: 900 }).ok, false);
+console.log("ok   azithromycin-ntm-pk-dosing-calc tests passed");

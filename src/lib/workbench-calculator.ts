@@ -850,6 +850,10 @@ import { computeSokalSneath5 } from "../stats/column/sokal-sneath5-sim";
 import { computePeirceSkill } from "../stats/column/peirce-skill-index";
 import { computeSlmIaaMix, computeSlmTcQc, computeSlmBgQc } from "./slam-seq-conv-qc-calc";
 import { computeClrNtmDose, computeClrRenalGate, computeClrQtcGate } from "./clarithromycin-ntm-pk-dosing-calc";
+import { computeGilbertSkill } from "../stats/column/gilbert-skill-index";
+import { computeHeidkeSkill } from "../stats/column/heidke-skill-index";
+import { computeIcsNaiMix, computeIcsClickQc, computeIcsRtStopQc } from "./icshape-rna-qc-calc";
+import { computeAzmNtmDose, computeAzmQtcGate, computeAzmOtoGiGate } from "./azithromycin-ntm-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2780,6 +2784,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "peirce-skill-index": { a: 18, b: 2, c: 2, d: 18 },
   "slam-seq-conv-qc": { mode: "slm-iaa-mix", nSamples: 4 },
   "clarithromycin-ntm-pk-dosing": { mode: "clr-ntm-dose", weightKg: 65 },
+  "gilbert-skill-index": { a: 18, b: 2, c: 2, d: 18 },
+  "heidke-skill-index": { a: 18, b: 2, c: 2, d: 18 },
+  "icshape-rna-qc": { mode: "ics-nai-mix", nSamples: 4 },
+  "azithromycin-ntm-pk-dosing": { mode: "azm-ntm-dose", regimen: "tiw" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5605,6 +5613,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "clr-renal-gate") return computeClrRenalGate(input as never);
         if (mode === "clr-qtc-gate") return computeClrQtcGate(input as never);
         return computeClrNtmDose(input as never);
+      }
+      case "gilbert-skill-index": return computeGilbertSkill(input as never);
+      case "heidke-skill-index": return computeHeidkeSkill(input as never);
+      case "icshape-rna-qc": {
+        const mode = modeOf(input, ["ics-nai-mix", "ics-click-qc", "ics-rtstop-qc"], "ics-nai-mix");
+        if (mode === "ics-click-qc") return computeIcsClickQc(input as never);
+        if (mode === "ics-rtstop-qc") return computeIcsRtStopQc(input as never);
+        return computeIcsNaiMix(input as never);
+      }
+      case "azithromycin-ntm-pk-dosing": {
+        const mode = modeOf(input, ["azm-ntm-dose", "azm-qtc-gate", "azm-oto-gi-gate"], "azm-ntm-dose");
+        if (mode === "azm-qtc-gate") return computeAzmQtcGate(input as never);
+        if (mode === "azm-oto-gi-gate") return computeAzmOtoGiGate(input as never);
+        return computeAzmNtmDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
