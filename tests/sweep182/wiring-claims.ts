@@ -39,16 +39,16 @@ const NEW_TOOLS = [
   ["itc-thermodynamics", "dialog", "Molecular & Wet Lab"],
 ] as const;
 
-check("12 suites #799-#810 are registered, hub-dispatched and MCP-adapted (592 total)", () => {
-  assert.equal(WORKBENCH_TOOLS.length, 592);
+check("12 suites #799-#810 are registered, hub-dispatched and MCP-adapted (596 total)", () => {
+  assert.equal(WORKBENCH_TOOLS.length, 596);
   const byCategory = new Map<string, number>();
   for (const tool of WORKBENCH_TOOLS) {
     byCategory.set(tool.category, (byCategory.get(tool.category) ?? 0) + 1);
   }
-  assert.equal(byCategory.get("Pharmacology & Assays"), 114);
-  assert.equal(byCategory.get("Molecular & Wet Lab"), 162);
-  assert.equal(byCategory.get("Clinical & Method Comparison"), 92);
-  assert.equal(byCategory.get("Statistics & Power"), 191);
+  assert.equal(byCategory.get("Pharmacology & Assays"), 115);
+  assert.equal(byCategory.get("Molecular & Wet Lab"), 163);
+  assert.equal(byCategory.get("Clinical & Method Comparison"), 93);
+  assert.equal(byCategory.get("Statistics & Power"), 192);
   assert.equal(byCategory.get("Publishing & QC"), 33);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const calc = src("src/lib/workbench-calculator.ts");

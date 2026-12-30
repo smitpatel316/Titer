@@ -924,6 +924,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/westgard-multi-rule-qc.ts:parseWestgardZScoresText": "one pasted panel table/list",
   "src/lib/spatial-visium-spot-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/ganciclovir-valganciclovir-pk-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/ewma-control-limits.ts:parseEwmaSeriesText": "one pasted panel table/list",
+  "src/stats/column/clsi-ep22-risk-mitigation.ts:parseStrictFinite": "one panel field",
+  "src/lib/rna-scope-smfish-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/colistin-cba-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
