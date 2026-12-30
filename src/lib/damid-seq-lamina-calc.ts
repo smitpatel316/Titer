@@ -16,7 +16,7 @@ export function computeDamidEnrichment(input: { damPoi: number; damOnly: number 
 
 export function computeDamidGatcDensity(input: { gatcSites: number; genomeMb: number }): Result<{ sitesPerMb: number; meanSpacingBp: number; tableData: TableData }> {
   const { gatcSites, genomeMb } = input ?? {};
-  if (![gatcSites, genomeMb].every(Number.isFinite) || gatcSites <= 0 || genomeMb <= 0) return { ok: false, error: "GATC count and genome size must be > 0." };
+  if (![gatcSites, genomeMb].every(Number.isFinite) || !Number.isInteger(gatcSites) || gatcSites <= 0 || genomeMb <= 0) return { ok: false, error: "GATC count must be a positive integer and genome size > 0." };
   const sitesPerMb = gatcSites / genomeMb;
   const meanSpacingBp = (genomeMb * 1e6) / gatcSites;
   const tableData: TableData = { columns: ["GATC Fragment Resolution", "Value"], rows: [["Density", `${sitesPerMb.toFixed(1)} sites/Mb`], ["Mean Spacing", `${meanSpacingBp.toFixed(0)} bp`]] };

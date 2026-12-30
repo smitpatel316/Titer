@@ -25,10 +25,16 @@ export function computeCazaviFtMic(input: { doseG: number; intervalHr: number; i
   const rate = cazDoseMg / infusionHr;
   const cmaxFree = (rate / clLh) * ((1 - Math.exp(-keHr * infusionHr)) / (1 - Math.exp(-keHr * intervalHr))) * fu;
   const cminFree = cmaxFree * Math.exp(-keHr * (intervalHr - infusionHr));
+  const cssFree = (rate / clLh) * fu;
   let ftAboveMicPct = 0;
   if (cminFree >= micMgL) ftAboveMicPct = 100;
   else if (cmaxFree > micMgL) {
-    ftAboveMicPct = Math.min(100, Math.max(0, ((infusionHr + Math.log(cmaxFree / micMgL) / keHr) / intervalHr) * 100));
+    // Concentration only crosses MIC part-way through the infusion:
+    // C(t)=Css-(Css-Cmin)e^{-ke t}; counting the whole infusion
+    // overstates fT>MIC when MIC is close to Cmax.
+    const tUpHr = Math.log((cssFree - cminFree) / (cssFree - micMgL)) / keHr;
+    const tDownHr = Math.log(cmaxFree / micMgL) / keHr;
+    ftAboveMicPct = Math.min(100, Math.max(0, (((infusionHr - tUpHr) + tDownHr) / intervalHr) * 100));
   }
   const tableData: TableData = {
     columns: ["CAZ-AVI PK/PD Metric", "Value"],
@@ -40,8 +46,8 @@ export function computeCazaviFtMic(input: { doseG: number; intervalHr: number; i
 export function computeCazaviRenalDose(input: { crclMlMin: number }): Result<{ recommendedRegimen: string; tableData: TableData }> {
   const c = input?.crclMlMin;
   if (!Number.isFinite(c) || c < 0) return { ok: false, error: "CrCl must be finite and >= 0 mL/min." };
-  const recommendedRegimen = c > 50 ? "2.5 g q8h" : c >= 31 ? "1.25 g q8h" : c >= 16 ? "0.94 g q12h" : "0.94 g q24-48h";
-  const tableData: TableData = { columns: ["CAZ-AVI Renal Band", "Regimen"], rows: [[`CrCl ${c.toFixed(0)} mL/min`, recommendedRegimen]] };
+  const recommendedRegimen = c > 50 ? "2.5 g q8h" : c > 30 ? "1.25 g q8h" : c > 15 ? "0.94 g q12h" : c > 5 ? "0.94 g q24h" : "0.94 g q48h (after HD)";
+  const tableData: TableData = { columns: ["CAZ-AVI Renal Band", "Regimen"], rows: [[`CrCl ${Number(c.toFixed(2))} mL/min`, recommendedRegimen]] };
   return finiteOk({ ok: true, recommendedRegimen, tableData });
 }
 

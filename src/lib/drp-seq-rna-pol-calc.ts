@@ -12,9 +12,9 @@ export function computeDrbElongationRate(input: { distanceKb: number; timeMin: n
 }
 export function computeDrbTreatmentMix(input: { cultureMl: number; targetUm?: number; stockMm?: number }): Result<{ drbUl: number; tableData: TableData }> {
   const ml = input?.cultureMl; const tgt = input?.targetUm ?? 100; const stk = input?.stockMm ?? 100;
-  if (![ml, tgt, stk].every(Number.isFinite) || ml <= 0 || tgt <= 0 || stk <= 0) return { ok: false, error: "Culture volume and concentrations must be > 0." };
+  if (![ml, tgt, stk].every(Number.isFinite) || ml <= 0 || tgt <= 0 || stk <= 0 || tgt >= stk * 1000) return { ok: false, error: "Culture volume and concentrations must be > 0 and target (uM) below stock (mM x 1000)." };
   const drbUl = (ml * tgt) / stk;
-  return finiteOk({ ok: true, drbUl, tableData: { columns: ["DRB Treatment Prep", "Volume"], rows: [["DRB Stock (100 mM)", `${drbUl.toFixed(1)} µL`]] } });
+  return finiteOk({ ok: true, drbUl, tableData: { columns: ["DRB Treatment Prep", "Volume"], rows: [[`DRB Stock (${stk} mM)`, `${drbUl.toFixed(1)} µL`]] } });
 }
 export function computeDrbWashoutWindow(input: { kbPerMin: number; releaseMin: number }): Result<{ waveFrontKb: number; tableData: TableData }> {
   const { kbPerMin, releaseMin } = input ?? {};

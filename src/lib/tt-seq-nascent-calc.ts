@@ -6,13 +6,13 @@ export function parseStrictFinite(raw: string): number | null { const s = raw.tr
 
 export function computeTtseq4suPulse(input: { cultureMl: number; targetUm?: number; stockMm?: number }): Result<{ volumeUl: number; tableData: TableData }> {
   const ml = input?.cultureMl; const tgt = input?.targetUm ?? 1000; const stk = input?.stockMm ?? 500;
-  if (![ml, tgt, stk].every(Number.isFinite) || ml <= 0 || tgt <= 0 || stk <= 0) return { ok: false, error: "Volume and concentrations must be > 0." };
+  if (![ml, tgt, stk].every(Number.isFinite) || ml <= 0 || tgt <= 0 || stk <= 0 || tgt >= stk * 1000) return { ok: false, error: "Volume and concentrations must be > 0 and target (uM) below stock (mM x 1000)." };
   const volumeUl = (ml * tgt) / stk;
-  return finiteOk({ ok: true, volumeUl, tableData: { columns: ["TT-seq 4sU Pulse", "Volume"], rows: [["4sU Stock (500 mM)", `${volumeUl.toFixed(1)} µL`]] } });
+  return finiteOk({ ok: true, volumeUl, tableData: { columns: ["TT-seq 4sU Pulse", "Volume"], rows: [[`4sU Stock (${stk} mM)`, `${volumeUl.toFixed(1)} µL`]] } });
 }
 export function computeTtseqSynthesisRate(input: { nascentReads: number; pulseMin: number; geneKb: number }): Result<{ readsPerMinKb: number; tableData: TableData }> {
   const { nascentReads, pulseMin, geneKb } = input ?? {};
-  if (![nascentReads, pulseMin, geneKb].every(Number.isFinite) || nascentReads < 0 || pulseMin <= 0 || geneKb <= 0) return { ok: false, error: "Require nascentReads >= 0, pulseMin > 0, geneKb > 0." };
+  if (![nascentReads, pulseMin, geneKb].every(Number.isFinite) || !Number.isInteger(nascentReads) || nascentReads < 0 || pulseMin <= 0 || geneKb <= 0) return { ok: false, error: "Require integer nascentReads >= 0, pulseMin > 0, geneKb > 0." };
   const readsPerMinKb = nascentReads / (pulseMin * geneKb);
   return finiteOk({ ok: true, readsPerMinKb, tableData: { columns: ["TT-seq Synthesis Rate", "Value"], rows: [["Rate", `${readsPerMinKb.toFixed(2)} reads/min/kb`]] } });
 }

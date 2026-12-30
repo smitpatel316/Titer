@@ -32,8 +32,12 @@ export function computeChao1Richness(input: { counts: number[] }): Result<{
   const chao1 = sObs + (singletons * (singletons - 1)) / (2 * (doubletons + 1));
   let varTerm = 0;
   if (singletons > 0 && doubletons > 0) {
-    const r = singletons / doubletons;
-    varTerm = doubletons * (0.5 * r * r + r * r * r + 0.25 * r * r * r * r);
+    // Variance of the bias-corrected estimator actually reported above
+    // (Chao et al./SPADE), not the classic f1^2/(2 f2) variance.
+    const f1 = singletons, f2 = doubletons;
+    varTerm = (f1 * (f1 - 1)) / (2 * (f2 + 1))
+      + (f1 * Math.pow(2 * f1 - 1, 2)) / (4 * Math.pow(f2 + 1, 2))
+      + (f1 * f1 * f2 * Math.pow(f1 - 1, 2)) / (4 * Math.pow(f2 + 1, 4));
   } else if (singletons > 0) {
     varTerm = (singletons * (singletons - 1)) / 2 + (singletons * Math.pow(2 * singletons - 1, 2)) / 4 - Math.pow(singletons, 4) / (4 * chao1);
   }

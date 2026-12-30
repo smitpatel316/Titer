@@ -7,7 +7,7 @@ export function parseStrictFinite(raw: string): number | null { const s = raw.tr
 
 export function computeChirpProbeTiling(input: { rnaLengthNt: number; spacingNt?: number }): Result<{ totalProbes: number; evenPool: number; oddPool: number; tableData: TableData }> {
   const len = input?.rnaLengthNt; const spacing = input?.spacingNt ?? 100;
-  if (![len, spacing].every(Number.isFinite) || len < 20 || spacing < 20) return { ok: false, error: "Require RNA length >= 20 nt and spacing >= 20 nt." };
+  if (![len, spacing].every(Number.isFinite) || !Number.isInteger(len) || !Number.isInteger(spacing) || len < 20 || spacing < 20) return { ok: false, error: "Require integer RNA length >= 20 nt and spacing >= 20 nt." };
   const totalProbes = Math.max(1, Math.floor(len / spacing));
   const oddPool = Math.ceil(totalProbes / 2); const evenPool = Math.floor(totalProbes / 2);
   const tableData: TableData = { columns: ["ChIRP Probe Tiling", "Count"], rows: [["Total 20-mer Probes", String(totalProbes)], ["Odd / Even Pools", `${oddPool} / ${evenPool}`]] };
@@ -15,7 +15,7 @@ export function computeChirpProbeTiling(input: { rnaLengthNt: number; spacingNt?
 }
 export function computeChirpEvenOddQc(input: { sharedPeaks: number; evenPeaks: number; oddPeaks: number }): Result<{ jaccardPct: number; qcTier: string; tableData: TableData }> {
   const { sharedPeaks, evenPeaks, oddPeaks } = input ?? {};
-  if (![sharedPeaks, evenPeaks, oddPeaks].every(Number.isFinite) || sharedPeaks < 0 || evenPeaks < sharedPeaks || oddPeaks < sharedPeaks) {
+  if (![sharedPeaks, evenPeaks, oddPeaks].every(Number.isFinite) || ![sharedPeaks, evenPeaks, oddPeaks].every(Number.isInteger) || sharedPeaks < 0 || evenPeaks < sharedPeaks || oddPeaks < sharedPeaks) {
     return { ok: false, error: "Require 0 <= sharedPeaks <= min(evenPeaks, oddPeaks)." };
   }
   const union = evenPeaks + oddPeaks - sharedPeaks;

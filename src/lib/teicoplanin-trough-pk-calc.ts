@@ -13,6 +13,7 @@ export function computeTeicoLoadingDose(input: { weightKg: number; mgPerKg?: num
 export function computeTeicoTroughTarget(input: { cminMgL: number; indication?: "standard" | "deep" }): Result<{ status: string; targetMin: number; tableData: TableData }> {
   const cmin = input?.cminMgL; const ind = input?.indication ?? "standard";
   if (!Number.isFinite(cmin) || cmin < 0) return { ok: false, error: "Trough must be finite and >= 0 mg/L." };
+  if (ind !== "standard" && ind !== "deep") return { ok: false, error: `Unknown indication "${String(ind)}".` };
   const targetMin = ind === "deep" ? 20 : 15;
   const status = cmin > 60 ? "Toxic (>60 mg/L)" : cmin >= targetMin ? "Therapeutic" : "Subtherapeutic";
   return finiteOk({ ok: true, status, targetMin, tableData: { columns: ["Teicoplanin Trough", "Value"], rows: [["Measured Cmin", `${cmin.toFixed(1)} mg/L`], ["Status", `${status} (target >=${targetMin})`]] } });
@@ -21,5 +22,5 @@ export function computeTeicoRenalInterval(input: { crclMlMin: number }): Result<
   const c = input?.crclMlMin;
   if (!Number.isFinite(c) || c < 0) return { ok: false, error: "CrCl must be finite and >= 0." };
   const interval = c > 80 ? "q24h" : c >= 30 ? "q48h" : "q72h";
-  return finiteOk({ ok: true, interval, tableData: { columns: ["Teicoplanin Renal Band", "Interval"], rows: [[`CrCl ${c.toFixed(0)} mL/min`, interval]] } });
+  return finiteOk({ ok: true, interval, tableData: { columns: ["Teicoplanin Renal Band", "Interval"], rows: [[`CrCl ${Number(c.toFixed(2))} mL/min`, interval]] } });
 }

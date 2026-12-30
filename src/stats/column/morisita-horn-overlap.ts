@@ -35,13 +35,21 @@ export function computeMorisitaHornOverlap(input: { sampleA: number[]; sampleB: 
       sampleA.some((v) => !Number.isFinite(v) || v < 0) || sampleB.some((v) => !Number.isFinite(v) || v < 0)) {
     return { ok: false, error: "Provide two equal-length arrays (>=2) of non-negative finite values." };
   }
-  const nA = sampleA.reduce((s, v) => s + v, 0);
-  const nB = sampleB.reduce((s, v) => s + v, 0);
-  if (nA <= 0 || nB <= 0) return { ok: false, error: "Both sample totals must be > 0." };
+  const ma = sampleA.reduce((m, v) => Math.max(m, v), 0);
+  const mb = sampleB.reduce((m, v) => Math.max(m, v), 0);
+  if (ma <= 0 || mb <= 0) return { ok: false, error: "Both sample totals must be > 0." };
+  const nA = sampleA.reduce((s, v) => s + v / ma, 0);
+  const nB = sampleB.reduce((s, v) => s + v / mb, 0);
+  const fmtTotal = (scaled: number, max: number) => {
+    const total = scaled * max;
+    if (Number.isFinite(total) && total < 1e15) return total.toFixed(0);
+    const e = Math.floor(Math.log10(scaled) + Math.log10(max));
+    return `${Math.pow(10, Math.log10(scaled) + Math.log10(max) - e).toFixed(3)}e+${e}`;
+  };
   let sumPQ = 0, sumP2 = 0, sumQ2 = 0;
   for (let i = 0; i < sampleA.length; i++) {
-    const p = sampleA[i] / nA;
-    const q = sampleB[i] / nB;
+    const p = sampleA[i] / ma / nA;
+    const q = sampleB[i] / mb / nB;
     sumPQ += p * q; sumP2 += p * p; sumQ2 += q * q;
   }
   const denom = sumP2 + sumQ2;
@@ -53,7 +61,7 @@ export function computeMorisitaHornOverlap(input: { sampleA: number[]; sampleB: 
     rows: [
       ["Overlap C_MH", overlap.toFixed(4), tier],
       ["Dissimilarity (1 - C_MH)", dissimilarity.toFixed(4), `Features=${sampleA.length}`],
-      ["Sample Totals (A / B)", `${nA.toFixed(0)} / ${nB.toFixed(0)}`, "Scale-invariant"],
+      ["Sample Totals (A / B)", `${fmtTotal(nA, ma)} / ${fmtTotal(nB, mb)}`, "Scale-invariant"],
     ],
   }});
 }

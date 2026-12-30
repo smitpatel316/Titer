@@ -45,13 +45,15 @@ export function computeJensenShannonDivergence(input: { distP: number[]; distQ: 
   ) {
     return { ok: false, error: "Provide two equal-length arrays (>=2) of non-negative finite weights." };
   }
-  const sumP = distP.reduce((s, v) => s + v, 0);
-  const sumQ = distQ.reduce((s, v) => s + v, 0);
-  if (sumP <= 0 || sumQ <= 0) return { ok: false, error: "Both distributions must have positive total weight." };
+  const mp = distP.reduce((m, v) => Math.max(m, v), 0);
+  const mq = distQ.reduce((m, v) => Math.max(m, v), 0);
+  if (mp <= 0 || mq <= 0) return { ok: false, error: "Both distributions must have positive total weight." };
+  const sumP = distP.reduce((s, v) => s + v / mp, 0);
+  const sumQ = distQ.reduce((s, v) => s + v / mq, 0);
   let jsdBits = 0;
   for (let i = 0; i < distP.length; i++) {
-    const p = distP[i] / sumP;
-    const q = distQ[i] / sumQ;
+    const p = distP[i] / mp / sumP;
+    const q = distQ[i] / mq / sumQ;
     const m = 0.5 * (p + q);
     if (p > 0) jsdBits += 0.5 * p * Math.log2(p / m);
     if (q > 0) jsdBits += 0.5 * q * Math.log2(q / m);

@@ -6,7 +6,7 @@ export function parseStrictFinite(raw: string): number | null { const s = raw.tr
 
 export function computeBruPulseMix(input: { cultureMl: number; targetMm?: number; stockMm?: number }): Result<{ volumeUl: number; tableData: TableData }> {
   const ml = input?.cultureMl; const tgt = input?.targetMm ?? 2; const stk = input?.stockMm ?? 100;
-  if (![ml, tgt, stk].every(Number.isFinite) || ml <= 0 || tgt <= 0 || stk <= 0) return { ok: false, error: "Volume and concentrations must be > 0." };
+  if (![ml, tgt, stk].every(Number.isFinite) || ml <= 0 || tgt <= 0 || stk <= 0 || tgt >= stk) return { ok: false, error: "Volume and concentrations must be > 0 and target (mM) below stock (mM)." };
   const volumeUl = (ml * tgt * 1000) / stk;
   return finiteOk({ ok: true, volumeUl, tableData: { columns: ["Bru-seq Pulse Mix", "Value"], rows: [["BrU Stock Volume", `${volumeUl.toFixed(1)} µL`], ["Target", `${tgt.toFixed(1)} mM in ${ml.toFixed(1)} mL`]] } });
 }

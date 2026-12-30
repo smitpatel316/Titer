@@ -32,21 +32,33 @@ export function computeCochranArmitageExact(input: { rows: TrendRow[] }): Result
 }> {
   const rows = input?.rows;
   if (!Array.isArray(rows) || rows.length < 3) return { ok: false, error: "Provide at least 3 ordered rows." };
-  let N = 0, R = 0, S = 0, sumS = 0, sumS2 = 0, sumSR = 0;
   for (const r of rows) {
     if (!r || !Number.isFinite(r.score) || !Number.isInteger(r.cases) || !Number.isInteger(r.controls) || r.cases < 0 || r.controls < 0) {
       return { ok: false, error: "Each row requires finite score and non-negative integer counts." };
     }
-    const ni = r.cases + r.controls;
-    N += ni; R += r.cases; S += r.controls;
-    sumS += ni * r.score; sumS2 += ni * r.score * r.score; sumSR += r.cases * r.score;
   }
+  // Z is invariant under affine score transforms; centering/scaling the
+  // scores (and working in proportions) keeps huge or shifted scores
+  // from overflowing/cancelling into a false "zero variance".
+  const s0 = rows[0].score;
+  const sScale = rows.reduce((m, r) => Math.max(m, Math.abs(r.score - s0)), 0);
+  if (sScale <= 0) return { ok: false, error: "Ordered scores have zero variance." };
+  let N = 0, R = 0, S = 0;
+  for (const r of rows) { N += r.cases + r.controls; R += r.cases; S += r.controls; }
   if (N === 0 || R === 0 || S === 0) return { ok: false, error: "Require positive total cases and controls." };
-  const denomTerm = N * sumS2 - sumS * sumS;
-  if (!Number.isFinite(denomTerm) || denomTerm <= 0) return { ok: false, error: "Ordered scores have zero variance." };
-  const num = N * sumSR - R * sumS;
-  const varNum = (R * S * denomTerm) / N;
-  const zStat = num / Math.sqrt(varNum);
+  const p = R / N;
+  let swMean = 0;
+  for (const r of rows) swMean += ((r.cases + r.controls) / N) * ((r.score - s0) / sScale);
+  let aTerm = 0, varW = 0;
+  for (const r of rows) {
+    const ni = r.cases + r.controls;
+    if (ni === 0) continue;
+    const w = ni / N, ds = (r.score - s0) / sScale - swMean;
+    aTerm += w * ds * (r.cases / ni - p);
+    varW += w * ds * ds;
+  }
+  if (!(varW > 0)) return { ok: false, error: "Ordered scores have zero variance." };
+  const zStat = (Math.sqrt(N) * aTerm) / Math.sqrt(p * (1 - p) * varW);
   const chi2 = zStat * zStat;
   const pValue = Math.min(1, Math.max(0, erfcApprox(Math.abs(zStat) / Math.SQRT2)));
   const eventRate = R / N;
@@ -55,7 +67,7 @@ export function computeCochranArmitageExact(input: { rows: TrendRow[] }): Result
     rows: [
       ["Levels (k) / Total N", `${rows.length} / ${N}`, `Cases=${R}, Rate=${(eventRate * 100).toFixed(1)}%`],
       ["Z / χ² (df=1)", `${zStat.toFixed(4)} / ${chi2.toFixed(4)}`, "Linear score trend"],
-      ["Two-sided p-value", pValue.toExponential(3), pValue < 0.05 ? "Reject H0 (trend)" : "No significant trend"],
+      ["Two-sided p-value", pValue.toExponential(3), `${pValue < 0.05 ? "Reject H0 (trend)" : "No significant trend"} (asymptotic normal approx.)`],
     ],
   };
   return finiteOk({ ok: true, zStat, chi2, pValue, eventRate, tableData });

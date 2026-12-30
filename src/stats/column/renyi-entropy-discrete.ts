@@ -18,9 +18,10 @@ export function computeRenyiEntropyDiscrete(input: { weights: number[]; alpha?: 
     return { ok: false, error: "Provide at least 2 non-negative finite weights." };
   }
   if (!Number.isFinite(alpha) || alpha <= 0) return { ok: false, error: "Order alpha must be finite and > 0." };
-  const total = weights.reduce((s, v) => s + v, 0);
-  if (total <= 0) return { ok: false, error: "Total weight must be > 0." };
-  const probs = weights.map((v) => v / total).filter((p) => p > 0);
+  const mw = weights.reduce((m, v) => Math.max(m, v), 0);
+  if (mw <= 0) return { ok: false, error: "Total weight must be > 0." };
+  const total = weights.reduce((s, v) => s + v / mw, 0);
+  const probs = weights.map((v) => v / mw / total).filter((p) => p > 0);
   let hAlphaBits = 0;
   if (Math.abs(alpha - 1) < 1e-6) {
     for (const p of probs) hAlphaBits -= p * Math.log2(p);
