@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeM1aAlkbDelta, computeM1aDimrothMix, computeM1aRtMismatch } from "../src/lib/m1a-seq-rt-calc";
+const m = computeM1aDimrothMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 220) < 1e-9);
+const r = computeM1aRtMismatch({ mismatchReads: 30, arrestReads: 10, depth: 200 });
+assert.equal(r.ok, true); assert.ok(Math.abs(r.signalPct - 20) < 1e-9);
+const d = computeM1aAlkbDelta({ untreatedPct: 24, alkbPct: 4 });
+assert.equal(d.ok, true); assert.ok(Math.abs(d.deltaPct - 20) < 1e-9);
+assert.equal(computeM1aRtMismatch({ mismatchReads: 180, arrestReads: 50, depth: 200 }).ok, false);
+console.log("ok   m1a-seq-rt-calc tests passed");

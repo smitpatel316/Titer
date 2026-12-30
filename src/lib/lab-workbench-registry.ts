@@ -5746,6 +5746,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Telavancin 10 mg/kg weight dosing, CrCl renal adjustment gate, and 60-min infusion rate.",
     keywords: ["telavancin", "lipoglycopeptide", "renal", "crcl", "infusion", "pk"],
   },
+  {
+    id: "alatalo-evenness-calc",
+    title: "Alatalo Evenness F2,1",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Modified Hill's ratio (Alatalo 1981) F_{2,1} = (N2 - 1)/(N1 - 1) from positive abundances.",
+    keywords: ["alatalo", "hill", "evenness", "ratio", "diversity", "ecology"],
+  },
+  {
+    id: "harrison-beta-turn",
+    title: "Harrison Beta Turnover",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Harrison directional beta turnover indices beta_H and beta_{-1} across multiple sites.",
+    keywords: ["harrison", "beta", "turnover", "gamma", "alpha", "diversity"],
+  },
+  {
+    id: "m1a-seq-rt-calc",
+    title: "m1A-seq RT Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "m1A-seq Dimroth alkaline rearrangement mix, RT mismatch/arrest rate %, and AlkB delta QC.",
+    keywords: ["m1a", "dimroth", "alkb", "epitranscriptomics", "rna", "seq"],
+  },
+  {
+    id: "plazomicin-tdm-pk",
+    title: "Plazomicin TDM PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Plazomicin 15 mg/kg dosing, CrCl renal adjustment gate, and trough <3 ug/mL TDM check.",
+    keywords: ["plazomicin", "aminoglycoside", "tdm", "trough", "renal", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

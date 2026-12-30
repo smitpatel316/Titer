@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computePlazoDose, computePlazoRenalGate, computePlazoTroughTdm } from "../src/lib/plazomicin-tdm-pk-calc";
+const d = computePlazoDose({ weightKg: 70 });
+assert.equal(d.ok, true); assert.equal(d.doseMg, 1050); assert.equal(d.vials500, 3);
+const g = computePlazoRenalGate({ crclMlMin: 45 });
+assert.equal(g.ok, true); assert.equal(g.mgPerKg, 10); assert.equal(g.intervalHr, 24);
+const t = computePlazoTroughTdm({ troughUgMl: 3.5, currentIntervalHr: 24 });
+assert.equal(t.ok, true); assert.equal(t.newIntervalHr, 36);
+assert.equal(computePlazoRenalGate({ crclMlMin: -1 }).ok, false);
+console.log("ok   plazomicin-tdm-pk-calc tests passed");
