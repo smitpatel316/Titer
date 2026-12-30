@@ -1,5 +1,6 @@
 // CLSI EP09 Method Comparison Predicted Bias at MDL, Total Error & Sigma (Roadmap S2-272).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -28,7 +29,7 @@ export function parseEp09PairsText(raw: string): Result<{ ref: number[]; test: n
     test.push(t);
   }
   if (ref.length < 4) return { ok: false, error: "Provide at least 4 numeric pairs." };
-  return { ok: true, ref, test };
+  return finiteOk({ ok: true, ref, test });
 }
 
 function logGamma(z: number): number {
@@ -154,5 +155,5 @@ export function computeClsiEp09BiasLimits(input: {
     ],
   };
 
-  return { ok: true, n, slope, intercept, mdl, biasAtMdl, biasPct, biasCiLo, biasCiHi, totalErrorPct, sigma, pass, tableData };
+  return finiteOk({ ok: true, n, slope, intercept, mdl, biasAtMdl, biasPct, biasCiLo, biasCiHi, totalErrorPct, sigma, pass, tableData });
 }

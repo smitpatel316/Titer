@@ -1,5 +1,6 @@
 // Digoxin Jelliffe/Koup Vd loading, renal maintenance & steady-state Css PK (Roadmap D4-235).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -53,7 +54,7 @@ export function computeDigoxinLoadingDose(input: {
     ],
   };
 
-  return { ok: true, vdL, totalLoadMcg, firstDoseMcg, followDoseMcg, tableData };
+  return finiteOk({ ok: true, vdL, totalLoadMcg, firstDoseMcg, followDoseMcg, tableData });
 }
 
 export interface DigoxinMaintenanceResult {
@@ -96,7 +97,7 @@ export function computeDigoxinClearanceMaintenance(input: {
     ],
   };
 
-  return { ok: true, clearanceMlMin, dailyDoseMcg, tableData };
+  return finiteOk({ ok: true, clearanceMlMin, dailyDoseMcg, tableData });
 }
 
 export interface DigoxinCssResult {
@@ -141,5 +142,5 @@ export function computeDigoxinCssPredict(input: {
     ],
   };
 
-  return { ok: true, predictedCssNgMl, rangeStatus, tableData };
+  return finiteOk({ ok: true, predictedCssNgMl, rangeStatus, tableData });
 }

@@ -1,6 +1,7 @@
 // CLSI EP07 paired-difference interferent bias vs allowable d_max (Roadmap S2-281).
 import type { TableData } from "../../store/types";
 import { centralTQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -44,7 +45,7 @@ export function parseEp07PairsText(raw: string): Result<{ pairs: Ep07Pair[] }> {
     }
     pairs.push({ test, control });
   }
-  return { ok: true, pairs };
+  return finiteOk({ ok: true, pairs });
 }
 
 export function computeClsiEp07InterferenceBias(input: {
@@ -97,5 +98,5 @@ export function computeClsiEp07InterferenceBias(input: {
     ],
   };
 
-  return { ok: true, n, meanDiff, sdDiff, seDiff, ciLow, ciHigh, dMax, alpha, pointPass, ciPass, tableData };
+  return finiteOk({ ok: true, n, meanDiff, sdDiff, seDiff, ciLow, ciHigh, dMax, alpha, pointPass, ciPass, tableData });
 }

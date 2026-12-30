@@ -1,5 +1,6 @@
 // Urinary excretion PK: fe, renal clearance CL_R & sigma-minus ke (Roadmap D4-225).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -42,7 +43,7 @@ export function computeRenalFractionFe(input: {
     ],
   };
 
-  return { ok: true, fe, fePct, clNonRenal, tableData };
+  return finiteOk({ ok: true, fe, fePct, clNonRenal, tableData });
 }
 
 export interface RenalClAeResult {
@@ -79,7 +80,7 @@ export function computeRenalClearanceAe(input: {
     ],
   };
 
-  return { ok: true, clRenalLHr, ratioToGfr, mechanism, tableData };
+  return finiteOk({ ok: true, clRenalLHr, ratioToGfr, mechanism, tableData });
 }
 
 export interface SigmaMinusResult {
@@ -115,5 +116,5 @@ export function computeSigmaMinusKe(input: {
     ],
   };
 
-  return { ok: true, remainingMg, kePerHr, halfLifeHr, tableData };
+  return finiteOk({ ok: true, remainingMg, kePerHr, halfLifeHr, tableData });
 }

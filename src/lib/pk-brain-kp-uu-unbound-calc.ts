@@ -1,5 +1,6 @@
 // CNS total Kp, unbound Kp,uu, and CSF-to-unbound-plasma exposure ratio (Roadmap D4-221).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -38,7 +39,7 @@ export function computeKpTotalPartition(input: {
     ],
   };
 
-  return { ok: true, kp, logKp, tableData };
+  return finiteOk({ ok: true, kp, logKp, tableData });
 }
 
 export interface KpuuResult {
@@ -73,7 +74,7 @@ export function computeKpuuUnboundBrain(input: {
     ],
   };
 
-  return { ok: true, kpuu, bbbTier, tableData };
+  return finiteOk({ ok: true, kpuu, bbbTier, tableData });
 }
 
 export interface CsfRatioResult {
@@ -110,5 +111,5 @@ export function computeCsfUnboundRatio(input: {
     ],
   };
 
-  return { ok: true, csfToCuPlasma, pctEquilibrium, tableData };
+  return finiteOk({ ok: true, csfToCuPlasma, pctEquilibrium, tableData });
 }

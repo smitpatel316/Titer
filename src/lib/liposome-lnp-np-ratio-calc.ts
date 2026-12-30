@@ -1,5 +1,6 @@
 // LNP/mRNA N/P charge ratio, lipid ethanol mix & microfluidic FRR (Roadmap D4-228).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -45,7 +46,7 @@ export function computeLnpNpRatio(input: {
     ],
   };
 
-  return { ok: true, mrnaNmolNt, lipidNmolN, npRatio, tableData };
+  return finiteOk({ ok: true, mrnaNmolNt, lipidNmolN, npRatio, tableData });
 }
 
 export interface LipidEthanolResult {
@@ -103,7 +104,7 @@ export function computeLipidEthanolMix(input: {
     ],
   };
 
-  return { ok: true, ionizableVolUl, helperVolUl, cholVolUl, pegVolUl, ethanolTopUpUl, tableData };
+  return finiteOk({ ok: true, ionizableVolUl, helperVolUl, cholVolUl, pegVolUl, ethanolTopUpUl, tableData });
 }
 
 export interface MicrofluidicFrrResult {
@@ -141,5 +142,5 @@ export function computeMicrofluidicFrrMix(input: {
     ],
   };
 
-  return { ok: true, aqueousVolUl, ethanolVolUl, aqueousFlowMlMin, ethanolFlowMlMin, runTimeMin, tableData };
+  return finiteOk({ ok: true, aqueousVolUl, ethanolVolUl, aqueousFlowMlMin, ethanolFlowMlMin, runTimeMin, tableData });
 }

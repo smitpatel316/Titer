@@ -1,6 +1,7 @@
 // Buderer (1996) diagnostic study sample size for sensitivity & specificity (Roadmap S2-291).
 import type { TableData } from "../../store/types";
 import { normalQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -69,5 +70,5 @@ export function computePowerDiagnosticSensSpec(input: {
     ],
   };
 
-  return { ok: true, nDiseased, nTotalSens, nNonDiseased, nTotalSpec, nRequired, limitingMetric, tableData };
+  return finiteOk({ ok: true, nDiseased, nTotalSens, nNonDiseased, nTotalSpec, nRequired, limitingMetric, tableData });
 }

@@ -1,5 +1,6 @@
 // Enzyme progress curve depletion, linear velocity window, and first-order kcat/Km (Roadmap D4-215).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -40,7 +41,7 @@ export function computeSubstrateDepletionPct(input: {
     ],
   };
 
-  return { ok: true, depletionPct, remainingUm, initialRateValid, tableData };
+  return finiteOk({ ok: true, depletionPct, remainingUm, initialRateValid, tableData });
 }
 
 export interface LinearWindowResult {
@@ -78,7 +79,7 @@ export function computeLinearVelocityWindow(input: {
     ],
   };
 
-  return { ok: true, maxProductUm, maxWindowMin, tableData };
+  return finiteOk({ ok: true, maxProductUm, maxWindowMin, tableData });
 }
 
 export interface FirstOrderKcatKmResult {
@@ -114,5 +115,5 @@ export function computeFirstOrderKcatKm(input: {
     ],
   };
 
-  return { ok: true, kcatOverKmPerMPerS, halfLifeS, log10Efficiency, tableData };
+  return finiteOk({ ok: true, kcatOverKmPerMPerS, halfLifeS, log10Efficiency, tableData });
 }

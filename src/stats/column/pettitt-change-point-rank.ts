@@ -1,5 +1,6 @@
 // Pettitt nonparametric single change-point rank test (Roadmap S2-289).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -19,7 +20,7 @@ export function parsePettittSeriesText(raw: string): Result<{ values: number[] }
     }
     values.push(n);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 export interface PettittResult {
@@ -87,5 +88,5 @@ export function computePettittChangePointRank(input: {
     ],
   };
 
-  return { ok: true, n, kT, uAtStar, tStar, pValue, shiftDirection, tableData };
+  return finiteOk({ ok: true, n, kT, uAtStar, tStar, pValue, shiftDirection, tableData });
 }

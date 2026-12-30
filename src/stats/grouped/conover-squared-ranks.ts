@@ -1,6 +1,7 @@
 // Conover squared-ranks k-sample nonparametric variance homogeneity test (Roadmap S2-286).
 import type { TableData } from "../../store/types";
 import { regularizedIncompleteGammaQ } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -28,7 +29,7 @@ export function parseConoverGroupsText(raw: string): Result<{ groups: number[][]
     }
     groups.push(vals);
   }
-  return { ok: true, groups };
+  return finiteOk({ ok: true, groups });
 }
 
 export interface ConoverResult {
@@ -116,5 +117,5 @@ export function computeConoverSquaredRanks(input: {
     ],
   };
 
-  return { ok: true, kGroups, nTotal: N, statT, df, pValue, homogeneous, tableData };
+  return finiteOk({ ok: true, kGroups, nTotal: N, statT, df, pValue, homogeneous, tableData });
 }

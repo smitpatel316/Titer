@@ -1,5 +1,6 @@
 // Yeast two-hybrid (Y2H) mating efficiency, library coverage & 3-AT titration (Roadmap D4-232).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -39,7 +40,7 @@ export function computeY2hMatingEfficiency(input: {
     ],
   };
 
-  return { ok: true, matingEfficiencyPct, diploidsPerMl, limitingHaploidPerMl, tableData };
+  return finiteOk({ ok: true, matingEfficiencyPct, diploidsPerMl, limitingHaploidPerMl, tableData });
 }
 
 export interface LibraryCoverageResult {
@@ -68,7 +69,7 @@ export function computeLibraryScreenCoverage(input: {
     ],
   };
 
-  return { ok: true, foldCoverage, probPresentPct, tableData };
+  return finiteOk({ ok: true, foldCoverage, probPresentPct, tableData });
 }
 
 export interface ThreeAtResult {
@@ -100,5 +101,5 @@ export function computeThreeAtTitration(input: {
     ],
   };
 
-  return { ok: true, stockVolUl, mediaTopUpUl, tableData };
+  return finiteOk({ ok: true, stockVolUl, mediaTopUpUl, tableData });
 }

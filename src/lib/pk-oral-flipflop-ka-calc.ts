@@ -1,5 +1,6 @@
 // Oral PK Bateman t_max/C_max, flip-flop detection, AUC/CL/F, and lag profile (Roadmap D4-217).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -59,7 +60,7 @@ export function computeBatemanTmaxCmax(input: {
     ],
   };
 
-  return { ok: true, tMax, cMax, flipFlop, halfLifeAbs, halfLifeElim, tableData };
+  return finiteOk({ ok: true, tMax, cMax, flipFlop, halfLifeAbs, halfLifeElim, tableData });
 }
 
 export interface OralAucResult {
@@ -94,7 +95,7 @@ export function computeOralAucClearance(input: {
     ],
   };
 
-  return { ok: true, aucMgHrL, clOverFLHr, mrtOralHr, tableData };
+  return finiteOk({ ok: true, aucMgHrL, clOverFLHr, mrtOralHr, tableData });
 }
 
 export interface AbsorptionLagResult {
@@ -147,5 +148,5 @@ export function computeAbsorptionLagProfile(input: {
     ],
   };
 
-  return { ok: true, tEvalHr, tLagHr, concMgL, postLagHr, tableData };
+  return finiteOk({ ok: true, tEvalHr, tLagHr, concMgL, postLagHr, tableData });
 }

@@ -1,6 +1,7 @@
 // CLSI EP14-A3 reference material commutability via OLS prediction interval (Roadmap S2-300).
 import type { TableData } from "../../store/types";
 import { centralTQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -30,7 +31,7 @@ export function parseEp14PairsText(raw: string): Result<{ pairs: Ep14Pair[] }> {
     }
     pairs.push({ x, y });
   }
-  return { ok: true, pairs };
+  return finiteOk({ ok: true, pairs });
 }
 
 export interface ClsiEp14Result {
@@ -143,5 +144,5 @@ export function computeClsiEp14Commutability(input: {
     ],
   };
 
-  return { ok: true, n, slope, intercept, syx, yPredicted, piLow, piHigh, commutable, logTransform, tableData };
+  return finiteOk({ ok: true, n, slope, intercept, syx, yPredicted, piLow, piHigh, commutable, logTransform, tableData });
 }

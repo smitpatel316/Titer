@@ -1,5 +1,6 @@
 // Extended-interval aminoglycoside Hartford PK dosing & two-point fit (Roadmap D4-231).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -44,7 +45,7 @@ export function computeHartfordDoseInterval(input: {
     ],
   };
 
-  return { ok: true, doseMg, intervalHr, tableData };
+  return finiteOk({ ok: true, doseMg, intervalHr, tableData });
 }
 
 export interface AgKeVdResult {
@@ -90,7 +91,7 @@ export function computeAminoglycosideKeVd(input: {
     ],
   };
 
-  return { ok: true, kePerHr, halfLifeHr, vdL, tableData };
+  return finiteOk({ ok: true, kePerHr, halfLifeHr, vdL, tableData });
 }
 
 export interface PeakTroughResult {
@@ -128,5 +129,5 @@ export function computePeakTroughPredict(input: {
     ],
   };
 
-  return { ok: true, cPeakMgL, cTroughMgL, tableData };
+  return finiteOk({ ok: true, cPeakMgL, cTroughMgL, tableData });
 }

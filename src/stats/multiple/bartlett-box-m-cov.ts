@@ -1,5 +1,6 @@
 // Box's M Test for Homogeneity of Covariance Matrices (Roadmap S2-276).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -33,7 +34,7 @@ export function parseGroupedMatrixText(raw: string): Result<{ groups: BoxMGroup[
   }
   const groups = [...map.entries()].map(([name, rows]) => ({ name, rows }));
   if (groups.length < 2) return { ok: false, error: "Need at least 2 distinct groups." };
-  return { ok: true, groups };
+  return finiteOk({ ok: true, groups });
 }
 
 function logDet(mat: number[][]): number | null {
@@ -159,5 +160,5 @@ export function computeBartlettBoxMCov(input: { groups: BoxMGroup[] }): Result<B
     ],
   };
 
-  return { ok: true, kGroups: k, pVars: p, totalN, boxM, chiSq, df, pValue, tableData };
+  return finiteOk({ ok: true, kGroups: k, pVars: p, totalN, boxM, chiSq, df, pValue, tableData });
 }

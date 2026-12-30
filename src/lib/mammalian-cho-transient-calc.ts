@@ -1,5 +1,6 @@
 // Mammalian CHO Transient Transfection PEI/DNA, Feed & qP (Roadmap D4-208).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -44,7 +45,7 @@ export function computePeiDnaComplexMix(input: {
       [`PEI (${ratio}:1 w/w) mass / vol`, `${peiMg.toFixed(2)} mg (${peiVolMl.toFixed(2)} mL)`],
     ],
   };
-  return { ok: true, dnaMg, peiMg, dnaVolMl, peiVolMl, tableData };
+  return finiteOk({ ok: true, dnaMg, peiMg, dnaVolMl, peiVolMl, tableData });
 }
 
 export interface ChoFeedResult {
@@ -80,7 +81,7 @@ export function computeChoFeedEnhancer(input: {
       [`Enhancer (e.g. VPA, ${finalMm} mM)`, `${enhancerVolUl.toFixed(0)} µL`],
     ],
   };
-  return { ok: true, feedVolMl, enhancerVolUl, tableData };
+  return finiteOk({ ok: true, feedVolMl, enhancerVolUl, tableData });
 }
 
 export interface SpecificQpResult {
@@ -106,5 +107,5 @@ export function computeTiterSpecificQp(input: {
       ["Specific productivity q_P", `${qpPgCellDay.toFixed(2)} pg/cell/day`],
     ],
   };
-  return { ok: true, qpPgCellDay, tableData };
+  return finiteOk({ ok: true, qpPgCellDay, tableData });
 }

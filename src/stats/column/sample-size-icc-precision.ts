@@ -1,5 +1,6 @@
 // Bonett (2002) ICC Sample Size for CI Precision & Power vs Null (Roadmap S2-274).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -65,5 +66,5 @@ export function computeSampleSizeIccPrecision(input: {
     ],
   };
 
-  return { ok: true, nRequired, kRaters, iccTarget, ciWidth, powerVsNullPct, tableData };
+  return finiteOk({ ok: true, nRequired, kRaters, iccTarget, ciWidth, powerVsNullPct, tableData });
 }

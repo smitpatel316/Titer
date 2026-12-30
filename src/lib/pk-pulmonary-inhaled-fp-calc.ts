@@ -1,5 +1,6 @@
 // Pulmonary inhaled fine-particle dose, lung deposition & absorption split (Roadmap D4-223).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -37,7 +38,7 @@ export function computeFineParticleDose(input: {
     ],
   };
 
-  return { ok: true, fineParticleDoseUg, nonRespirableUg, tableData };
+  return finiteOk({ ok: true, fineParticleDoseUg, nonRespirableUg, tableData });
 }
 
 export interface LungDepositResult {
@@ -74,7 +75,7 @@ export function computeLungDepositedDose(input: {
     ],
   };
 
-  return { ok: true, lungDepositedUg, oropharyngealUg, lddPerKgUg, tableData };
+  return finiteOk({ ok: true, lungDepositedUg, oropharyngealUg, lddPerKgUg, tableData });
 }
 
 export interface PulmonarySplitResult {
@@ -120,5 +121,5 @@ export function computePulmonaryAbsorptionSplit(input: {
     ],
   };
 
-  return { ok: true, pulmonaryAbsorbedUg, oralAbsorbedUg, totalSystemicUg, pulmonarySharePct, tableData };
+  return finiteOk({ ok: true, pulmonaryAbsorbedUg, oralAbsorbedUg, totalSystemicUg, pulmonarySharePct, tableData });
 }

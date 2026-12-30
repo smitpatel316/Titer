@@ -1,6 +1,8 @@
 // Bartels rank version of von Neumann's ratio test for randomness (Roadmap S2-287).
 import type { TableData } from "../../store/types";
 import { regularizedIncompleteGammaQ } from "../distributions";
+import { normalCdf } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -20,7 +22,7 @@ export function parseSeriesText(raw: string): Result<{ values: number[] }> {
     }
     values.push(n);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 export interface BartelsResult {
@@ -89,5 +91,5 @@ export function computeBartelsRankRandomness(input: {
     ],
   };
 
-  return { ok: true, n, nm, rvn, zStat, pValue, direction, tableData };
+  return finiteOk({ ok: true, n, nm, rvn, zStat, pValue, direction, tableData });
 }

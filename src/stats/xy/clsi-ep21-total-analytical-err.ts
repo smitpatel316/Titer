@@ -1,5 +1,6 @@
 // CLSI EP21 nonparametric total analytical error (TAE) bounds vs TE_a (Roadmap S2-288).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -40,7 +41,7 @@ export function parseEp21DiffsText(raw: string): Result<{ pairs: Ep21Pair[] }> {
     }
     pairs.push({ candidate, comparative });
   }
-  return { ok: true, pairs };
+  return finiteOk({ ok: true, pairs });
 }
 
 function quantileLinear(sorted: number[], p: number): number {
@@ -108,5 +109,5 @@ export function computeClsiEp21TotalAnalyticalErr(input: {
     ],
   };
 
-  return { ok: true, n: diffs.length, mode, taeLow, taeHigh, withinPct, teaLimit, passed, tableData };
+  return finiteOk({ ok: true, n: diffs.length, mode, taeLow, taeHigh, withinPct, teaLimit, passed, tableData });
 }

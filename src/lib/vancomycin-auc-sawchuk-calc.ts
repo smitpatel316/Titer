@@ -1,5 +1,6 @@
 // Vancomycin Sawchuk-Zaske two-sample ke, Vd, AUC24 & target-AUC dosing (Roadmap D4-229).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -67,7 +68,7 @@ export function computeSawchukKeVd(input: {
     ],
   };
 
-  return { ok: true, kePerHr, halfLifeHr, cPeakExtrapolated, cTroughExtrapolated, vdL, tableData };
+  return finiteOk({ ok: true, kePerHr, halfLifeHr, cPeakExtrapolated, cTroughExtrapolated, vdL, tableData });
 }
 
 export interface TwoSampleAuc24Result {
@@ -115,7 +116,7 @@ export function computeTwoSampleAuc24(input: {
     ],
   };
 
-  return { ok: true, aucInfusion, aucElimination, aucTau, auc24, withinTarget, tableData };
+  return finiteOk({ ok: true, aucInfusion, aucElimination, aucTau, auc24, withinTarget, tableData });
 }
 
 export interface TargetAucDoseResult {
@@ -154,5 +155,5 @@ export function computeDoseForTargetAuc(input: {
     ],
   };
 
-  return { ok: true, newTotalDailyMg, newDosePerIntervalMg, clearanceLHr, tableData };
+  return finiteOk({ ok: true, newTotalDailyMg, newDosePerIntervalMg, clearanceLHr, tableData });
 }

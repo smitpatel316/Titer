@@ -1,6 +1,8 @@
 // All-pairs nonparametric Steel-Dwass multiple comparisons (Roadmap S2-292).
 import type { TableData } from "../../store/types";
 import { regularizedIncompleteGammaQ } from "../distributions";
+import { normalCdf } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -45,7 +47,7 @@ export function parseSteelDwassGroupsText(raw: string): Result<{ groups: number[
     }
     groups.push(vals);
   }
-  return { ok: true, groups };
+  return finiteOk({ ok: true, groups });
 }
 
 export function computeSteelDwassAllPairs(input: {
@@ -122,5 +124,5 @@ export function computeSteelDwassAllPairs(input: {
     ]),
   };
 
-  return { ok: true, kGroups, nComparisons: m, pairs: rawPairs, tableData };
+  return finiteOk({ ok: true, kGroups, nComparisons: m, pairs: rawPairs, tableData });
 }

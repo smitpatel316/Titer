@@ -1,6 +1,7 @@
 // Hanley-McNeil (1982) single-classifier AUC sample size vs null AUC0 (Roadmap S2-297).
 import type { TableData } from "../../store/types";
 import { normalQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -105,5 +106,5 @@ export function computePowerAucHanleyMcneil(input: {
     ],
   };
 
-  return { ok: true, nPos, nNeg, nTotal, seNull, seAlt, achievedDiff, tableData };
+  return finiteOk({ ok: true, nPos, nNeg, nTotal, seNull, seAlt, achievedDiff, tableData });
 }

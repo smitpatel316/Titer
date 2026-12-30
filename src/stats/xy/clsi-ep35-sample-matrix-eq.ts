@@ -1,6 +1,7 @@
 // CLSI EP35 serum-vs-plasma sample matrix equivalence % bias CI (Roadmap S2-296).
 import type { TableData } from "../../store/types";
 import { centralTQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -42,7 +43,7 @@ export function parseEp35PairsText(raw: string): Result<{ pairs: Ep35Pair[] }> {
     }
     pairs.push({ alternate, reference });
   }
-  return { ok: true, pairs };
+  return finiteOk({ ok: true, pairs });
 }
 
 export function computeClsiEp35SampleMatrixEq(input: {
@@ -98,5 +99,5 @@ export function computeClsiEp35SampleMatrixEq(input: {
     ],
   };
 
-  return { ok: true, n, meanBiasPct, sdBiasPct, ciLowPct, ciHighPct, allowablePct, pointPass, ciPass, tableData };
+  return finiteOk({ ok: true, n, meanBiasPct, sdBiasPct, ciLowPct, ciHighPct, allowablePct, pointPass, ciPass, tableData });
 }

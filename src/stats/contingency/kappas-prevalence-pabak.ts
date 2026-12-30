@@ -1,5 +1,6 @@
 // Prevalence- and Bias-Adjusted Kappa (PABAK), PI, BI & Raw Cohen's Kappa (Roadmap S2-269).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -64,8 +65,8 @@ export function computeKappasPrevalencePabak(input: { a: number; b: number; c: n
     ],
   };
 
-  return {
+  return finiteOk({
     ok: true, n, observedAgree, expectedAgree, kappa, kappaSe,
     kappaCiLo, kappaCiHi, pabak, prevalenceIndex, biasIndex, tableData,
-  };
+  });
 }

@@ -1,6 +1,7 @@
 // Two-rate Poisson person-time sample size & power via sqrt variance stabilization (Roadmap S2-280).
 import type { TableData } from "../../store/types";
 import { normalCdf, normalQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -91,7 +92,7 @@ export function computePowerTwoRatesPoisson(input: {
     ],
   };
 
-  return {
+  return finiteOk({
     ok: true,
     lambda1,
     lambda2,
@@ -106,5 +107,5 @@ export function computePowerTwoRatesPoisson(input: {
     expectedEvents2,
     achievedPower,
     tableData,
-  };
+  });
 }

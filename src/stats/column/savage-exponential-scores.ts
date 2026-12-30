@@ -1,5 +1,6 @@
 // Savage Two-Sample Exponential-Scores Test (Roadmap S2-271).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -15,13 +16,13 @@ export function parseTwoSampleListsText(raw: string): Result<{ a: number[]; b: n
     if (toks.some((t) => bad.test(t))) return { ok: false, error: `${name} contains NaN/Infinity.` };
     const vals = toks.map(Number);
     if (vals.some((v) => !Number.isFinite(v))) return { ok: false, error: `${name} has non-numeric values.` };
-    return { ok: true, vals };
+    return finiteOk({ ok: true, vals });
   };
   const pa = parseLine(lines[0], "Sample A");
   if (!pa.ok) return pa;
   const pb = parseLine(lines[1], "Sample B");
   if (!pb.ok) return pb;
-  return { ok: true, a: pa.vals, b: pb.vals };
+  return finiteOk({ ok: true, a: pa.vals, b: pb.vals });
 }
 
 function normalCdf(z: number): number {
@@ -103,5 +104,5 @@ export function computeSavageExponentialScores(input: { a: number[]; b: number[]
     ],
   };
 
-  return { ok: true, nA, nB, scoreSumA, expectedA, varA, zStat, pValue, tableData };
+  return finiteOk({ ok: true, nA, nB, scoreSumA, expectedA, varA, zStat, pValue, tableData });
 }

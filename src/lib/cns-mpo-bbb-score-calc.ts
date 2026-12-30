@@ -1,5 +1,6 @@
 // Pfizer CNS MPO Score, Brain Kp,uu & Efflux Ratio Risk (Roadmap D4-207).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -62,7 +63,7 @@ export function computePfizerCnsMpo(input: {
       ["Total CNS MPO (0–6)", `${score.toFixed(2)} (${band})`],
     ],
   };
-  return { ok: true, score, band, parts: [pClogP, pClogD, pMw, pTpsa, pHbd, pPka], tableData };
+  return finiteOk({ ok: true, score, band, parts: [pClogP, pClogD, pMw, pTpsa, pHbd, pPka], tableData });
 }
 
 export interface BrainKpuuResult {
@@ -94,7 +95,7 @@ export function computeBrainKpuuUnbound(input: {
       ["Interpretation", kpuuBrain >= 0.3 ? "GOOD CNS ACCESS" : "LIMITED / EFFLUXED"],
     ],
   };
-  return { ok: true, kpTotal, kpuuBrain, tableData };
+  return finiteOk({ ok: true, kpTotal, kpuuBrain, tableData });
 }
 
 export interface BbbEffluxResult {
@@ -118,5 +119,5 @@ export function computeBbbEffluxErRisk(input: { pappBToA: number; pappAToB: numb
       ["Efflux Risk Band", riskBand],
     ],
   };
-  return { ok: true, effluxRatio, riskBand, tableData };
+  return finiteOk({ ok: true, effluxRatio, riskBand, tableData });
 }

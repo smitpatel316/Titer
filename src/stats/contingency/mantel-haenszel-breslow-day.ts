@@ -1,6 +1,7 @@
 // Breslow-Day-Tarone test of odds-ratio homogeneity across K >= 2 2x2 strata (Roadmap S2-277).
 import type { TableData } from "../../store/types";
 import { regularizedIncompleteGammaQ } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -57,7 +58,7 @@ export function parseStrata2x2Text(raw: string): Result<{ strata: Stratum2x2[] }
     }
     strata.push({ name, a, b, c, d });
   }
-  return { ok: true, strata };
+  return finiteOk({ ok: true, strata });
 }
 
 function expectedCellA(n1: number, n2: number, m1: number, orMh: number): number | null {
@@ -161,7 +162,7 @@ export function computeMantelHaenszelBreslowDay(input: { strata: Stratum2x2[] })
     ],
   };
 
-  return {
+  return finiteOk({
     ok: true,
     kStrata: strata.length,
     orMh,
@@ -172,5 +173,5 @@ export function computeMantelHaenszelBreslowDay(input: { strata: Stratum2x2[] })
     taronePValue,
     homogeneous,
     tableData,
-  };
+  });
 }

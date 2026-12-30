@@ -1,5 +1,6 @@
 // Paired Multivariate Profile Analysis via Hotelling's T^2 (Roadmap S2-273).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -27,7 +28,7 @@ export function parseProfileMatrixText(raw: string): Result<{ matrix: number[][]
     matrix.push(vals);
   }
   if (matrix.length <= cols) return { ok: false, error: `Need n > p (${matrix.length} rows vs ${cols} cols).` };
-  return { ok: true, matrix };
+  return finiteOk({ ok: true, matrix });
 }
 
 function logGamma(z: number): number {
@@ -157,5 +158,5 @@ export function computeHotellingT2PairedProfile(input: { matrix: number[][] }): 
     ],
   };
 
-  return { ok: true, n, p, flatT2, flatF, flatDf1, flatDf2, flatP, levelF, levelP, tableData };
+  return finiteOk({ ok: true, n, p, flatT2, flatF, flatDf1, flatDf2, flatP, levelF, levelP, tableData });
 }

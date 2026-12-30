@@ -1,5 +1,6 @@
 // CLSI EP28-A3c reference interval verification & Reed-Dixon outlier screen (Roadmap S2-278).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -34,7 +35,7 @@ export function parseRefSampleText(raw: string): Result<{ values: number[] }> {
     }
     values.push(num);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 function quantileLinear(sorted: number[], p: number): number {
@@ -90,7 +91,7 @@ export function computeClsiEp28RefInterval(input: {
     ],
   };
 
-  return {
+  return finiteOk({
     ok: true,
     n,
     refLow,
@@ -104,5 +105,5 @@ export function computeClsiEp28RefInterval(input: {
     outlierFlag,
     verified,
     tableData,
-  };
+  });
 }

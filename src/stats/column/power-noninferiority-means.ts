@@ -1,6 +1,7 @@
 // Two-sample continuous non-inferiority sample size & power (Roadmap S2-285).
 import type { TableData } from "../../store/types";
 import { normalCdf, normalQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -86,5 +87,5 @@ export function computePowerNoninferiorityMeans(input: {
     ],
   };
 
-  return { ok: true, n1, n2, nTotal, achievedPower, effectMargin, alpha, targetPower, tableData };
+  return finiteOk({ ok: true, n1, n2, nTotal, achievedPower, effectMargin, alpha, targetPower, tableData });
 }

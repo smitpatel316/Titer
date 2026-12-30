@@ -1,5 +1,6 @@
 // Kendall's Coefficient of Concordance W with Tie Correction (Roadmap S2-270).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -27,7 +28,7 @@ export function parseRaterMatrixText(raw: string): Result<{ matrix: number[][] }
     if (vals.some((v) => !Number.isFinite(v))) return { ok: false, error: `Row ${i + 1} contains non-numeric values.` };
     matrix.push(vals);
   }
-  return { ok: true, matrix };
+  return finiteOk({ ok: true, matrix });
 }
 
 function logGamma(z: number): number {
@@ -140,5 +141,5 @@ export function computeKendallWConcordance(input: { matrix: number[][] }): Resul
     ],
   };
 
-  return { ok: true, nItems, kRaters, w, chiSq, df, pValue, meanSpearman, tableData };
+  return finiteOk({ ok: true, nItems, kRaters, w, chiSq, df, pValue, meanSpearman, tableData });
 }

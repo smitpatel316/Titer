@@ -1,5 +1,6 @@
 // Biliary clearance & enterohepatic recirculation (EHR) PK metrics (Roadmap D4-219).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -42,7 +43,7 @@ export function computeEhrFractionAuc(input: {
     ],
   };
 
-  return { ok: true, ehrFraction, aucInflationFactor, effectiveAucRatioPct, tableData };
+  return finiteOk({ ok: true, ehrFraction, aucInflationFactor, effectiveAucRatioPct, tableData });
 }
 
 export interface BiliaryClResult {
@@ -82,7 +83,7 @@ export function computeBiliaryClearance(input: {
     ],
   };
 
-  return { ok: true, clBileMlMinKg, fractionBiliaryPct, tableData };
+  return finiteOk({ ok: true, clBileMlMinKg, fractionBiliaryPct, tableData });
 }
 
 export interface SecondaryPeakResult {
@@ -118,5 +119,5 @@ export function computeSecondaryPeakRecirc(input: {
     ],
   };
 
-  return { ok: true, peakRatio, recircContributionPct, tableData };
+  return finiteOk({ ok: true, peakRatio, recircContributionPct, tableData });
 }

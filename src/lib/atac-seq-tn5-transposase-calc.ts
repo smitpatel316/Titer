@@ -1,5 +1,6 @@
 // ATAC-seq nuclei count scaling, Tn5 tagmentation mix & PCR cycles (Roadmap D4-226).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -50,7 +51,7 @@ export function computeNucleiCountScale(input: {
     ],
   };
 
-  return { ok: true, stockVolUl, bufferVolUl, totalNuclei, tableData };
+  return finiteOk({ ok: true, stockVolUl, bufferVolUl, totalNuclei, tableData });
 }
 
 export interface Tn5MixResult {
@@ -95,7 +96,7 @@ export function computeTn5TagmentationMix(input: {
     ],
   };
 
-  return { ok: true, effectiveSamples, tdBufferUl, tn5EnzymeUl, nucleaseFreeWaterUl, totalMixUl, tableData };
+  return finiteOk({ ok: true, effectiveSamples, tdBufferUl, tn5EnzymeUl, nucleaseFreeWaterUl, totalMixUl, tableData });
 }
 
 export interface AtacPcrResult {
@@ -126,5 +127,5 @@ export function computeAtacPcrCycles(input: {
     ],
   };
 
-  return { ok: true, recommendedCycles, tableData };
+  return finiteOk({ ok: true, recommendedCycles, tableData });
 }

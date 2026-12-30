@@ -1,5 +1,6 @@
 // Proteomics Trypsin Digestion, DTT/IAA Alkylation & C18 StageTip Load (Roadmap D4-210).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -36,7 +37,7 @@ export function computeTrypsinRatioPrep(input: {
       [`Stock volume (${stock} µg/µL)`, `${stockVolUl.toFixed(2)} µL`],
     ],
   };
-  return { ok: true, trypsinUg, stockVolUl, tableData };
+  return finiteOk({ ok: true, trypsinUg, stockVolUl, tableData });
 }
 
 export interface DttIaaResult {
@@ -76,7 +77,7 @@ export function computeDttIaaAlkylation(input: {
       [`IAA (${iaaF} mM final, dark)`, iaaVolUl.toFixed(2)],
     ],
   };
-  return { ok: true, dttVolUl, iaaVolUl, tableData };
+  return finiteOk({ ok: true, dttVolUl, iaaVolUl, tableData });
 }
 
 export interface StageTipResult {
@@ -104,5 +105,5 @@ export function computeC18StageTipLoad(input: {
       ["Capacity utilization", `${loadPct.toFixed(1)}%`],
     ],
   };
-  return { ok: true, disksNeeded, loadPct, tableData };
+  return finiteOk({ ok: true, disksNeeded, loadPct, tableData });
 }

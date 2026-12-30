@@ -1,5 +1,6 @@
 // Comet assay (single-cell gel electrophoresis) DNA damage calculator (Roadmap D4-234).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -53,7 +54,7 @@ export function computeCometTailDnaPct(input: {
     ],
   };
 
-  return { ok: true, tailDnaPct, headDnaPct, damageClass, tableData };
+  return finiteOk({ ok: true, tailDnaPct, headDnaPct, damageClass, tableData });
 }
 
 export interface OliveTailMomentResult {
@@ -93,7 +94,7 @@ export function computeOliveTailMoment(input: {
     ],
   };
 
-  return { ok: true, oliveTailMoment, centerSeparationUm, tailDnaPct, tableData };
+  return finiteOk({ ok: true, oliveTailMoment, centerSeparationUm, tailDnaPct, tableData });
 }
 
 export interface CometMigrationResult {
@@ -129,5 +130,5 @@ export function computeCometMigrationIndex(input: {
     ],
   };
 
-  return { ok: true, netTailLengthUm, tailToHeadRatio, tableData };
+  return finiteOk({ ok: true, netTailLengthUm, tailToHeadRatio, tableData });
 }

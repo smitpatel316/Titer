@@ -448,7 +448,11 @@ async function main() {
 
   // phase 1: CPU legs concurrently
   await Promise.all([
-    leg("types", () => runCaptured([npm, "run", "check"])),
+    leg("types", () => runCaptured([npm, "run", "check"], {
+      // tsc outgrew the default 2 GB heap at 528 tools (OOM abort,
+      // 2.43.0 gate); give the types leg room instead of waiving it.
+      env: { NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --max-old-space-size=6144`.trim() },
+    })),
     leg("lint", () => runCaptured([npm, "run", "lint"])),
     leg("vite-build", () => runCaptured([npx, "vite", "build"])),
     leg("suites", async () => {

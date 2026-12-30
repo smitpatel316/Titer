@@ -1,5 +1,6 @@
 // CLSI EP15-A3 Precision Upper Verification Limits (UVL) (Roadmap S2-275).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -59,5 +60,5 @@ export function computeClsiEp15Verification(input: {
     ],
   };
 
-  return { ok: true, uvlR, uvlWl, rPass, wlPass, overallPass, tableData };
+  return finiteOk({ ok: true, uvlR, uvlWl, rPass, wlPass, overallPass, tableData });
 }

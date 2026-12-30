@@ -1,5 +1,6 @@
 // Flow cytometry antibody cocktail mix, FMO tube matrix, and compensation-bead acquisition (Roadmap D4-216).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -50,7 +51,7 @@ export function computeAntibodyCocktailMix(input: {
     ],
   };
 
-  return { ok: true, effectiveSamples, antibodyVolUl, bufferTopUpUl, totalMixVolUl, tableData };
+  return finiteOk({ ok: true, effectiveSamples, antibodyVolUl, bufferTopUpUl, totalMixVolUl, tableData });
 }
 
 export interface FmoMatrixResult {
@@ -88,7 +89,7 @@ export function computeFmoTubeMatrix(input: {
     ],
   };
 
-  return { ok: true, nColors, fmoTubes, singleStainTubes, totalControls, tableData };
+  return finiteOk({ ok: true, nColors, fmoTubes, singleStainTubes, totalControls, tableData });
 }
 
 export interface BeadEventsResult {
@@ -127,5 +128,5 @@ export function computeBeadEventsAcquisition(input: {
     ],
   };
 
-  return { ok: true, positiveEventsTarget, totalEventsNeeded, acquisitionTimeMin, tableData };
+  return finiteOk({ ok: true, positiveEventsTarget, totalEventsNeeded, acquisitionTimeMin, tableData });
 }

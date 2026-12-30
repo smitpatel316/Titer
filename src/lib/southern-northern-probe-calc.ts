@@ -1,5 +1,6 @@
 // Southern/Northern blot probe Tm, specific activity & SSC wash calc (Roadmap D4-236).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -46,7 +47,7 @@ export function computeProbeMeltingTemp(input: {
     ],
   };
 
-  return { ok: true, tmC, hybridizationTempC, tableData };
+  return finiteOk({ ok: true, tmC, hybridizationTempC, tableData });
 }
 
 export interface SpecificActivityResult {
@@ -83,7 +84,7 @@ export function computeProbeSpecificActivity(input: {
     ],
   };
 
-  return { ok: true, dpmPerUg, tableData };
+  return finiteOk({ ok: true, dpmPerUg, tableData });
 }
 
 export interface SscWashResult {
@@ -127,5 +128,5 @@ export function computeHybridizationWashSsc(input: {
     ],
   };
 
-  return { ok: true, ssc20xMl, sds10PctMl, waterMl, tableData };
+  return finiteOk({ ok: true, ssc20xMl, sds10PctMl, waterMl, tableData });
 }

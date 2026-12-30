@@ -1,6 +1,7 @@
 // Epps-Singleton (1986) empirical characteristic function two-sample test (Roadmap S2-299).
 import type { TableData } from "../../store/types";
 import { centralChiSquareCdf } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -17,7 +18,7 @@ function parseList(line: string, label: string): Result<{ values: number[] }> {
     }
     values.push(n);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 export function parseEsGroupsText(raw: string): Result<{ x: number[]; y: number[] }> {
@@ -32,7 +33,7 @@ export function parseEsGroupsText(raw: string): Result<{ x: number[]; y: number[
   if (!rx.ok) return rx;
   const ry = parseList(lines[1], "Group Y");
   if (!ry.ok) return ry;
-  return { ok: true, x: rx.values, y: ry.values };
+  return finiteOk({ ok: true, x: rx.values, y: ry.values });
 }
 
 function invert4x4(m: number[][]): number[][] | null {
@@ -176,5 +177,5 @@ export function computeEppsSingletonEdf(input: {
     ],
   };
 
-  return { ok: true, m, n, w2Raw, correctionFactor, w2, pValue, tableData };
+  return finiteOk({ ok: true, m, n, w2Raw, correctionFactor, w2, pValue, tableData });
 }

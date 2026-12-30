@@ -1,5 +1,6 @@
 // Medicinal Chemistry Ligand Efficiency Metrics (LE, BEI, SEI, LLE, LELP, FQ) (Roadmap D4-209).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -39,7 +40,7 @@ export function computeLeBeSeiMetrics(input: {
       ["SEI (pIC50 / (TPSA/100))", sei.toFixed(2)],
     ],
   };
-  return { ok: true, le, bei, sei, tableData };
+  return finiteOk({ ok: true, le, bei, sei, tableData });
 }
 
 export interface LleLelpResult {
@@ -67,7 +68,7 @@ export function computeLleLipeLelp(input: {
       ["LELP (cLogP / LE)", lelp.toFixed(2)],
     ],
   };
-  return { ok: true, lle, lelp, tableData };
+  return finiteOk({ ok: true, lle, lelp, tableData });
 }
 
 export interface FitQualityResult {
@@ -99,5 +100,5 @@ export function computeFitQualityFq(input: {
       ...(heavyAtoms < 10 ? [["Warning", `HA=${heavyAtoms} < 10: LE_scale evaluated at HA=10 (Reynolds fit floor); FQ is approximate`]] : []),
     ],
   };
-  return { ok: true, le, leScale, fq, tableData };
+  return finiteOk({ ok: true, le, leScale, fq, tableData });
 }

@@ -1,5 +1,6 @@
 // Saturable Michaelis-Menten nonlinear steady-state PK (Roadmap D4-227).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -47,7 +48,7 @@ export function computeNonlinearCss(input: {
     ],
   };
 
-  return { ok: true, cssMgL, saturationRatio, tableData };
+  return finiteOk({ ok: true, cssMgL, saturationRatio, tableData });
 }
 
 export interface TargetCssDoseResult {
@@ -83,7 +84,7 @@ export function computeDoseForTargetCss(input: {
     ],
   };
 
-  return { ok: true, doseRateMgDay, apparentClearanceLDay, tableData };
+  return finiteOk({ ok: true, doseRateMgDay, apparentClearanceLDay, tableData });
 }
 
 export interface VmaxKmTwoDoseResult {
@@ -128,5 +129,5 @@ export function computeVmaxKmTwoDose(input: {
     ],
   };
 
-  return { ok: true, vmaxMgDay, kmMgL, tableData };
+  return finiteOk({ ok: true, vmaxMgDay, kmMgL, tableData });
 }

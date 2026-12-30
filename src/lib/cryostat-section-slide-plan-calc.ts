@@ -1,5 +1,6 @@
 // Cryostat sectioning, slide antibody volume, and wash-buffer batch planning (Roadmap D4-220).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -48,7 +49,7 @@ export function computeBlockSectionCount(input: {
     ],
   };
 
-  return { ok: true, totalSections, slidesNeeded, depthCoveredUm, tableData };
+  return finiteOk({ ok: true, totalSections, slidesNeeded, depthCoveredUm, tableData });
 }
 
 export interface SlideAbResult {
@@ -88,7 +89,7 @@ export function computeSlideAntibodyVolume(input: {
     ],
   };
 
-  return { ok: true, totalWorkingVolUl, antibodyStockUl, diluentBufferUl, tableData };
+  return finiteOk({ ok: true, totalWorkingVolUl, antibodyStockUl, diluentBufferUl, tableData });
 }
 
 export interface WashBatchResult {
@@ -128,5 +129,5 @@ export function computeBufferWashBatch(input: {
     ],
   };
 
-  return { ok: true, totalWashMl, jarsNeeded, tableData };
+  return finiteOk({ ok: true, totalWashMl, jarsNeeded, tableData });
 }

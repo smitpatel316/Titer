@@ -1,5 +1,6 @@
 // Immunoprecipitation (IP) Bead Slurry, Lysate Scale & Laemmli Elution (Roadmap D4-212).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -39,7 +40,7 @@ export function computeBeadSlurryCapacity(input: {
       [`${slurryPct}% slurry volume`, `${slurryVolUl.toFixed(1)} µL`],
     ],
   };
-  return { ok: true, settledBeadUl, slurryVolUl, tableData };
+  return finiteOk({ ok: true, settledBeadUl, slurryVolUl, tableData });
 }
 
 export interface LysateScaleResult {
@@ -69,7 +70,7 @@ export function computeLysateInputScale(input: {
       ["IP buffer top-up", lysisBufferTopUpUl.toFixed(1)],
     ],
   };
-  return { ok: true, lysateVolUl, lysisBufferTopUpUl, tableData };
+  return finiteOk({ ok: true, lysateVolUl, lysisBufferTopUpUl, tableData });
 }
 
 export interface ElutionLaemmliResult {
@@ -98,5 +99,5 @@ export function computeElutionLaemmliPrep(input: {
       ["PBS / lysis buffer", waterOrBufferUl.toFixed(1)],
     ],
   };
-  return { ok: true, stockVolUl, waterOrBufferUl, tableData };
+  return finiteOk({ ok: true, stockVolUl, waterOrBufferUl, tableData });
 }

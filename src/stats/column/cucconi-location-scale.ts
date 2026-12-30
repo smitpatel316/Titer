@@ -1,5 +1,6 @@
 // Cucconi two-sample joint location-and-scale rank test (Roadmap S2-284).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -16,7 +17,7 @@ function parseList(line: string, label: string): Result<{ values: number[] }> {
     }
     values.push(n);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 export function parseCucconiGroupsText(raw: string): Result<{ x: number[]; y: number[] }> {
@@ -31,7 +32,7 @@ export function parseCucconiGroupsText(raw: string): Result<{ x: number[]; y: nu
   if (!rx.ok) return rx;
   const ry = parseList(lines[1], "Group Y");
   if (!ry.ok) return ry;
-  return { ok: true, x: rx.values, y: ry.values };
+  return finiteOk({ ok: true, x: rx.values, y: ry.values });
 }
 
 export interface CucconiResult {
@@ -140,5 +141,5 @@ export function computeCucconiLocationScale(input: {
     ],
   };
 
-  return { ok: true, m, n, uStat, vStat, rho, cucconiC, pValue, tableData };
+  return finiteOk({ ok: true, m, n, uStat, vStat, rho, cucconiC, pValue, tableData });
 }

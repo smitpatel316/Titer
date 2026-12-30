@@ -1,5 +1,6 @@
 // Transwell migration seeding, Matrigel invasion index, and TEER barrier integrity (Roadmap D4-214).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -58,7 +59,7 @@ export function computeTranswellSeedDensity(input: {
     ],
   };
 
-  return { ok: true, cellsPerInsert, totalCells, stockVolUl, mediaTopUpUl, masterMixVolUl, tableData };
+  return finiteOk({ ok: true, cellsPerInsert, totalCells, stockVolUl, mediaTopUpUl, masterMixVolUl, tableData });
 }
 
 export interface InvasionIndexResult {
@@ -91,7 +92,7 @@ export function computeInvasionIndexPct(input: {
     ],
   };
 
-  return { ok: true, invasionIndexPct, ratio, tableData };
+  return finiteOk({ ok: true, invasionIndexPct, ratio, tableData });
 }
 
 export interface TeerResult {
@@ -132,5 +133,5 @@ export function computeTeerOhmCm2(input: {
     ],
   };
 
-  return { ok: true, netResistanceOhm, teerOhmCm2, barrierTier, tableData };
+  return finiteOk({ ok: true, netResistanceOhm, teerOhmCm2, barrierTier, tableData });
 }

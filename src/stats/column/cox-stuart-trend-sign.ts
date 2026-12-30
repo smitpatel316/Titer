@@ -1,6 +1,7 @@
 // Cox-Stuart exact binomial sign test for monotonic trend (Roadmap S2-293).
 import type { TableData } from "../../store/types";
 import { lgamma } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -20,7 +21,7 @@ export function parseCoxStuartText(raw: string): Result<{ values: number[] }> {
     }
     values.push(n);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 function logBinomPmf(k: number, m: number): number {
@@ -82,5 +83,5 @@ export function computeCoxStuartTrendSign(input: {
     ],
   };
 
-  return { ok: true, n, nPairs, nPlus, nMinus, nTies, mEffective, pValue, direction, tableData };
+  return finiteOk({ ok: true, n, nPairs, nPlus, nMinus, nTies, mEffective, pValue, direction, tableData });
 }

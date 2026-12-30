@@ -1,6 +1,7 @@
 // Smouse-Long-Sokal partial Mantel test r_{AB·C} across 3 symmetric matrices (Roadmap S2-279).
 import type { TableData } from "../../store/types";
 import { centralTCdf } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -38,7 +39,7 @@ function parseMatrixBlock(lines: string[], label: string): Result<{ mat: number[
       return { ok: false, error: `${label} row ${i + 1}: expected ${n} columns, got ${mat[i].length}.` };
     }
   }
-  return { ok: true, mat };
+  return finiteOk({ ok: true, mat });
 }
 
 export function parseThreeMatricesText(
@@ -70,7 +71,7 @@ export function parseThreeMatricesText(
   if (!b.ok) return b;
   const c = parseMatrixBlock(blocks[2], "Matrix C");
   if (!c.ok) return c;
-  return { ok: true, matrixA: a.mat, matrixB: b.mat, matrixC: c.mat };
+  return finiteOk({ ok: true, matrixA: a.mat, matrixB: b.mat, matrixC: c.mat });
 }
 
 function upperTriangle(mat: number[][]): number[] {
@@ -137,7 +138,7 @@ function validateSquareSym(mat: unknown, label: string): Result<{ n: number }> {
       }
     }
   }
-  return { ok: true, n };
+  return finiteOk({ ok: true, n });
 }
 
 export function computeMantelPartialThreeMatrix(input: {
@@ -184,5 +185,5 @@ export function computeMantelPartialThreeMatrix(input: {
     ],
   };
 
-  return { ok: true, n: va.n, pairs, rAb, rAc, rBc, rPartial, tStat, df, pValue, tableData };
+  return finiteOk({ ok: true, n: va.n, pairs, rAb, rAc, rBc, rPartial, tStat, df, pValue, tableData });
 }

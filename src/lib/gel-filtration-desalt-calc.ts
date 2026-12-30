@@ -1,5 +1,6 @@
 // Gel filtration / PD-10 / Zeba spin desalting calculator (Roadmap D4-222).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -48,7 +49,7 @@ export function computeDesaltSampleLoad(input: {
     ],
   };
 
-  return { ok: true, sampleVolMl, maxLoadMl, pctCapacityUsed, chaseBufferMl, withinSpec, tableData };
+  return finiteOk({ ok: true, sampleVolMl, maxLoadMl, pctCapacityUsed, chaseBufferMl, withinSpec, tableData });
 }
 
 export interface DilutionRecoveryResult {
@@ -85,7 +86,7 @@ export function computeDilutionRecoveryFactor(input: {
     ],
   };
 
-  return { ok: true, dilutionFactor, finalConcMgMl, tableData };
+  return finiteOk({ ok: true, dilutionFactor, finalConcMgMl, tableData });
 }
 
 export interface SaltRemovalResult {
@@ -126,5 +127,5 @@ export function computeBufferSaltRemoval(input: {
     ],
   };
 
-  return { ok: true, finalSaltMm, saltRemovedPct, logReduction, tableData };
+  return finiteOk({ ok: true, finalSaltMm, saltRemovedPct, logReduction, tableData });
 }

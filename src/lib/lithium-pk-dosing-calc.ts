@@ -1,5 +1,6 @@
 // Lithium renal clearance (Zermatten/Jelliffe), maintenance dose & Css PK (Roadmap D4-237).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -35,7 +36,7 @@ export function computeLithiumZermattenCl(input: {
     ],
   };
 
-  return { ok: true, lithiumClLDay, lithiumClMlMin, tableData };
+  return finiteOk({ ok: true, lithiumClLDay, lithiumClMlMin, tableData });
 }
 
 export interface LithiumDoseResult {
@@ -74,7 +75,7 @@ export function computeLithiumMaintenanceDose(input: {
     ],
   };
 
-  return { ok: true, dailyLi2co3Mg, dailyMeq, tableData };
+  return finiteOk({ ok: true, dailyLi2co3Mg, dailyMeq, tableData });
 }
 
 export interface LithiumCssResult {
@@ -120,5 +121,5 @@ export function computeLithiumSteadyStateCss(input: {
     ],
   };
 
-  return { ok: true, predictedCssMeqL, therapeuticTier, tableData };
+  return finiteOk({ ok: true, predictedCssMeqL, therapeuticTier, tableData });
 }

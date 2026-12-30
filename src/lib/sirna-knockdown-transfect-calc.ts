@@ -1,5 +1,6 @@
 // siRNA Knockdown Transfection Stock, Lipid Ratio & ddCt % Knockdown (Roadmap D4-206).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -49,7 +50,7 @@ export function computeSirnaStockNmMix(input: {
       [`Stock volume (${stockUm} µM)`, `${stockVolUl.toFixed(2)} µL`],
     ],
   };
-  return { ok: true, totalSirnaPmol, stockVolUl, tableData };
+  return finiteOk({ ok: true, totalSirnaPmol, stockVolUl, tableData });
 }
 
 export interface LipidRnaResult {
@@ -80,7 +81,7 @@ export function computeLipidRnaRatioPrep(input: {
       ["Serum-free Opti-MEM", optiMemUl.toFixed(1)],
     ],
   };
-  return { ok: true, lipidUl, optiMemUl, tableData };
+  return finiteOk({ ok: true, lipidUl, optiMemUl, tableData });
 }
 
 export interface KnockdownDdctResult {
@@ -112,5 +113,5 @@ export function computeKnockdownPctDdct(input: {
       ["Knockdown %", `${knockdownPct.toFixed(1)}%`],
     ],
   };
-  return { ok: true, ddCt, residualFrac, knockdownPct, tableData };
+  return finiteOk({ ok: true, ddCt, residualFrac, knockdownPct, tableData });
 }

@@ -1,5 +1,6 @@
 // CLSI EP24 clinical decision cutoff utility metrics (Roadmap S2-294).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -63,5 +64,5 @@ export function computeClsiEp24CutoffUtility(input: {
     ],
   };
 
-  return { ok: true, sensitivity, specificity, youdenJ, ppv, npv, lrPos, lrNeg, accuracy, f1, tableData };
+  return finiteOk({ ok: true, sensitivity, specificity, youdenJ, ppv, npv, lrPos, lrNeg, accuracy, f1, tableData });
 }

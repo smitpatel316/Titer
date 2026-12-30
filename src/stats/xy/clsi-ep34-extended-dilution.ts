@@ -1,6 +1,7 @@
 // CLSI EP34 extended measuring interval dilution recovery & bias CI (Roadmap S2-290).
 import type { TableData } from "../../store/types";
 import { centralTQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -43,7 +44,7 @@ export function parseEp34DilutionText(raw: string): Result<{ points: Ep34Point[]
     }
     points.push({ observed, expected });
   }
-  return { ok: true, points };
+  return finiteOk({ ok: true, points });
 }
 
 export function computeClsiEp34ExtendedDilution(input: {
@@ -105,7 +106,7 @@ export function computeClsiEp34ExtendedDilution(input: {
     ],
   };
 
-  return {
+  return finiteOk({
     ok: true,
     n,
     dilutionFactor,
@@ -117,5 +118,5 @@ export function computeClsiEp34ExtendedDilution(input: {
     passed,
     ciPass,
     tableData,
-  };
+  });
 }

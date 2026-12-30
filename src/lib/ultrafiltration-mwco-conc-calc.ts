@@ -1,5 +1,6 @@
 // MWCO spin ultrafiltration concentration, diafiltration exchange & cutoff sizing (Roadmap D4-218).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -48,7 +49,7 @@ export function computeFoldConcentration(input: {
     ],
   };
 
-  return { ok: true, foldFactor, finalConcMgMl, recoveredMassMg, tableData };
+  return finiteOk({ ok: true, foldFactor, finalConcMgMl, recoveredMassMg, tableData });
 }
 
 export interface DiafiltrationResult {
@@ -87,7 +88,7 @@ export function computeDiafiltrationExchange(input: {
     ],
   };
 
-  return { ok: true, saltRemainingPct, bufferExchangedPct, totalWashVolMl, tableData };
+  return finiteOk({ ok: true, saltRemainingPct, bufferExchangedPct, totalWashVolMl, tableData });
 }
 
 export interface MwcoSizingResult {
@@ -125,5 +126,5 @@ export function computeMwcoRetentionSizing(input: {
     ],
   };
 
-  return { ok: true, recommendedMaxMwcoKda, safetyFactor, standardFilterKda, tableData };
+  return finiteOk({ ok: true, recommendedMaxMwcoKda, safetyFactor, standardFilterKda, tableData });
 }

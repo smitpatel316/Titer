@@ -1,6 +1,7 @@
 // CLSI EP25 reagent shelf-life stability OLS drift & CI (Roadmap S2-283).
 import type { TableData } from "../../store/types";
 import { centralTQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -45,7 +46,7 @@ export function parseStabilityPairsText(raw: string): Result<{ points: Stability
     }
     points.push({ time, response });
   }
-  return { ok: true, points };
+  return finiteOk({ ok: true, points });
 }
 
 export function computeClsiEp25ReagentStability(input: {
@@ -120,7 +121,7 @@ export function computeClsiEp25ReagentStability(input: {
     ],
   };
 
-  return {
+  return finiteOk({
     ok: true,
     n,
     intercept,
@@ -134,5 +135,5 @@ export function computeClsiEp25ReagentStability(input: {
     estimatedShelfLife,
     withinLimit,
     tableData,
-  };
+  });
 }
