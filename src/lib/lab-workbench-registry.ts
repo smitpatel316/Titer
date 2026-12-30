@@ -4242,6 +4242,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Koup Vd loading dose split schedule, CHF/renal clearance maintenance dosing, and steady-state Css prediction.",
     keywords: ["digoxin", "jelliffe", "koup", "loading", "maintenance", "css", "chf", "renal", "pk", "tdm"],
   },
+  {
+    id: "epps-singleton-edf",
+    title: "Epps-Singleton ECF Two-Sample Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Empirical characteristic function two-sample test (W2 ~ chi2(4)) with small-sample correction.",
+    keywords: ["epps", "singleton", "ecf", "characteristic function", "two-sample", "nonparametric", "omnibus"],
+  },
+  {
+    id: "clsi-ep14-commutability",
+    title: "CLSI EP14 Commutability",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Reference material commutability evaluation via OLS or log-OLS prediction interval on clinical pairs.",
+    keywords: ["clsi", "ep14", "commutability", "reference material", "prediction interval", "matrix", "ols"],
+  },
+  {
+    id: "southern-northern-probe-calc",
+    title: "Southern/Northern Probe & SSC Wash",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Meinkoth-Wahl duplex Tm, probe specific activity (dpm/ug), and SSC/SDS wash buffer recipe.",
+    keywords: ["southern", "northern", "probe", "tm", "meinkoth", "specific activity", "ssc", "wash", "hybridization"],
+  },
+  {
+    id: "lithium-pk-dosing",
+    title: "Lithium Renal Clearance & PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Zermatten renal lithium clearance, Li2CO3 maintenance dose targeting, and steady-state Css check.",
+    keywords: ["lithium", "zermatten", "clearance", "li2co3", "maintenance", "css", "renal", "pk", "tdm"],
+  },
 ];
 
 export function searchWorkbenchTools(

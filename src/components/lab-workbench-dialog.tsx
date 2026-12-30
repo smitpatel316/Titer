@@ -398,6 +398,10 @@ import { PowerAucHanleyMcneilPanel } from "./power-auc-hanley-mcneil-panel";
 import { BaumgartnerWeissSchindlerPanel } from "./baumgartner-weiss-schindler-panel";
 import { CometAssayDnaDamageDialog } from "./comet-assay-dna-damage-dialog";
 import { DigoxinJelliffeDosingDialog } from "./digoxin-jelliffe-dosing-dialog";
+import { EppsSingletonEdfPanel } from "./epps-singleton-edf-panel";
+import { ClsiEp14CommutabilityPanel } from "./clsi-ep14-commutability-panel";
+import { SouthernNorthernProbeDialog } from "./southern-northern-probe-dialog";
+import { LithiumPkDosingDialog } from "./lithium-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -970,6 +974,10 @@ export function LabWorkbenchDialog({
         return <PowerAucHanleyMcneilPanel onCreateTable={createTable("Hanley-McNeil AUC")} />;
       case "baumgartner-weiss-schindler":
         return <BaumgartnerWeissSchindlerPanel onCreateTable={createTable("BWS Rank Test")} />;
+      case "epps-singleton-edf":
+        return <EppsSingletonEdfPanel onCreateTable={createTable("Epps-Singleton ECF")} />;
+      case "clsi-ep14-commutability":
+        return <ClsiEp14CommutabilityPanel onCreateTable={createTable("CLSI EP14 Commutability")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2470,6 +2478,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "digoxin-jelliffe-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Digoxin PK")}
+      />
+      <SouthernNorthernProbeDialog
+        open={openDialogId === "southern-northern-probe-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Blot Probe & Wash")}
+      />
+      <LithiumPkDosingDialog
+        open={openDialogId === "lithium-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Lithium PK")}
       />
     </>
   );
