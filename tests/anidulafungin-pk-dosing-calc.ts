@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import { computeAnidulafunginAucMic, computeAnidulafunginDose, computeAnidulafunginInfusion } from "../src/lib/anidulafungin-pk-dosing-calc";
+const d = computeAnidulafunginDose({ indication: "candidemia" });
+assert.equal(d.ok, true);
+assert.equal(d.loadMg, 200);
+const e = computeAnidulafunginDose({ indication: "esophageal" });
+assert.equal(e.ok, true);
+assert.equal(e.maintMg, 50);
+const i = computeAnidulafunginInfusion({ doseMg: 100, volumeMl: 130, durationMin: 95 });
+assert.equal(i.ok, true);
+assert.equal(i.withinCap, true);
+const fast = computeAnidulafunginInfusion({ doseMg: 100, volumeMl: 130, durationMin: 60 });
+assert.equal(fast.ok, true);
+assert.equal(fast.withinCap, false);
+const a = computeAnidulafunginAucMic({ doseMg: 100, micMgL: 0.03, clearanceLh: 0.94 });
+assert.equal(a.ok, true);
+assert.equal(a.targetMet, true);
+console.log("ok   anidulafungin-pk-dosing-calc tests passed");

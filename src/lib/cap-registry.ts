@@ -980,6 +980,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/chao1-richness-estimator.ts:parseChao1CountsText": "one pasted panel table/list",
   "src/lib/slam-seq-t2c-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/micafungin-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/renyi-divergence-discrete.ts:parseRenyiDivText": "one pasted panel table/list",
+  "src/stats/column/morisita-horn-overlap.ts:parseMorisitaHornText": "one pasted panel table/list",
+  "src/lib/bru-seq-pulse-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/anidulafungin-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
