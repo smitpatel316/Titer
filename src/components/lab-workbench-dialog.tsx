@@ -426,6 +426,10 @@ import { BuishandRangeChangepointPanel } from "./buishand-range-changepoint-pane
 import { ClsiC28PartitionHarrisPanel } from "./clsi-c28-partition-harris-panel";
 import { SingleCellMultipletPoissonDialog } from "./single-cell-multiplet-poisson-dialog";
 import { CyclosporineC0C2PkDialog } from "./cyclosporine-c0-c2-pk-dialog";
+import { SnQnRousseeuwScalePanel } from "./sn-qn-rousseeuw-scale-panel";
+import { ClsiEp32MetrologicalTracePanel } from "./clsi-ep32-metrological-trace-panel";
+import { YeastTetradDissectionDialog } from "./yeast-tetrad-dissection-dialog";
+import { HeparinAntiXaDosingDialog } from "./heparin-anti-xa-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1026,6 +1030,10 @@ export function LabWorkbenchDialog({
         return <BuishandRangeChangepointPanel onCreateTable={createTable("Buishand Range")} />;
       case "clsi-c28-partition-harris":
         return <ClsiC28PartitionHarrisPanel onCreateTable={createTable("CLSI C28 Harris-Boyd")} />;
+      case "sn-qn-rousseeuw-scale":
+        return <SnQnRousseeuwScalePanel onCreateTable={createTable("Sn/Qn Robust Scale")} />;
+      case "clsi-ep32-metrological-trace":
+        return <ClsiEp32MetrologicalTracePanel onCreateTable={createTable("CLSI EP32 Uncertainty")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2596,6 +2604,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "cyclosporine-c0-c2-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Cyclosporine PK")}
+      />
+      <YeastTetradDissectionDialog
+        open={openDialogId === "yeast-tetrad-dissection-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Yeast Tetrad Linkage")}
+      />
+      <HeparinAntiXaDosingDialog
+        open={openDialogId === "heparin-anti-xa-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Heparin Anti-Xa")}
       />
     </>
   );

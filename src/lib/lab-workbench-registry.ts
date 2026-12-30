@@ -4466,6 +4466,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Weight-based cyclosporine starting dose, proportional C2 adjustment, and AUC0-4 screening proxy.",
     keywords: ["cyclosporine", "csa", "neoral", "c2", "auc", "transplant", "pk", "tdm"],
   },
+  {
+    id: "sn-qn-rousseeuw-scale",
+    title: "Rousseeuw-Croux Sn & Qn Scale",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "50%-breakdown robust scale estimators S_n and Q_n compared with classical SD and normal-consistent MAD.",
+    keywords: ["rousseeuw", "croux", "sn", "qn", "scale", "robust", "breakdown", "mad", "dispersion"],
+  },
+  {
+    id: "clsi-ep32-metrological-trace",
+    title: "CLSI EP32 Measurement Uncertainty",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "ISO 17511 / CLSI EP32 uncertainty propagation (u_cal, u_bias, u_rw) with expanded U, variance shares, and verdict.",
+    keywords: ["clsi", "ep32", "iso 17511", "metrological", "traceability", "uncertainty", "expanded", "budget"],
+  },
+  {
+    id: "yeast-tetrad-dissection-calc",
+    title: "Yeast Tetrad Linkage & Viability",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Perkins map distance (cM) from PD/NPD/T tetrads, spore viability %, and 1:1:4 independent assortment chi-square.",
+    keywords: ["yeast", "tetrad", "dissection", "perkins", "centimorgan", "linkage", "spore", "viability"],
+  },
+  {
+    id: "heparin-anti-xa-dosing",
+    title: "Heparin Anti-Xa & Renal Enoxaparin",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "UFH 80/18 weight-based start protocol, anti-Xa titration adjustment, and renal-adjusted enoxaparin dosing.",
+    keywords: ["heparin", "ufh", "anti-xa", "lmwh", "enoxaparin", "renal", "titration", "anticoagulation"],
+  },
 ];
 
 export function searchWorkbenchTools(
