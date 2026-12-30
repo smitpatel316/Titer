@@ -51,8 +51,8 @@ check("previously-flagged tools fail loudly at extreme magnitudes", () => {
   }
 });
 
-check("hub is 572 and sweep194 is chained", () => {
-  assert.equal(WORKBENCH_TOOLS.length, 572);
+check("hub is 588 and sweep194 is chained", () => {
+  assert.equal(WORKBENCH_TOOLS.length, 588);
   const pkg = JSON.parse(readFileSync(
     new URL("../../package.json", import.meta.url), "utf8"));
   assert.ok(pkg.scripts["test:sweep194"].includes("tests/sweep194/"));
