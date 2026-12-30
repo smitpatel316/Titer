@@ -470,6 +470,10 @@ import { EwmaControlLimitsPanel } from "./ewma-control-limits-panel";
 import { ClsiEp22RiskMitigationPanel } from "./clsi-ep22-risk-mitigation-panel";
 import { RnaScopeSmfishDialog } from "./rna-scope-smfish-dialog";
 import { ColistinCbaPkDosingDialog } from "./colistin-cba-pk-dosing-dialog";
+import { TerryHoeffdingScoresPanel } from "./terry-hoeffding-scores-panel";
+import { ClsiEp18RiskControlPanel } from "./clsi-ep18-risk-control-panel";
+import { MerfishSeqfishPanelDialog } from "./merfish-seqfish-panel-dialog";
+import { PosaconazoleItraconazolePkDialog } from "./posaconazole-itraconazole-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1114,6 +1118,10 @@ export function LabWorkbenchDialog({
         return <EwmaControlLimitsPanel onCreateTable={createTable("EWMA Control")} />;
       case "clsi-ep22-risk-mitigation":
         return <ClsiEp22RiskMitigationPanel onCreateTable={createTable("CLSI EP22 FMEA")} />;
+      case "terry-hoeffding-scores":
+        return <TerryHoeffdingScoresPanel onCreateTable={createTable("Terry-Hoeffding")} />;
+      case "clsi-ep18-risk-control":
+        return <ClsiEp18RiskControlPanel onCreateTable={createTable("CLSI EP18 Risk")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2794,6 +2802,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "colistin-cba-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Colistin CBA PK")}
+      />
+      <MerfishSeqfishPanelDialog
+        open={openDialogId === "merfish-seqfish-panel"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("MERFISH Panel")}
+      />
+      <PosaconazoleItraconazolePkDialog
+        open={openDialogId === "posaconazole-itraconazole-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Azole TDM")}
       />
     </>
   );

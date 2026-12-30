@@ -630,6 +630,10 @@ import { computeEwmaControlLimits } from "../stats/column/ewma-control-limits";
 import { computeClsiEp22RiskMitigation } from "../stats/column/clsi-ep22-risk-mitigation";
 import { computeRnaScopeHScore, computeRnaScopeNyquistZ, computeRnaScopeProbeMix } from "./rna-scope-smfish-calc";
 import { computeColistinLoadCba, computeColistinMaintCrcl, computeColistinMuConvert } from "./colistin-cba-pk-dosing-calc";
+import { computeTerryHoeffdingScores } from "../stats/column/terry-hoeffding-scores";
+import { computeClsiEp18RiskControl } from "../stats/column/clsi-ep18-risk-control";
+import { computeMerfishCodebook, computeMerfishImaging, computeMerfishStorage } from "./merfish-seqfish-panel-calc";
+import { computePosaconazoleTrough, computePosaconazoleDoseAdj, computeItraconazoleSum } from "./posaconazole-itraconazole-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2340,6 +2344,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "clsi-ep22-risk-mitigation": { severity: 4, occurrence: 4, detection: 3, occMitigated: 2, detMitigated: 2 },
   "rna-scope-smfish-calc": { mode: "rnascope-probe-mix", slides: 8 },
   "colistin-cba-pk-dosing": { mode: "colistin-load-cba", weightKg: 70 },
+  "terry-hoeffding-scores": { groupA: [10.2, 11.4, 12.1, 13.0, 13.8], groupB: [7.5, 8.1, 8.9, 9.2, 9.8] },
+  "clsi-ep18-risk-control": { severity: 4, occurrenceProb: 0.2, harmProb: 0.5, detectionEfficacy: 0.8 },
+  "merfish-seqfish-panel": { mode: "merfish-codebook", nBits: 16, targetGenes: 50 },
+  "posaconazole-itraconazole-pk": { mode: "posaconazole-trough", cminMgL: 1.2, indication: "treatment" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4395,6 +4403,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "colistin-maint-crcl") return computeColistinMaintCrcl(input as never);
         if (mode === "colistin-mu-convert") return computeColistinMuConvert(input as never);
         return computeColistinLoadCba(input as never);
+      }
+      case "terry-hoeffding-scores": return computeTerryHoeffdingScores(input as never);
+      case "clsi-ep18-risk-control": return computeClsiEp18RiskControl(input as never);
+      case "merfish-seqfish-panel": {
+        const mode = modeOf(input, ["merfish-codebook", "merfish-imaging", "merfish-storage"], "merfish-codebook");
+        if (mode === "merfish-imaging") return computeMerfishImaging(input as never);
+        if (mode === "merfish-storage") return computeMerfishStorage(input as never);
+        return computeMerfishCodebook(input as never);
+      }
+      case "posaconazole-itraconazole-pk": {
+        const mode = modeOf(input, ["posaconazole-trough", "posaconazole-dose-adj", "itraconazole-sum"], "posaconazole-trough");
+        if (mode === "posaconazole-dose-adj") return computePosaconazoleDoseAdj(input as never);
+        if (mode === "itraconazole-sum") return computeItraconazoleSum(input as never);
+        return computePosaconazoleTrough(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
