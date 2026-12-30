@@ -522,6 +522,10 @@ import { computeMantelPartialThreeMatrix } from "../stats/multiple/mantel-partia
 import { computePowerTwoRatesPoisson } from "../stats/column/power-two-rates-poisson";
 import { computeAntibodyCocktailMix, computeBeadEventsAcquisition, computeFmoTubeMatrix } from "./flow-comp-beads-fmo-calc";
 import { computeAbsorptionLagProfile, computeBatemanTmaxCmax, computeOralAucClearance } from "./pk-oral-flipflop-ka-calc";
+import { computeClsiEp07InterferenceBias } from "../stats/xy/clsi-ep07-interference-bias";
+import { computeLepageLocationScale } from "../stats/column/lepage-location-scale";
+import { computeDiafiltrationExchange, computeFoldConcentration, computeMwcoRetentionSizing } from "./ultrafiltration-mwco-conc-calc";
+import { computeBiliaryClearance, computeEhrFractionAuc, computeSecondaryPeakRecirc } from "./pk-biliary-enterohepatic-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2099,6 +2103,13 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "power-two-rates-poisson": { lambda1: 0.5, lambda2: 0.8, alpha: 0.05, power: 0.8 },
   "flow-comp-beads-fmo": { mode: "antibody-cocktail-mix", samples: 10, ulPerTest: 5 },
   "pk-oral-flipflop-ka": { mode: "bateman-tmax-cmax", doseMg: 100, vdL: 20, kaPerHr: 1.2, kePerHr: 0.2 },
+  "clsi-ep07-interference-bias": {
+    pairs: [{ test: 10.2, control: 10.0 }, { test: 10.3, control: 10.1 }, { test: 9.9, control: 10.0 }, { test: 10.1, control: 10.0 }, { test: 10.0, control: 9.9 }],
+    dMax: 0.5,
+  },
+  "lepage-location-scale": { x: [1, 2, 3, 4, 5, 6], y: [10, 11, 12, 13, 14, 15] },
+  "ultrafiltration-mwco-conc": { mode: "fold-concentration", initialVolMl: 10, finalVolMl: 2, initialConcMgMl: 1 },
+  "pk-biliary-enterohepatic": { mode: "ehr-fraction-auc", fractionBiliary: 0.5, fractionReabsorbed: 0.5 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3773,6 +3784,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "oral-auc-clearance") return computeOralAucClearance(input as never);
         if (mode === "absorption-lag-profile") return computeAbsorptionLagProfile(input as never);
         return computeBatemanTmaxCmax(input as never);
+      }
+      case "clsi-ep07-interference-bias": return computeClsiEp07InterferenceBias(input as never);
+      case "lepage-location-scale": return computeLepageLocationScale(input as never);
+      case "ultrafiltration-mwco-conc": {
+        const mode = modeOf(input, ["fold-concentration", "diafiltration-exchange", "mwco-retention-sizing"], "fold-concentration");
+        if (mode === "diafiltration-exchange") return computeDiafiltrationExchange(input as never);
+        if (mode === "mwco-retention-sizing") return computeMwcoRetentionSizing(input as never);
+        return computeFoldConcentration(input as never);
+      }
+      case "pk-biliary-enterohepatic": {
+        const mode = modeOf(input, ["ehr-fraction-auc", "biliary-clearance", "secondary-peak-recirc"], "ehr-fraction-auc");
+        if (mode === "biliary-clearance") return computeBiliaryClearance(input as never);
+        if (mode === "secondary-peak-recirc") return computeSecondaryPeakRecirc(input as never);
+        return computeEhrFractionAuc(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

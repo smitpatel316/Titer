@@ -3954,6 +3954,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Bateman oral t_max/C_max with flip-flop ka < ke detection, AUC and CL/F, and absorption-lag C(t) evaluation.",
     keywords: ["bateman", "oral pk", "flip-flop", "ka", "ke", "tmax", "cmax", "tlag", "auc", "pk"],
   },
+  {
+    id: "clsi-ep07-interference-bias",
+    title: "CLSI EP07 Interference Bias Check",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Paired interferent difference mean bias, 95% confidence interval, and pass/fail verdict versus allowable d_max.",
+    keywords: ["clsi", "ep07", "interference", "paired difference", "bias", "dmax", "allowable error"],
+  },
+  {
+    id: "lepage-location-scale",
+    title: "Lepage Location-and-Scale Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Nonparametric Lepage two-sample test combining Wilcoxon rank-sum location and Ansari-Bradley scale statistics.",
+    keywords: ["lepage", "location", "scale", "wilcoxon", "ansari-bradley", "nonparametric", "two-sample"],
+  },
+  {
+    id: "ultrafiltration-mwco-conc",
+    title: "MWCO Ultrafiltration & Diafiltration",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Spin concentrator fold concentration with recovery, diafiltration buffer exchange percentage, and MWCO cutoff sizing.",
+    keywords: ["mwco", "ultrafiltration", "amicon", "diafiltration", "buffer exchange", "concentrator", "protein"],
+  },
+  {
+    id: "pk-biliary-enterohepatic",
+    title: "Biliary Clearance & Enterohepatic Recirculation",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Enterohepatic recirculation AUC inflation factor, biliary clearance CL_bile, and secondary peak recirculation ratio.",
+    keywords: ["biliary", "enterohepatic", "ehr", "recirculation", "clbile", "secondary peak", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
