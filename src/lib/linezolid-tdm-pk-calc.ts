@@ -1,5 +1,6 @@
 // Linezolid PK/TDM dosing, trough adjustment & AUC24/MIC target check (Roadmap D4-261).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -35,7 +36,7 @@ export function computeLinezolidStartDose(input: {
       ["Suggested Dose", `${doseMg.toFixed(0)} mg ${interval}`],
     ],
   };
-  return { ok: true, doseMg, interval, tableData };
+  return finiteOk({ ok: true, doseMg, interval, tableData });
 }
 
 export interface LinezolidTroughResult {
@@ -68,7 +69,7 @@ export function computeLinezolidTroughAdjust(input: {
       ["Proportional Daily Dose", `${newDailyMg.toFixed(0)} mg/day`],
     ],
   };
-  return { ok: true, newDailyMg, inBand, tableData };
+  return finiteOk({ ok: true, newDailyMg, inBand, tableData });
 }
 
 export interface LinezolidAucMicResult {
@@ -101,5 +102,5 @@ export function computeLinezolidAucMic(input: {
       [`Target (>= ${targetRatio})`, meetsTarget ? "ATTAINED" : "BELOW TARGET"],
     ],
   };
-  return { ok: true, aucMicRatio, meetsTarget, tableData };
+  return finiteOk({ ok: true, aucMicRatio, meetsTarget, tableData });
 }

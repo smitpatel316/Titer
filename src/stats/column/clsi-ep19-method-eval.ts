@@ -1,5 +1,6 @@
 // CLSI EP19 analytical performance & total error readiness (Roadmap S2-330).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -48,5 +49,5 @@ export function computeClsiEp19MethodEval(input: {
     ],
   };
 
-  return { ok: true, biasPct, cvPct, recoveryPct, totalErrPct, pass, tableData };
+  return finiteOk({ ok: true, biasPct, cvPct, recoveryPct, totalErrPct, pass, tableData });
 }

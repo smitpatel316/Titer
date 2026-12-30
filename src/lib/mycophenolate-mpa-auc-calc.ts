@@ -1,5 +1,6 @@
 // Mycophenolate (MPA) limited-sampling AUC, adjustment & salt conversion (Roadmap D4-263).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -34,7 +35,7 @@ export function computeMpaLssAuc(input: {
       ["Target Range (30–60 mg·h/L)", inTarget ? "In range" : "Out of range"],
     ],
   };
-  return { ok: true, auc012MgHrL, inTarget, tableData };
+  return finiteOk({ ok: true, auc012MgHrL, inTarget, tableData });
 }
 
 export interface MpaAdjResult {
@@ -67,7 +68,7 @@ export function computeMpaDoseAdjust(input: {
       ["Suggested Dose", `${newDoseMg.toFixed(0)} mg q12h`],
     ],
   };
-  return { ok: true, newDoseMg, ratio, tableData };
+  return finiteOk({ ok: true, newDoseMg, ratio, tableData });
 }
 
 export interface MpaSaltResult {
@@ -90,5 +91,5 @@ export function computeMpaSaltConvert(input: {
       ["Equimolar EC-MPS (×0.72)", `${ecMpsEquivMg.toFixed(0)} mg`],
     ],
   };
-  return { ok: true, ecMpsEquivMg, tableData };
+  return finiteOk({ ok: true, ecMpsEquivMg, tableData });
 }

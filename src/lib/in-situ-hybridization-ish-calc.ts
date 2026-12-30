@@ -1,5 +1,6 @@
 // ISH / FISH probe dilution, formamide stringency Tm & SNR (Roadmap D4-262).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -39,7 +40,7 @@ export function computeIshProbeDilution(input: {
       ["Hybridization Buffer", `${bufferVolUl.toFixed(2)} µL`],
     ],
   };
-  return { ok: true, probeVolUl, bufferVolUl, tableData };
+  return finiteOk({ ok: true, probeVolUl, bufferVolUl, tableData });
 }
 
 export interface IshTmResult {
@@ -65,7 +66,7 @@ export function computeIshFormamideTm(input: {
       ["Suggested Stringency Wash", `${washTmC.toFixed(1)} °C`],
     ],
   };
-  return { ok: true, effectiveTmC, washTmC, tableData };
+  return finiteOk({ ok: true, effectiveTmC, washTmC, tableData });
 }
 
 export interface IshSnrResult {
@@ -95,5 +96,5 @@ export function computeIshSnr(input: {
       ["Signal-to-Noise Ratio (SNR)", snr.toFixed(2)],
     ],
   };
-  return { ok: true, sbr, snr, tableData };
+  return finiteOk({ ok: true, sbr, snr, tableData });
 }

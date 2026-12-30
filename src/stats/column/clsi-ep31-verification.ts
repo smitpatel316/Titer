@@ -1,5 +1,6 @@
 // CLSI EP31 comparative method verification & drift tolerance (Roadmap S2-326).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -26,7 +27,7 @@ export function parseEp31PairsText(raw: string): Result<{ ref: number[]; test: n
     ref.push(a);
     test.push(b);
   }
-  return { ok: true, ref, test };
+  return finiteOk({ ok: true, ref, test });
 }
 
 export interface ClsiEp31Result {
@@ -76,5 +77,5 @@ export function computeClsiEp31Verification(input: {
     ],
   };
 
-  return { ok: true, n, meanDiff, sdDiff, loaLo, loaHi, withinTolCount, pctWithinTol, tableData };
+  return finiteOk({ ok: true, n, meanDiff, sdDiff, loaLo, loaHi, withinTolCount, pctWithinTol, tableData });
 }

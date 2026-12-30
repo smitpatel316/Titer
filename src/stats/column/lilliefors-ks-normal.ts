@@ -1,6 +1,7 @@
 // Lilliefors (1967) normality test with Stephens (1974) modification (Roadmap S2-327).
 import type { TableData } from "../../store/types";
 import { normalCdf } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -17,7 +18,7 @@ export function parseLillieforsSeriesText(raw: string): Result<{ values: number[
     }
     values.push(n);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 // Stephens (1974) Table 1A critical quantiles for K = D * (sqrt(n) - 0.01 + 0.85 / sqrt(n))
@@ -66,13 +67,17 @@ export function computeLillieforsKsNormal(input: {
     return { ok: false, error: "All observations must be finite numbers." };
   }
   const n = values.length;
-  const mean = values.reduce((s, v) => s + v, 0) / n;
-  const variance = values.reduce((s, v) => s + (v - mean) * (v - mean), 0) / (n - 1);
+  // Scale-normalize by max |value| so variance neither overflows at
+  // 1e200 magnitudes nor underflows at 1e-200 (D is scale-invariant).
+  const scale = Math.max(...values.map((v) => Math.abs(v)));
+  const scaled = values.map((v) => v / scale);
+  const mean = scaled.reduce((s, v) => s + v, 0) / n;
+  const variance = scaled.reduce((s, v) => s + (v - mean) * (v - mean), 0) / (n - 1);
   const sd = Math.sqrt(variance);
-  if (sd <= 1e-15) {
+  if (!(sd > 0)) {
     return { ok: false, error: "Sample SD is zero; normality test is undefined." };
   }
-  const sorted = [...values].sort((a, b) => a - b);
+  const sorted = [...scaled].sort((a, b) => a - b);
   let dStat = 0;
   for (let i = 0; i < n; i++) {
     const phi = normalCdf((sorted[i] - mean) / sd);
@@ -96,5 +101,5 @@ export function computeLillieforsKsNormal(input: {
     ],
   };
 
-  return { ok: true, n, dStat, stephensK, dCrit05, pValue, tableData };
+  return finiteOk({ ok: true, n, dStat, stephensK, dCrit05, pValue, tableData });
 }

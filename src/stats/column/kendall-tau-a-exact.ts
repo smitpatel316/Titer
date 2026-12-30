@@ -1,6 +1,7 @@
 // Kendall's tau-a concordance metric with tie disclosure (Roadmap S2-325).
 import type { TableData } from "../../store/types";
 import { normalCdf } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -27,7 +28,7 @@ export function parseKendallTauAPairsText(raw: string): Result<{ x: number[]; y:
     x.push(a);
     y.push(b);
   }
-  return { ok: true, x, y };
+  return finiteOk({ ok: true, x, y });
 }
 
 export interface KendallTauAResult {
@@ -95,5 +96,5 @@ export function computeKendallTauAExact(input: {
     ],
   };
 
-  return { ok: true, n, concordant, discordant, tiesX, tiesY, scoreS, totalPairs, tauA, zScore, pValue, tableData };
+  return finiteOk({ ok: true, n, concordant, discordant, tiesX, tiesY, scoreS, totalPairs, tauA, zScore, pValue, tableData });
 }
