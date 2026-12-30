@@ -358,6 +358,10 @@ import { MantelHaenszelBreslowDayPanel } from "./mantel-haenszel-breslow-day-pan
 import { ClsiEp28RefIntervalPanel } from "./clsi-ep28-ref-interval-panel";
 import { CellTranswellMigrationDialog } from "./cell-transwell-migration-dialog";
 import { EnzymeProgressIntegratedDialog } from "./enzyme-progress-integrated-dialog";
+import { MantelPartialThreeMatrixPanel } from "./mantel-partial-three-matrix-panel";
+import { PowerTwoRatesPoissonPanel } from "./power-two-rates-poisson-panel";
+import { FlowCompBeadsFmoDialog } from "./flow-comp-beads-fmo-dialog";
+import { PkOralFlipflopKaDialog } from "./pk-oral-flipflop-ka-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -890,6 +894,10 @@ export function LabWorkbenchDialog({
         return <MantelHaenszelBreslowDayPanel onCreateTable={createTable("Breslow-Day-Tarone")} />;
       case "clsi-ep28-ref-interval":
         return <ClsiEp28RefIntervalPanel onCreateTable={createTable("CLSI EP28-A3c Verification")} />;
+      case "mantel-partial-three-matrix":
+        return <MantelPartialThreeMatrixPanel onCreateTable={createTable("Partial Mantel")} />;
+      case "power-two-rates-poisson":
+        return <PowerTwoRatesPoissonPanel onCreateTable={createTable("Poisson Rate Power")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2290,6 +2298,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "enzyme-progress-integrated"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Enzyme Progress")}
+      />
+      <FlowCompBeadsFmoDialog
+        open={openDialogId === "flow-comp-beads-fmo"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Flow FMO & Beads")}
+      />
+      <PkOralFlipflopKaDialog
+        open={openDialogId === "pk-oral-flipflop-ka"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Oral PK Bateman")}
       />
     </>
   );
