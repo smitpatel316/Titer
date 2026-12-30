@@ -6,7 +6,7 @@ export function parseStrictFinite(raw: string): number | null { const s = raw.tr
 
 export function computeCaspofunginAdultDose(input: { childPugh?: "A" | "B" | "C" }): Result<{ loadMg: number; maintMg: number; note: string; tableData: TableData }> {
   const cp = input?.childPugh ?? "A";
-  if (cp === "A") return finiteOk({ ok: true, loadMg: 70, maintMg: 50, note: "Standard hepatic function", tableData: { columns: ["Caspofungin Adult", "Dose"], rows: [["Load / Maint q24h", "70 mg / 50 mg"], ["Child-Pugh A", "Standard"], ["Weight >80 kg / enzyme inducers", "Maint 70 mg/day per label — not applied above"]] } });
+  if (cp === "A") return finiteOk({ ok: true, loadMg: 70, maintMg: 50, note: "Standard hepatic function", tableData: { columns: ["Caspofungin Adult", "Dose"], rows: [["Load / Maint q24h", "70 mg / 50 mg"], ["Child-Pugh A", "Standard"], ["Weight >80 kg (EU SmPC)", "Maint 70 mg/day — not applied above"], ["Rifampin (US label)", "Maint 70 mg/day — not applied above"], ["Other enzyme inducers", "Consider maint 70 mg/day — not applied above"]] } });
   if (cp === "B") return finiteOk({ ok: true, loadMg: 70, maintMg: 35, note: "Moderate hepatic impairment", tableData: { columns: ["Caspofungin Adult", "Dose"], rows: [["Load / Maint q24h", "70 mg / 35 mg"], ["Child-Pugh B", "Reduced maint"]] } });
   if (cp === "C") return finiteOk({ ok: true, loadMg: 70, maintMg: 35, note: "Severe hepatic impairment — monitor closely", tableData: { columns: ["Caspofungin Adult", "Dose"], rows: [["Load / Maint q24h", "70 mg / 35 mg"], ["Child-Pugh C", "Limited data; caution"]] } });
   return { ok: false, error: `Unknown Child-Pugh class "${String(cp)}".` };

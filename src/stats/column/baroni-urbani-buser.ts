@@ -18,10 +18,11 @@ export function computeBubSim(input: { a: number; b: number; c: number; d: numbe
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c, d." };
   }
-  const rad = Math.sqrt(a * d);
-  const denom = a + b + c + rad;
+  const mx = Math.max(a, b, c, d) || 1; const [sa, sb, sc, sd] = [a / mx, b / mx, c / mx, d / mx];
+  const rad = Math.sqrt(sa * sd);
+  const denom = sa + sb + sc + rad;
   if (!Number.isFinite(denom) || denom <= 0) return { ok: false, error: "Denominator a + b + c + sqrt(ad) must be > 0." };
-  const bubSim = (a + rad) / denom;
+  const bubSim = (sa + rad) / denom;
   const bubDist = 1 - bubSim;
   return finiteOk({
     ok: true, bubSim, bubDist,

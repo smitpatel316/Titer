@@ -18,9 +18,10 @@ export function computeRogersTanimoto(input: { a: number; b: number; c: number; 
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c, d." };
   }
-  const denom = a + d + 2 * (b + c);
+  const mx = Math.max(a, b, c, d) || 1; const [sa, sb, sc, sd] = [a / mx, b / mx, c / mx, d / mx];
+  const denom = sa + sd + 2 * (sb + sc);
   if (denom <= 0) return { ok: false, error: "Total count a + b + c + d must be > 0." };
-  const rtSim = (a + d) / denom;
+  const rtSim = (sa + sd) / denom;
   const rtDist = 1 - rtSim;
   return finiteOk({
     ok: true, rtSim, rtDist,

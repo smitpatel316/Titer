@@ -35,19 +35,20 @@ export function computeKulczynskiSimilarity(input: { sampleA: number[]; sampleB:
       sampleA.some((v) => !Number.isFinite(v) || v < 0) || sampleB.some((v) => !Number.isFinite(v) || v < 0)) {
     return { ok: false, error: "Provide two equal-length arrays (>=2) of non-negative finite values." };
   }
-  const scale = sampleB.reduce((m, v) => Math.max(m, v), sampleA.reduce((m, v) => Math.max(m, v), -Infinity));
-  if (scale <= 0) return { ok: false, error: "Both sample totals must be > 0." };
-  const sumA = sampleA.reduce((s, v) => s + v / scale, 0);
-  const sumB = sampleB.reduce((s, v) => s + v / scale, 0);
-  if (sumA <= 0 || sumB <= 0) return { ok: false, error: "Both sample totals must be > 0." };
-  let sumMin = 0, presA = 0, presB = 0, shared = 0;
+  const mxA = sampleA.reduce((m, v) => Math.max(m, v), 0);
+  const mxB = sampleB.reduce((m, v) => Math.max(m, v), 0);
+  if (mxA <= 0 || mxB <= 0) return { ok: false, error: "Both sample totals must be > 0." };
+  const sumA = sampleA.reduce((s, v) => s + v / mxA, 0);
+  const sumB = sampleB.reduce((s, v) => s + v / mxB, 0);
+  let minByA = 0, minByB = 0, presA = 0, presB = 0, shared = 0;
   for (let i = 0; i < sampleA.length; i++) {
-    sumMin += Math.min(sampleA[i], sampleB[i]) / scale;
+    minByA += Math.min(sampleA[i] / mxA, sampleB[i] / mxA);
+    minByB += Math.min(sampleA[i] / mxB, sampleB[i] / mxB);
     if (sampleA[i] > 0) presA++;
     if (sampleB[i] > 0) presB++;
     if (sampleA[i] > 0 && sampleB[i] > 0) shared++;
   }
-  const quantKulc = 0.5 * (sumMin / sumA + sumMin / sumB);
+  const quantKulc = 0.5 * (minByA / sumA + minByB / sumB);
   const binaryKulc = 0.5 * (shared / presA + shared / presB);
   return finiteOk({ ok: true, quantKulc, binaryKulc, shared, tableData: {
     columns: ["Kulczynski Metric", "Value", "Notes"],

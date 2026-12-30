@@ -22,20 +22,18 @@ export function computeKulczynskiDist(input: { groupA: number[]; groupB: number[
     return { ok: false, error: "Provide two equal-length vectors (length >= 2)." };
   }
   if ([...a, ...b].some((v) => !Number.isFinite(v) || v < 0)) return { ok: false, error: "All values must be finite and >= 0." };
-  let maxAbs = 0;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] > maxAbs) maxAbs = a[i];
-    if (b[i] > maxAbs) maxAbs = b[i];
-  }
-  if (maxAbs <= 0 || a.every((v) => v === 0) || b.every((v) => v === 0)) {
+  const mxA = a.reduce((m, v) => Math.max(m, v), 0);
+  const mxB = b.reduce((m, v) => Math.max(m, v), 0);
+  if (mxA <= 0 || mxB <= 0) {
     return { ok: false, error: "Both vectors must be non-zero." };
   }
-  let sumMin = 0; let sumA = 0; let sumB = 0;
+  let minByA = 0, minByB = 0, sumA = 0, sumB = 0;
   for (let i = 0; i < a.length; i++) {
-    const x = a[i] / maxAbs; const y = b[i] / maxAbs;
-    sumMin += Math.min(x, y); sumA += x; sumB += y;
+    minByA += Math.min(a[i] / mxA, b[i] / mxA);
+    minByB += Math.min(a[i] / mxB, b[i] / mxB);
+    sumA += a[i] / mxA; sumB += b[i] / mxB;
   }
-  const kulczynskiSim = Math.max(0, Math.min(1, 0.5 * (sumMin / sumA + sumMin / sumB)));
+  const kulczynskiSim = Math.max(0, Math.min(1, 0.5 * (minByA / sumA + minByB / sumB)));
   const kulczynskiDist = 1 - kulczynskiSim;
   return finiteOk({
     ok: true, kulczynskiDist, kulczynskiSim, nDims: a.length,
