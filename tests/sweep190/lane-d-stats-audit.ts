@@ -28,19 +28,21 @@ const approx = (a: number, b: number, tol: number) =>
 // D1 (Medium): DL tau2 when one study dominates the weights. The
 // 1 - sum u^2 / sw - sum w^2/sw forms cancelled to 0 at SE ratio
 // >~1e8: meta-heterogeneity silently returned tau2 = 0 and
-// random = fixed, Hartung-Knapp errored. True tau2 = 1.5,
-// RE pooled = 0.818 for effects 0/1/2 with SEs (tiny, 1, 1).
+// random = fixed, Hartung-Knapp errored. Hand calc (Decimal, 50dp):
+// Q = 5, C = 4, tau2 = (5-2)/4 = 0.75, RE pooled = 9/13 for
+// effects 0/1/2 with SEs (tiny, 1, 1). (Original pin said 1.5/0.818;
+// that was the pin's arithmetic error, caught on first execution.)
 check("meta/HK: dominant-study tau2 is not silently zero / an error", () => {
   for (const seTiny of [1e-8, 1e-200]) {
     const studies = [
       { effect: 0, se: seTiny }, { effect: 1, se: 1 }, { effect: 2, se: 1 }];
     const meta = computeMetaHeterogeneity({ studies });
-    assert.ok(meta.ok && approx(meta.tau2, 1.5, 1e-9)
-      && approx(meta.randomEffect, 0.8181818181818182, 1e-9)
+    assert.ok(meta.ok && approx(meta.tau2, 0.75, 1e-9)
+      && approx(meta.randomEffect, 0.6923076923076923, 1e-9)
       && approx(meta.fixedEffect, 0, 1e-9), JSON.stringify(meta));
     const hk = computeHartungKnapp({ studies });
-    assert.ok(hk.ok && approx(hk.tau2, 1.5, 1e-9)
-      && approx(hk.pooled, 0.8181818181818182, 1e-9), JSON.stringify(hk));
+    assert.ok(hk.ok && approx(hk.tau2, 0.75, 1e-9)
+      && approx(hk.pooled, 0.6923076923076923, 1e-9), JSON.stringify(hk));
   }
 });
 

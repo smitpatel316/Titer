@@ -511,7 +511,7 @@
     "test:sweep186": "node --import tsx tests/sweep186/wiring-claims.ts && node --import tsx tests/sweep186/stats-b.ts && node --import tsx tests/sweep186/stats-c.ts && node --import tsx tests/sweep186/lab-d.ts && node --import tsx tests/sweep186/lab-e.ts",
     "test:sweep188": "node --import tsx tests/sweep188/wiring-claims.ts && node --import tsx tests/sweep188/lab-d.ts && node --import tsx tests/sweep188/lab-e.ts && node --import tsx tests/sweep188/stats104-107.ts && node --import tsx tests/sweep188/stats108-111.ts && node --import tsx tests/sweep188/whats-new-escape.ts",
     "test:sweep189": "node --import tsx tests/sweep189/wiring-claims.ts && node --import tsx tests/sweep189/lab112-119.ts && node --import tsx tests/sweep189/stats112-115.ts && node --import tsx tests/sweep189/stats116-119.ts && node --import tsx tests/sweep189/sweep188-drain-audit.ts",
-    "test:sweep190": "node --import tsx tests/sweep190/wiring-claims.ts",
+    "test:sweep190": "node --import tsx tests/sweep190/wiring-claims.ts && node --import tsx tests/sweep190/lane-b-stats.ts && node --import tsx tests/sweep190/lane-c-lab.ts && node --import tsx tests/sweep190/lane-d-stats-audit.ts && node --import tsx tests/sweep190/lane-e-lab-audit.ts",
     "test:sweep191": "node --import tsx tests/sweep191/wiring-claims.ts",
     "test:sweep192": "node --import tsx tests/sweep192/audit-fixes.ts",
     "test:sweep193": "node --import tsx tests/sweep193/wiring-claims.ts",

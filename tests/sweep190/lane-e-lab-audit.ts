@@ -57,7 +57,11 @@ check("overflow siblings: representable results, no spurious refusal/zero", () =
   const tensile = computeTabletTensileStrength({
     crushingForceN: 1e308, diameterMm: 1e-308, thicknessMm: 1e308,
   });
-  assert.ok(tensile.ok && Math.abs(tensile.tensileMpa - 2 / Math.PI) < 1e-12, "tensile tiny diameter");
+  // True value 2F/(pi D t) = 2e308/pi (D*t = 1); original pin said
+  // 2/pi, caught on first execution. Relative check (value ~6.4e307).
+  assert.ok(tensile.ok
+    && Math.abs(tensile.tensileMpa / ((2 / Math.PI) * 1e308) - 1) < 1e-12,
+  "tensile tiny diameter");
 });
 
 check("display-zeroing siblings: calc tables and dialogs", () => {

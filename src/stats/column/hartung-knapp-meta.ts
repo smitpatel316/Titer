@@ -67,10 +67,17 @@ export function computeHartungKnapp(input: { studies: StudyEffect[] }): Result<H
   // tau2/scale^2 = [sum u ((e-muFe)/scale)^2 - (k-1)/(sum(w) scale^2)]
   //                / (1 - sum u^2).
   const aTerm = studies.reduce((a, s, i) => a + fe.u[i] * ((s.effect - muFe) / scale) ** 2, 0);
-  // sum u(1-u), not 1 - sum u^2: the latter cancels to 0 when one
-  // study dominates the weights (SE ratio >~1e8), although tau^2 is
-  // then determined by the remaining studies and well-defined.
-  const bTerm = fe.u.reduce((a, u) => a + u * (1 - u), 0);
+  // sum u_i * (sum of other u_j): 1 - sum u^2 cancels to 0 and even
+  // u(1-u) loses the dominant term (u_max rounds to 1 once the rest
+  // are below its ulp, SE ratio >~1e8, halving the sum and doubling
+  // tau^2), although tau^2 is then set by the remaining studies.
+  // Prefix/suffix sums give each others-total without cancellation.
+  const uPref = new Array<number>(k + 1).fill(0);
+  for (let i = 0; i < k; i++) uPref[i + 1] = uPref[i] + fe.u[i];
+  const uSuff = new Array<number>(k + 1).fill(0);
+  for (let i = k - 1; i >= 0; i--) uSuff[i] = uSuff[i + 1] + fe.u[i];
+  const bTerm = fe.u.reduce(
+    (a, u, i) => a + u * (uPref[i] + uSuff[i + 1]), 0);
   const qTerm = Math.exp(Math.log(k - 1) - fe.logSum - 2 * Math.log(scale));
   let logTau2: number;
   if (bTerm > 0) {

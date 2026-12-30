@@ -43,10 +43,17 @@ export function computeMetaHeterogeneity(input: { studies: StudyEffect[] }): Res
   const df = s.length - 1;
   const qP = 1 - centralChiSquareCdf(q, df);
   const i2Pct = q > 0 ? Math.max(0, 1 - df / q) * 100 : 0;
-  // sum w(1 - w/sw), not sw - sum w^2/sw: the latter cancels to 0
-  // (tau2 then silently 0, random = fixed) when one study dominates
-  // the weights, although DL tau2 is set by the remaining studies.
-  const cScaled = w.reduce((a, x) => a + x * (1 - x / sw), 0);
+  // C = sum w_i * (sum of other weights) / sw. Neither sw - sum w^2/sw
+  // nor w_i(1 - w_i/sw) survives a dominant study: sw rounds to w_max
+  // once the rest are below its ulp (SE ratio >~1e8), zeroing the
+  // dominant term and halving C (tau2 doubled). Prefix/suffix sums
+  // give each study's others-total without that cancellation.
+  const pref = new Array<number>(w.length + 1).fill(0);
+  for (let i = 0; i < w.length; i++) pref[i + 1] = pref[i] + w[i];
+  const suff = new Array<number>(w.length + 1).fill(0);
+  for (let i = w.length - 1; i >= 0; i--) suff[i] = suff[i + 1] + w[i];
+  const cScaled = w.reduce(
+    (a, x, i) => a + (x * (pref[i] + suff[i + 1])) / sw, 0);
   const qScaled = s.reduce((a, x, i) => a + w[i] * ((x.effect / eScale) - fixedScaled) ** 2, 0);
   let tau2: number;
   if (cScaled > 0) {
