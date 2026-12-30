@@ -5170,6 +5170,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "C/T fT > MIC %, indication-specific renal dosing band, and pump infusion rate.",
     keywords: ["ceftolozane", "tazobactam", "pkpd", "mic", "renal", "pneumonia"],
   },
+  {
+    id: "tsallis-entropy-discrete",
+    title: "Tsallis Non-Extensive Entropy",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Tsallis entropy S_q (nats), uniform maximum, and normalized index across entropic order q.",
+    keywords: ["tsallis", "entropy", "nonextensive", "information", "distribution"],
+  },
+  {
+    id: "jeffreys-divergence-calc",
+    title: "Jeffreys / PSI Drift Index",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Symmetric Jeffreys / Population Stability Index with drift tier and top-contributing bin.",
+    keywords: ["jeffreys", "psi", "stability", "drift", "divergence", "bin"],
+  },
+  {
+    id: "tt-seq-nascent-calc",
+    title: "TT-seq Nascent RNA Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "TT-seq 4sU pulse dilution, synthesis rate, and RNA half-life ratio estimator.",
+    keywords: ["ttseq", "4su", "nascent", "synthesis", "halflife", "transcription"],
+  },
+  {
+    id: "teicoplanin-trough-pk",
+    title: "Teicoplanin Trough PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Glycopeptide loading dose, trough target/toxicity check, and CrCl dosing interval.",
+    keywords: ["teicoplanin", "glycopeptide", "trough", "loading", "renal", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

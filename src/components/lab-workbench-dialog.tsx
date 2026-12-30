@@ -514,6 +514,10 @@ import { RenyiEntropyDiscretePanel } from "./renyi-entropy-discrete-panel";
 import { ClsiEp08LinearityCheckPanel } from "./clsi-ep08-linearity-check-panel";
 import { DrpSeqRnaPolDialog } from "./drp-seq-rna-pol-dialog";
 import { CeftolozaneTazoPkpdDialog } from "./ceftolozane-tazo-pkpd-dialog";
+import { TsallisEntropyDiscretePanel } from "./tsallis-entropy-discrete-panel";
+import { JeffreysDivergenceCalcPanel } from "./jeffreys-divergence-calc-panel";
+import { TtSeqNascentDialog } from "./tt-seq-nascent-dialog";
+import { TeicoplaninTroughPkDialog } from "./teicoplanin-trough-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1202,6 +1206,10 @@ export function LabWorkbenchDialog({
         return <RenyiEntropyDiscretePanel onCreateTable={createTable("Renyi Entropy")} />;
       case "clsi-ep08-linearity-check":
         return <ClsiEp08LinearityCheckPanel onCreateTable={createTable("CLSI EP08")} />;
+      case "tsallis-entropy-discrete":
+        return <TsallisEntropyDiscretePanel onCreateTable={createTable("Tsallis Entropy")} />;
+      case "jeffreys-divergence-calc":
+        return <JeffreysDivergenceCalcPanel onCreateTable={createTable("Jeffreys PSI")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2992,6 +3000,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "ceftolozane-tazo-pkpd"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("C/T PK/PD")}
+      />
+      <TtSeqNascentDialog
+        open={openDialogId === "tt-seq-nascent-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("TT-seq RNA")}
+      />
+      <TeicoplaninTroughPkDialog
+        open={openDialogId === "teicoplanin-trough-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Teicoplanin PK")}
       />
     </>
   );

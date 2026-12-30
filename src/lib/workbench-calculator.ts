@@ -674,6 +674,10 @@ import { computeRenyiEntropyDiscrete } from "../stats/column/renyi-entropy-discr
 import { computeClsiEp08LinearityCheck } from "../stats/column/clsi-ep08-linearity-check";
 import { computeDrbElongationRate, computeDrbTreatmentMix, computeDrbWashoutWindow } from "./drp-seq-rna-pol-calc";
 import { computeCeftoloFtMic, computeCeftoloRenalDose, computeCeftoloInfusionRate } from "./ceftolozane-tazo-pkpd-calc";
+import { computeTsallisEntropyDiscrete } from "../stats/column/tsallis-entropy-discrete";
+import { computeJeffreysDivergence } from "../stats/column/jeffreys-divergence-calc";
+import { computeTtseq4suPulse, computeTtseqSynthesisRate, computeTtseqHalflifeRatio } from "./tt-seq-nascent-calc";
+import { computeTeicoLoadingDose, computeTeicoTroughTarget, computeTeicoRenalInterval } from "./teicoplanin-trough-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2428,6 +2432,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "clsi-ep08-linearity-check": { pairs: [{ x: 10, y: 20.1 }, { x: 20, y: 40.0 }, { x: 40, y: 79.8 }, { x: 80, y: 160.2 }] },
   "drp-seq-rna-pol-calc": { mode: "drb-elongation-rate", distanceKb: 60, timeMin: 20 },
   "ceftolozane-tazo-pkpd": { mode: "ceftolo-ft-mic", doseG: 3, intervalHr: 8, infusionHr: 1, crclMlMin: 70, weightKg: 70, micMgL: 4 },
+  "tsallis-entropy-discrete": { weights: [10, 20, 30, 40], q: 1.5 },
+  "jeffreys-divergence-calc": { distP: [10, 20, 30, 40], distQ: [40, 30, 20, 10] },
+  "tt-seq-nascent-calc": { mode: "ttseq-4su-pulse", cultureMl: 10 },
+  "teicoplanin-trough-pk": { mode: "teico-loading-dose", weightKg: 70 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4637,6 +4645,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "ceftolo-renal-dose") return computeCeftoloRenalDose(input as never);
         if (mode === "ceftolo-infusion-rate") return computeCeftoloInfusionRate(input as never);
         return computeCeftoloFtMic(input as never);
+      }
+      case "tsallis-entropy-discrete": return computeTsallisEntropyDiscrete(input as never);
+      case "jeffreys-divergence-calc": return computeJeffreysDivergence(input as never);
+      case "tt-seq-nascent-calc": {
+        const mode = modeOf(input, ["ttseq-4su-pulse", "ttseq-synthesis-rate", "ttseq-halflife-ratio"], "ttseq-4su-pulse");
+        if (mode === "ttseq-synthesis-rate") return computeTtseqSynthesisRate(input as never);
+        if (mode === "ttseq-halflife-ratio") return computeTtseqHalflifeRatio(input as never);
+        return computeTtseq4suPulse(input as never);
+      }
+      case "teicoplanin-trough-pk": {
+        const mode = modeOf(input, ["teico-loading-dose", "teico-trough-target", "teico-renal-interval"], "teico-loading-dose");
+        if (mode === "teico-trough-target") return computeTeicoTroughTarget(input as never);
+        if (mode === "teico-renal-interval") return computeTeicoRenalInterval(input as never);
+        return computeTeicoLoadingDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
