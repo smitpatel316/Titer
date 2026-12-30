@@ -1,6 +1,7 @@
 // von Neumann / Abbe successive-difference ratio test (Roadmap S2-321).
 import type { TableData } from "../../store/types";
 import { normalCdf } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -17,7 +18,7 @@ export function parseAbbeSeriesText(raw: string): Result<{ values: number[] }> {
     }
     values.push(n);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 export interface AbbeResult {
@@ -68,5 +69,5 @@ export function computeAbbeVonNeumannRatio(input: {
     ],
   };
 
-  return { ok: true, n, eta, abbeR, varianceEta, zScore, pValue, tableData };
+  return finiteOk({ ok: true, n, eta, abbeR, varianceEta, zScore, pValue, tableData });
 }

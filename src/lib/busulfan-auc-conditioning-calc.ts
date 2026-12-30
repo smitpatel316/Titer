@@ -1,5 +1,6 @@
 // Busulfan conditioning PK/AUC dosing & 4-day cumulative exposure (Roadmap D4-259).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -34,7 +35,7 @@ export function computeBuStartDose(input: {
       ["Calculated Daily Dose", `${doseMg.toFixed(1)} mg`],
     ],
   };
-  return { ok: true, doseMg, tableData };
+  return finiteOk({ ok: true, doseMg, tableData });
 }
 
 export interface BuAdjResult {
@@ -67,7 +68,7 @@ export function computeBuAucAdjust(input: {
       ["Adjusted Dose", `${newDoseMg.toFixed(1)} mg (${(ratio * 100).toFixed(0)}%)`],
     ],
   };
-  return { ok: true, newDoseMg, ratio, tableData };
+  return finiteOk({ ok: true, newDoseMg, ratio, tableData });
 }
 
 export interface BuCumResult {
@@ -94,5 +95,5 @@ export function computeBuCumulativeExposure(input: {
       ["Equivalent Cumulative AUC", `${cumMgHrL.toFixed(2)} mg·h/L`],
     ],
   };
-  return { ok: true, cumUmMin, cumMgHrL, tableData };
+  return finiteOk({ ok: true, cumUmMin, cumMgHrL, tableData });
 }

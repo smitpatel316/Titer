@@ -1,5 +1,6 @@
 // CLSI EP29-A measurement uncertainty budget vs TEa (Roadmap S2-320).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -58,5 +59,5 @@ export function computeClsiEp29Traceability(input: {
     ],
   };
 
-  return { ok: true, combinedU, expandedU, pctRw, pctCal, pctBias, pctTea, pass, tableData };
+  return finiteOk({ ok: true, combinedU, expandedU, pctRw, pctCal, pctBias, pctTea, pass, tableData });
 }

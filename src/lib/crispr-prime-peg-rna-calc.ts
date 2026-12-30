@@ -1,5 +1,6 @@
 // CRISPR prime editing pegRNA Tm, PE3 nick spacing & plasmid ratios (Roadmap D4-256).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -40,7 +41,7 @@ export function computePegRnaPbsRttTm(input: {
       ["Estimated PBS Tm", `${pbsTmC.toFixed(1)} °C`],
     ],
   };
-  return { ok: true, extensionLen, pbsTmC, tableData };
+  return finiteOk({ ok: true, extensionLen, pbsTmC, tableData });
 }
 
 export interface Pe3NickResult {
@@ -66,7 +67,7 @@ export function computePe3NickDistance(input: {
       ["Window Assessment", optimalWindow ? "Optimal (40–90 bp)" : "Outside typical 40–90 bp"],
     ],
   };
-  return { ok: true, distanceBp, optimalWindow, tableData };
+  return finiteOk({ ok: true, distanceBp, optimalWindow, tableData });
 }
 
 export interface PrimePlasmidResult {
@@ -99,5 +100,5 @@ export function computePrimePlasmidRatio(input: {
       ["PE : pegRNA : ngRNA (mass)", `${peToPegRatio.toFixed(2)} : 1.00 : ${nickToPegRatio.toFixed(2)}`],
     ],
   };
-  return { ok: true, totalDnaNg, peToPegRatio, nickToPegRatio, tableData };
+  return finiteOk({ ok: true, totalDnaNg, peToPegRatio, nickToPegRatio, tableData });
 }
