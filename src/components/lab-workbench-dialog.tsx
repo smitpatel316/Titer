@@ -394,6 +394,10 @@ import { FlignerPolicelloRankPanel } from "./fligner-policello-rank-panel";
 import { ClsiEp35SampleMatrixEqPanel } from "./clsi-ep35-sample-matrix-eq-panel";
 import { YeastTwoHybridMatingDialog } from "./yeast-two-hybrid-mating-dialog";
 import { PhenytoinSheinerTozerPkDialog } from "./phenytoin-sheiner-tozer-pk-dialog";
+import { PowerAucHanleyMcneilPanel } from "./power-auc-hanley-mcneil-panel";
+import { BaumgartnerWeissSchindlerPanel } from "./baumgartner-weiss-schindler-panel";
+import { CometAssayDnaDamageDialog } from "./comet-assay-dna-damage-dialog";
+import { DigoxinJelliffeDosingDialog } from "./digoxin-jelliffe-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -962,6 +966,10 @@ export function LabWorkbenchDialog({
         return <FlignerPolicelloRankPanel onCreateTable={createTable("Fligner-Policello Rank")} />;
       case "clsi-ep35-sample-matrix-eq":
         return <ClsiEp35SampleMatrixEqPanel onCreateTable={createTable("CLSI EP35 Matrix")} />;
+      case "power-auc-hanley-mcneil":
+        return <PowerAucHanleyMcneilPanel onCreateTable={createTable("Hanley-McNeil AUC")} />;
+      case "baumgartner-weiss-schindler":
+        return <BaumgartnerWeissSchindlerPanel onCreateTable={createTable("BWS Rank Test")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2452,6 +2460,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "phenytoin-sheiner-tozer-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Phenytoin PK")}
+      />
+      <CometAssayDnaDamageDialog
+        open={openDialogId === "comet-assay-dna-damage"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Comet Assay DNA")}
+      />
+      <DigoxinJelliffeDosingDialog
+        open={openDialogId === "digoxin-jelliffe-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Digoxin PK")}
       />
     </>
   );

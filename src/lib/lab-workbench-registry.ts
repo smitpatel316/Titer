@@ -4210,6 +4210,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Sheiner-Tozer hypoalbuminemia correction, Winter-Tozer ESRD adjustment, and free phenytoin fraction.",
     keywords: ["phenytoin", "sheiner", "tozer", "winter", "albumin", "esrd", "renal", "free", "fraction", "pk", "tdm"],
   },
+  {
+    id: "power-auc-hanley-mcneil",
+    title: "Hanley-McNeil AUC Sample Size",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Single-classifier area under curve sample size vs null AUC0 using Hanley-McNeil variance.",
+    keywords: ["hanley", "mcneil", "auc", "sample size", "power", "classifier", "area under curve", "diagnostic"],
+  },
+  {
+    id: "baumgartner-weiss-schindler",
+    title: "Baumgartner-Weiss-Schindler Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "BWS two-sample EDF rank test with asymptotic tail p-value sensitive to location and scale shifts.",
+    keywords: ["bws", "baumgartner", "weiss", "schindler", "edf", "rank", "two-sample", "nonparametric"],
+  },
+  {
+    id: "comet-assay-dna-damage",
+    title: "Comet Assay DNA Damage & OTM",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Single-cell gel electrophoresis % tail DNA, Olive tail moment, and net tail migration index.",
+    keywords: ["comet", "dna damage", "olive tail moment", "otm", "tail dna", "scge", "genotoxicity", "migration"],
+  },
+  {
+    id: "digoxin-jelliffe-dosing",
+    title: "Digoxin Jelliffe/Koup PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Koup Vd loading dose split schedule, CHF/renal clearance maintenance dosing, and steady-state Css prediction.",
+    keywords: ["digoxin", "jelliffe", "koup", "loading", "maintenance", "css", "chf", "renal", "pk", "tdm"],
+  },
 ];
 
 export function searchWorkbenchTools(

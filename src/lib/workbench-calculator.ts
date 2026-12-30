@@ -554,6 +554,10 @@ import { computeFlignerPolicelloRank } from "../stats/column/fligner-policello-r
 import { computeClsiEp35SampleMatrixEq } from "../stats/xy/clsi-ep35-sample-matrix-eq";
 import { computeLibraryScreenCoverage, computeThreeAtTitration, computeY2hMatingEfficiency } from "./yeast-two-hybrid-mating-calc";
 import { computePhenytoinFreeFraction, computeSheinerTozerCorrected, computeWinterTozerRenal } from "./phenytoin-sheiner-tozer-pk-calc";
+import { computePowerAucHanleyMcneil } from "../stats/column/power-auc-hanley-mcneil";
+import { computeBaumgartnerWeissSchindler } from "../stats/column/baumgartner-weiss-schindler";
+import { computeCometMigrationIndex, computeCometTailDnaPct, computeOliveTailMoment } from "./comet-assay-dna-damage-calc";
+import { computeDigoxinClearanceMaintenance, computeDigoxinCssPredict, computeDigoxinLoadingDose } from "./digoxin-jelliffe-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2177,6 +2181,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "clsi-ep35-sample-matrix-eq": { pairs: [{ alternate: 101, reference: 100 }, { alternate: 99, reference: 100 }, { alternate: 100.5, reference: 100 }, { alternate: 99.5, reference: 100 }, { alternate: 100, reference: 100 }], allowablePct: 5 },
   "yeast-two-hybrid-mating": { mode: "y2h-mating-efficiency", diploidsPerMl: 5e6, baitPerMl: 1e8, preyPerMl: 5e7 },
   "phenytoin-sheiner-tozer-pk": { mode: "sheiner-tozer-corrected", measuredTotalMcgMl: 10, albuminGDl: 2.0 },
+  "power-auc-hanley-mcneil": { auc0: 0.5, auc1: 0.75, ratio: 1 },
+  "baumgartner-weiss-schindler": { x: [1.2, 1.8, 2.1, 2.4, 2.9, 3.1], y: [3.5, 4.0, 4.4, 4.9, 5.2, 5.8] },
+  "comet-assay-dna-damage": { mode: "comet-tail-dna-pct", headIntensity: 750, tailIntensity: 250 },
+  "digoxin-jelliffe-dosing": { mode: "digoxin-loading-dose", ibwKg: 70, crclMlMin: 60 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3966,6 +3974,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "winter-tozer-renal") return computeWinterTozerRenal(input as never);
         if (mode === "phenytoin-free-fraction") return computePhenytoinFreeFraction(input as never);
         return computeSheinerTozerCorrected(input as never);
+      }
+      case "power-auc-hanley-mcneil": return computePowerAucHanleyMcneil(input as never);
+      case "baumgartner-weiss-schindler": return computeBaumgartnerWeissSchindler(input as never);
+      case "comet-assay-dna-damage": {
+        const mode = modeOf(input, ["comet-tail-dna-pct", "olive-tail-moment", "comet-migration-index"], "comet-tail-dna-pct");
+        if (mode === "olive-tail-moment") return computeOliveTailMoment(input as never);
+        if (mode === "comet-migration-index") return computeCometMigrationIndex(input as never);
+        return computeCometTailDnaPct(input as never);
+      }
+      case "digoxin-jelliffe-dosing": {
+        const mode = modeOf(input, ["digoxin-loading-dose", "digoxin-clearance-maintenance", "digoxin-css-predict"], "digoxin-loading-dose");
+        if (mode === "digoxin-clearance-maintenance") return computeDigoxinClearanceMaintenance(input as never);
+        if (mode === "digoxin-css-predict") return computeDigoxinCssPredict(input as never);
+        return computeDigoxinLoadingDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
