@@ -770,6 +770,10 @@ import { computeSchoenerOverlap } from "../stats/column/schoener-niche-overlap";
 import { computeRenkonenSim } from "../stats/column/renkonen-percent-sim";
 import { computeF5cRedbsMix, computeF5cCtRate, computeF5cSpikeQc } from "./f5c-seq-red-calc";
 import { computeDelaRegimen, computeDelaCourseTabs, computeDelaAlbuminGate } from "./delamanid-pk-dosing-calc";
+import { computeSteinhausSim } from "../stats/column/steinhaus-sim-calc";
+import { computePattenEvenness } from "../stats/column/patten-evenness-calc";
+import { computeF5uLabelMix, computeF5uEnrichRatio, computeF5uBgQc } from "./f5u-seq-calc";
+import { computePretoRegimen, computePretoCourseTabs, computePretoAltGate } from "./pretomanid-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2620,6 +2624,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "renkonen-percent-sim": { groupA: [10, 20, 30], groupB: [10, 20, 30] },
   "f5c-seq-red-calc": { mode: "f5c-redbs-mix", nSamples: 4 },
   "delamanid-pk-dosing": { mode: "dela-regimen", band: "adult" },
+  "steinhaus-sim-calc": { groupA: [10, 20, 30], groupB: [10, 20, 30] },
+  "patten-evenness-calc": { counts: [10, 10, 10, 10] },
+  "f5u-seq-calc": { mode: "f5u-label-mix", nSamples: 4 },
+  "pretomanid-pk-dosing": { mode: "preto-regimen", regimen: "bpal" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5165,6 +5173,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "dela-course-tabs") return computeDelaCourseTabs(input as never);
         if (mode === "dela-albumin-gate") return computeDelaAlbuminGate(input as never);
         return computeDelaRegimen(input as never);
+      }
+      case "steinhaus-sim-calc": return computeSteinhausSim(input as never);
+      case "patten-evenness-calc": return computePattenEvenness(input as never);
+      case "f5u-seq-calc": {
+        const mode = modeOf(input, ["f5u-label-mix", "f5u-enrich-ratio", "f5u-bg-qc"], "f5u-label-mix");
+        if (mode === "f5u-enrich-ratio") return computeF5uEnrichRatio(input as never);
+        if (mode === "f5u-bg-qc") return computeF5uBgQc(input as never);
+        return computeF5uLabelMix(input as never);
+      }
+      case "pretomanid-pk-dosing": {
+        const mode = modeOf(input, ["preto-regimen", "preto-course-tabs", "preto-alt-gate"], "preto-regimen");
+        if (mode === "preto-course-tabs") return computePretoCourseTabs(input as never);
+        if (mode === "preto-alt-gate") return computePretoAltGate(input as never);
+        return computePretoRegimen(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

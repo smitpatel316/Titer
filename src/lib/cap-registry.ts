@@ -1068,6 +1068,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/renkonen-percent-sim.ts:parseRenkonenText": "one pasted panel table/list",
   "src/lib/f5c-seq-red-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/delamanid-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/steinhaus-sim-calc.ts:parseSteinhausText": "one pasted panel table/list",
+  "src/stats/column/patten-evenness-calc.ts:parsePattenText": "one pasted panel table/list",
+  "src/lib/f5u-seq-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/pretomanid-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

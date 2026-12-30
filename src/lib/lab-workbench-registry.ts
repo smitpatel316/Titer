@@ -5938,6 +5938,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Delamanid MDR-TB adult/pediatric dosing, 50 mg tablet count, and albumin <2.8 QTc gate.",
     keywords: ["delamanid", "mdr-tb", "albumin", "qtc", "tablets", "pk"],
   },
+  {
+    id: "steinhaus-sim-calc",
+    title: "Steinhaus Similarity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Steinhaus/Motyka quantitative similarity 2 sum min(x,y)/(sum x + sum y).",
+    keywords: ["steinhaus", "motyka", "similarity", "bray-curtis", "ecology"],
+  },
+  {
+    id: "patten-evenness-calc",
+    title: "Patten Redundancy & Evenness",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Patten (1962) redundancy R = (H_max - H')/(H_max - H_min) and evenness 1 - R.",
+    keywords: ["patten", "redundancy", "evenness", "entropy", "diversity"],
+  },
+  {
+    id: "f5u-seq-calc",
+    title: "5fU-seq Label Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "5fU biotin-hydrazide labeling mix, IP/Input fold enrichment, and background QC.",
+    keywords: ["5fu", "formyluridine", "biotin", "enrichment", "rna", "seq"],
+  },
+  {
+    id: "pretomanid-pk-dosing",
+    title: "Pretomanid PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Pretomanid BPaL/BPaLM 200 mg daily regimen, tablet count, and ALT/ULN hold gate.",
+    keywords: ["pretomanid", "bpal", "bpalm", "mdr-tb", "alt", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

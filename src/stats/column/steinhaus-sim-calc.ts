@@ -1,0 +1,42 @@
+// Steinhaus (Motyka) quantitative similarity S = 2 sum min(x,y)/(sum x + sum y) (Roadmap S2-405).
+import { finiteOk } from "../../lib/finite-result";
+import type { TableData } from "../../store/types";
+export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+
+export function parseSteinhausText(raw: string): Result<{ groupA: number[]; groupB: number[] }> {
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length !== 2) return { ok: false, error: "Enter exactly 2 lines (group A then group B abundances)." };
+  const a = lines[0].split(/[\s,;]+/).filter(Boolean).map(Number);
+  const b = lines[1].split(/[\s,;]+/).filter(Boolean).map(Number);
+  if (a.length < 2 || a.length !== b.length) return { ok: false, error: "Both lines must have equal length >= 2." };
+  if ([...a, ...b].some((v) => !Number.isFinite(v) || v < 0)) return { ok: false, error: "All values must be finite and >= 0." };
+  if (a.reduce((s, v) => s + v, 0) + b.reduce((s, v) => s + v, 0) <= 0) return { ok: false, error: "Combined sum must be positive." };
+  return { ok: true, groupA: a, groupB: b };
+}
+
+export function computeSteinhausSim(input: { groupA: number[]; groupB: number[] }): Result<{
+  similarity: number; dissimilarity: number; sumMin: number; tableData: TableData;
+}> {
+  const a = input?.groupA; const b = input?.groupB;
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length < 2 || a.length !== b.length) {
+    return { ok: false, error: "Provide two equal-length abundance vectors (length >= 2)." };
+  }
+  if ([...a, ...b].some((v) => !Number.isFinite(v) || v < 0)) return { ok: false, error: "All values must be finite and >= 0." };
+  const sumTotal = a.reduce((s, v) => s + v, 0) + b.reduce((s, v) => s + v, 0);
+  if (sumTotal <= 0) return { ok: false, error: "Combined sum must be positive." };
+  let sumMin = 0;
+  for (let i = 0; i < a.length; i++) sumMin += Math.min(a[i], b[i]);
+  const similarity = (2 * sumMin) / sumTotal;
+  const dissimilarity = 1 - similarity;
+  return finiteOk({
+    ok: true, similarity, dissimilarity, sumMin,
+    tableData: {
+      columns: ["Steinhaus Similarity", "Value", "Notes"],
+      rows: [
+        ["Similarity S", similarity.toFixed(4), "2*sum(min) / (sum A + sum B)"],
+        ["Dissimilarity (1-S)", dissimilarity.toFixed(4), "Bray-Curtis equivalent"],
+        ["Shared sum(min)", sumMin.toFixed(3), `${a.length} taxa`],
+      ],
+    },
+  });
+}
