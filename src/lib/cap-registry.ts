@@ -948,6 +948,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/hellinger-distance-calc.ts:parseHellingerText": "one pasted panel table/list",
   "src/lib/rip-seq-rna-ip-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/flucytosine-tdm-pk-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/wasserstein-1d-distance.ts:parseWassersteinText": "one pasted panel table/list",
+  "src/stats/column/clsi-ep20-error-budget.ts:parseStrictFinite": "one panel field",
+  "src/lib/pro-seq-runon-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/isoniazid-rifampin-tdm-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

@@ -4978,6 +4978,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Flucytosine 2-hr peak check, CrCl-stratified dosing interval, and daily weight-based split.",
     keywords: ["flucytosine", "5fc", "antifungal", "tdm", "peak", "renal", "pk"],
   },
+  {
+    id: "wasserstein-1d-distance",
+    title: "Wasserstein-1D Distance",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Exact 1D Earth Mover's distance between two empirical distributions with normalized W1/SD.",
+    keywords: ["wasserstein", "emd", "earth", "mover", "distance", "edf", "distribution"],
+  },
+  {
+    id: "clsi-ep20-error-budget",
+    title: "CLSI EP20 Error Budget",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Total-error budget allocator combining bias, imprecision, and pre-analytical allowance vs TEa.",
+    keywords: ["clsi", "ep20", "error", "budget", "tea", "sigma", "preanalytic"],
+  },
+  {
+    id: "pro-seq-runon-calc",
+    title: "PRO-seq Run-On Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "PRO-seq biotin-NTP run-on mix, spike-in normalization scale, and pause-escape log2FC.",
+    keywords: ["proseq", "runon", "biotin", "ntp", "spikein", "pause", "escape"],
+  },
+  {
+    id: "isoniazid-rifampin-tdm",
+    title: "Isoniazid / Rifampin TB TDM",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "First-line TB 2-hr/6-hr peak target check, delayed absorption flag, and adult weight bands.",
+    keywords: ["isoniazid", "rifampin", "inh", "rif", "tuberculosis", "tdm", "peak"],
+  },
 ];
 
 export function searchWorkbenchTools(
