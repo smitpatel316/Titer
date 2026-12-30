@@ -920,6 +920,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/clsi-ep19-method-eval.ts:parseStrictFinite": "one panel field",
   "src/lib/hi-c-contact-matrix-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/meropenem-extended-infusion-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/brier-skill-score.ts:parseBrierPairsText": "one pasted panel table/list",
+  "src/stats/column/westgard-multi-rule-qc.ts:parseWestgardZScoresText": "one pasted panel table/list",
+  "src/lib/spatial-visium-spot-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/ganciclovir-valganciclovir-pk-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
