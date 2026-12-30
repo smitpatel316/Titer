@@ -24,11 +24,28 @@ export function computeMountfordSim(input: { a: number; b: number; j: number }):
   mountfordI: number; approxI: number; a: number; b: number; j: number; tableData: TableData;
 }> {
   const a = input?.a; const b = input?.b; const j = input?.j;
-  if (![a, b, j].every((v) => Number.isFinite(v) && Number.isInteger(v)) || a < 1 || b < 1 || j < 0 || j > Math.min(a, b)) {
-    return { ok: false, error: "Require integers a >= 1, b >= 1, and 0 <= j <= min(a, b)." };
+  if (![a, b, j].every((v) => Number.isFinite(v) && Number.isInteger(v)) || a < 1 || b < 1 || a > 1_000_000 || b > 1_000_000 || j < 0 || j > Math.min(a, b)) {
+    return { ok: false, error: "Require integers 1 <= a, b <= 1000000 and 0 <= j <= min(a, b)." };
   }
-  if (j === a && j === b) {
-    return { ok: false, error: "Mountford index diverges to +Infinity when a = b = j." };
+  // Sweep197: when j = min(a, b) one community is a subset of (or
+  // identical to) the other; the root tends to ln(2) (vegan vegdist
+  // convention: dissimilarity 0), it does not diverge. The equation
+  // itself degenerates to the trivial I = 0 there, so return ln(2)
+  // explicitly instead of failing to bracket.
+  if (j > 0 && j === Math.min(a, b)) {
+    const denomSub = 2 * a * b - (a + b) * j;
+    const approxSub = denomSub > 0 ? (2 * j) / denomSub : Math.LN2;
+    return finiteOk({
+      ok: true, mountfordI: Math.LN2, approxI: approxSub, a, b, j,
+      tableData: {
+        columns: ["Mountford Similarity Metric", "Value", "Notes"],
+        rows: [
+          ["Mountford I (exact)", Math.LN2.toFixed(6), "Subset/identical communities: I = ln(2)"],
+          ["Mountford I (approx)", approxSub.toFixed(6), "2j / (2ab - (a+b)j)"],
+          ["Counts (a, b, j)", `${a}, ${b}, ${j}`, "Site A, Site B, Shared"],
+        ],
+      },
+    });
   }
   const denom = 2 * a * b - (a + b) * j;
   const approxI = denom > 0 ? (2 * j) / denom : 0;

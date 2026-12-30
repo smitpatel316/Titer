@@ -8,6 +8,6 @@ assert.equal(r.ok, true);
 const lhs = Math.exp(r.mountfordI * 10) + Math.exp(r.mountfordI * 8);
 const rhs = 1 + Math.exp(r.mountfordI * 14);
 assert.ok(Math.abs(lhs - rhs) < 1e-9);
-assert.equal(computeMountfordSim({ a: 5, b: 5, j: 5 }).ok, false);
+const sub = computeMountfordSim({ a: 5, b: 5, j: 5 }); assert.equal(sub.ok, true); assert.ok(Math.abs(sub.mountfordI - Math.LN2) < 1e-12); // sweep197: subset/identical = ln2, not +Infinity
 assert.equal(computeMountfordSim({ a: 5, b: 5, j: 6 }).ok, false);
 console.log("ok   mountford-sim-calc tests passed");

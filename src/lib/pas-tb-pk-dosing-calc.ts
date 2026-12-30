@@ -4,12 +4,15 @@ import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 
-export function computePasPacketDose(input: { weightKg?: number }): Result<{ dailyG: number; packets4g: number; tableData: TableData }> {
+export function computePasPacketDose(input: { weightKg?: number }): Result<{ dailyG: number; packets4g: number; roundedG: number; tableData: TableData }> {
   const w = input?.weightKg ?? 60;
   if (!Number.isFinite(w) || w < 20 || w > 200) return { ok: false, error: "Weight must be finite in [20, 200] kg." };
   const dailyG = Math.min(12, Math.max(4, w * 0.15));
   const packets4g = Math.max(1, Math.round(dailyG / 4));
-  return finiteOk({ ok: true, dailyG, packets4g, tableData: { columns: ["PAS TB Dosing", "Value"], rows: [["Weight (kg)", w.toFixed(1)], ["Target daily dose", `${dailyG.toFixed(1)} g/day (max 12 g)`], ["4 g packets/day", String(packets4g)]] } });
+  // Sweep197: disclose actual whole-packet dose (40 kg: 6 g target
+  // but 2 packets = 8 g; 60 kg: 9 g target but 2 packets = 8 g).
+  const roundedG = packets4g * 4;
+  return finiteOk({ ok: true, dailyG, packets4g, roundedG, tableData: { columns: ["PAS TB Dosing", "Value"], rows: [["Weight (kg)", w.toFixed(1)], ["Target daily dose", `${dailyG.toFixed(1)} g/day (max 12 g)`], ["4 g packets/day", String(packets4g)], ["Whole-packet dose", `${roundedG} g/day (${(roundedG * 1000 / w).toFixed(0)} mg/kg)`]] } });
 }
 
 export function computePasRenalGate(input: { crcl?: number }): Result<{ crcl: number; guidance: string; tableData: TableData }> {

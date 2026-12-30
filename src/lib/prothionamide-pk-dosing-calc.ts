@@ -4,14 +4,23 @@ import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 
-export function computeProWeightDose(input: { weightKg?: number; mgPerKg?: number }): Result<{ dailyMg: number; tabs250: number; tableData: TableData }> {
+export function computeProWeightDose(input: { weightKg?: number; mgPerKg?: number }): Result<{ dailyMg: number; tabs250: number; roundedMg: number; roundedWarning: string | null; tableData: TableData }> {
   const w = input?.weightKg ?? 60;
   const dose = input?.mgPerKg ?? 15;
   if (!Number.isFinite(w) || w < 20 || w > 200) return { ok: false, error: "Weight must be finite in [20, 200] kg." };
   if (!Number.isFinite(dose) || dose < 15 || dose > 20) return { ok: false, error: "Target dose must be in [15, 20] mg/kg/day." };
   const dailyMg = Math.min(1000, w * dose);
   const tabs250 = Math.max(1, Math.round(dailyMg / 250));
-  return finiteOk({ ok: true, dailyMg, tabs250, tableData: { columns: ["Prothionamide Dosing", "Value"], rows: [["Weight (kg)", w.toFixed(1)], ["Target daily dose", `${dailyMg.toFixed(0)} mg/day (max 1000)`], ["250 mg tablets", `${tabs250} tabs/day`]] } });
+  // Sweep197: whole 250 mg units rarely equal the target; disclose
+  // the actual rounded dose and flag when it leaves the stated
+  // 15-20 mg/kg range (e.g. 20 kg x 15 mg/kg = 300 mg target but
+  // 1 tablet = 250 mg = 12.5 mg/kg).
+  const roundedMg = tabs250 * 250;
+  const roundedMgPerKg = roundedMg / w;
+  const roundedWarning = roundedMgPerKg < 15 || roundedMgPerKg > 20
+    ? `Whole-unit dose ${roundedMg} mg = ${roundedMgPerKg.toFixed(1)} mg/kg, outside 15-20 mg/kg; adjust per clinician/TDM.`
+    : null;
+  return finiteOk({ ok: true, dailyMg, tabs250, roundedMg, roundedWarning, tableData: { columns: ["Prothionamide Dosing", "Value"], rows: [["Weight (kg)", w.toFixed(1)], ["Target daily dose", `${dailyMg.toFixed(0)} mg/day (max 1000)`], ["250 mg tablets", `${tabs250} tabs/day`], ["Whole-unit dose", `${roundedMg} mg (${roundedMgPerKg.toFixed(1)} mg/kg)`], ["Rounding check", roundedWarning ?? "Whole-unit dose within stated mg/kg range"]] } });
 }
 
 export function computeProTabCourse(input: { dailyMg?: number; days?: number }): Result<{ totalTabs: number; tableData: TableData }> {
@@ -19,7 +28,9 @@ export function computeProTabCourse(input: { dailyMg?: number; days?: number }):
   const days = input?.days ?? 180;
   if (!Number.isFinite(mg) || mg < 250 || mg > 1000) return { ok: false, error: "dailyMg must be in [250, 1000] mg." };
   if (!Number.isFinite(days) || !Number.isInteger(days) || days < 1 || days > 730) return { ok: false, error: "days must be integer in [1, 730]." };
-  const totalTabs = Math.ceil((mg / 250) * days);
+  // Sweep197: whole tablets per day (was fractional-tablet total:
+  // 300 mg x 180 d gave 216 tabs, neither 1/day nor 2/day supply).
+  const totalTabs = Math.ceil(mg / 250) * days;
   return finiteOk({ ok: true, totalTabs, tableData: { columns: ["Prothionamide Supply", "Value"], rows: [["Daily dose (mg)", mg.toFixed(0)], ["Course (days)", String(days)], ["250 mg tablets", String(totalTabs)]] } });
 }
 
