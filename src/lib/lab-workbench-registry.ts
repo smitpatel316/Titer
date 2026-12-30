@@ -6066,6 +6066,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Ethionamide 15-20 mg/kg MDR-TB dosing, 250 mg tablet count, and TSH/LFT gate.",
     keywords: ["ethionamide", "mdr-tb", "tsh", "lft", "pk", "dosing"],
   },
+  {
+    id: "rao-quadratic-entropy",
+    title: "Rao Quadratic Entropy",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Rao's quadratic entropy Q from species abundances and optional symmetric distance matrix.",
+    keywords: ["rao", "quadratic", "entropy", "functional", "diversity", "distance"],
+  },
+  {
+    id: "jaccard-beta-turn",
+    title: "Jaccard Beta Partition",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Baselga (2012) Jaccard beta diversity partition into turnover and nestedness.",
+    keywords: ["jaccard", "beta", "baselga", "turnover", "nestedness", "partition"],
+  },
+  {
+    id: "bis-seq-methyl-qc",
+    title: "Bisulfite-seq Methylation QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Bisulfite conversion mix, unmethylated lambda C>T %, and CpG methylation QC.",
+    keywords: ["bisulfite", "bs-seq", "lambda", "methylation", "cpg", "qc"],
+  },
+  {
+    id: "prothionamide-pk-dosing",
+    title: "Prothionamide PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Prothionamide 15-20 mg/kg MDR-TB dosing, 250 mg tablet course, and GI/LFT/TSH gate.",
+    keywords: ["prothionamide", "mdr-tb", "tsh", "lft", "pk", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(

@@ -786,6 +786,10 @@ import { computeMagurranQ } from "../stats/column/magurran-alpha-div";
 import { computeSimberloffRarefaction } from "../stats/column/simberloff-rarefaction";
 import { computeDnamIpMix, computeDnamFoldEnrich, computeDnamBgQc } from "./dnam-mod-enrichment-calc";
 import { computeEthWeightDose, computeEthTabCount, computeEthTshLftGate } from "./ethionamide-pk-dosing-calc";
+import { computeRaoQ } from "../stats/column/rao-quadratic-entropy";
+import { computeJaccardBeta } from "../stats/column/jaccard-beta-turn";
+import { computeBisConvMix, computeBisLambdaConv, computeBisCpgQc } from "./bis-seq-methyl-qc-calc";
+import { computeProWeightDose, computeProTabCourse, computeProSafetyGate } from "./prothionamide-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2652,6 +2656,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "simberloff-rarefaction": { counts: [50, 30, 15, 5], m: 40 },
   "dnam-mod-enrichment": { mode: "dnam-ip-mix", nSamples: 4 },
   "ethionamide-pk-dosing": { mode: "eth-weight-dose", weightKg: 60 },
+  "rao-quadratic-entropy": { abundances: [10, 20, 30] },
+  "jaccard-beta-turn": { sharedA: 10, uniqueB: 4, uniqueC: 2 },
+  "bis-seq-methyl-qc": { mode: "bis-conv-mix", nSamples: 4 },
+  "prothionamide-pk-dosing": { mode: "pro-weight-dose", weightKg: 60 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5253,6 +5261,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "eth-tab-count") return computeEthTabCount(input as never);
         if (mode === "eth-tsh-lft-gate") return computeEthTshLftGate(input as never);
         return computeEthWeightDose(input as never);
+      }
+      case "rao-quadratic-entropy": return computeRaoQ(input as never);
+      case "jaccard-beta-turn": return computeJaccardBeta(input as never);
+      case "bis-seq-methyl-qc": {
+        const mode = modeOf(input, ["bis-conv-mix", "bis-lambda-conv", "bis-cpg-qc"], "bis-conv-mix");
+        if (mode === "bis-lambda-conv") return computeBisLambdaConv(input as never);
+        if (mode === "bis-cpg-qc") return computeBisCpgQc(input as never);
+        return computeBisConvMix(input as never);
+      }
+      case "prothionamide-pk-dosing": {
+        const mode = modeOf(input, ["pro-weight-dose", "pro-tab-course", "pro-safety-gate"], "pro-weight-dose");
+        if (mode === "pro-tab-course") return computeProTabCourse(input as never);
+        if (mode === "pro-safety-gate") return computeProSafetyGate(input as never);
+        return computeProWeightDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
