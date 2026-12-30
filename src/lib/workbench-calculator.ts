@@ -622,6 +622,10 @@ import { computeKolmogorovSmirnovTwo } from "../stats/column/kolmogorov-smirnov-
 import { computeClsiEp19MethodEval } from "../stats/column/clsi-ep19-method-eval";
 import { computeHicCisTransQc, computeHicMatrixBins, computeHicReadDepth } from "./hi-c-contact-matrix-calc";
 import { computeMeroFtMic, computeMeroInfusionRate, computeMeroRenalCrcl } from "./meropenem-extended-infusion-calc";
+import { computeBrierSkillScore } from "../stats/column/brier-skill-score";
+import { computeWestgardMultiRuleQc } from "../stats/column/westgard-multi-rule-qc";
+import { computeVisiumReadBudget, computeVisiumSpotCoverage, computeVisiumTissueArea } from "./spatial-visium-spot-calc";
+import { computeGancIvWeight, computeValganPediatricBsa, computeValganRenalCrcl } from "./ganciclovir-valganciclovir-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2324,6 +2328,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "clsi-ep19-method-eval": { measuredMean: 102, referenceMean: 100, sd: 2.0, teaPct: 10.0 },
   "hi-c-contact-matrix-calc": { mode: "hic-matrix-bins", genomeMb: 3000, binKb: 100 },
   "meropenem-extended-infusion": { mode: "mero-ft-mic", doseMg: 1000 },
+  "brier-skill-score": { probs: [0.9, 0.8, 0.7, 0.2, 0.1, 0.3], outcomes: [1, 1, 1, 0, 0, 0] },
+  "westgard-multi-rule-qc": { zScores: [0.2, -0.5, 1.1, 2.3, 2.5, -0.1] },
+  "spatial-visium-spot-calc": { mode: "visium-spot-coverage", tissueAreaMm2: 25 },
+  "ganciclovir-valganciclovir-pk": { mode: "ganc-iv-weight", weightKg: 70 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4351,6 +4359,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "mero-renal-crcl") return computeMeroRenalCrcl(input as never);
         if (mode === "mero-infusion-rate") return computeMeroInfusionRate(input as never);
         return computeMeroFtMic(input as never);
+      }
+      case "brier-skill-score": return computeBrierSkillScore(input as never);
+      case "westgard-multi-rule-qc": return computeWestgardMultiRuleQc(input as never);
+      case "spatial-visium-spot-calc": {
+        const mode = modeOf(input, ["visium-spot-coverage", "visium-read-budget", "visium-tissue-area"], "visium-spot-coverage");
+        if (mode === "visium-read-budget") return computeVisiumReadBudget(input as never);
+        if (mode === "visium-tissue-area") return computeVisiumTissueArea(input as never);
+        return computeVisiumSpotCoverage(input as never);
+      }
+      case "ganciclovir-valganciclovir-pk": {
+        const mode = modeOf(input, ["ganc-iv-weight", "valgan-renal-crcl", "valgan-pediatric-bsa"], "ganc-iv-weight");
+        if (mode === "valgan-renal-crcl") return computeValganRenalCrcl(input as never);
+        if (mode === "valgan-pediatric-bsa") return computeValganPediatricBsa(input as never);
+        return computeGancIvWeight(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

@@ -462,6 +462,10 @@ import { KolmogorovSmirnovTwoPanel } from "./kolmogorov-smirnov-two-panel";
 import { ClsiEp19MethodEvalPanel } from "./clsi-ep19-method-eval-panel";
 import { HiCContactMatrixDialog } from "./hi-c-contact-matrix-dialog";
 import { MeropenemExtendedInfusionDialog } from "./meropenem-extended-infusion-dialog";
+import { BrierSkillScorePanel } from "./brier-skill-score-panel";
+import { WestgardMultiRuleQcPanel } from "./westgard-multi-rule-qc-panel";
+import { SpatialVisiumSpotDialog } from "./spatial-visium-spot-dialog";
+import { GanciclovirValganciclovirPkDialog } from "./ganciclovir-valganciclovir-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1098,6 +1102,10 @@ export function LabWorkbenchDialog({
         return <KolmogorovSmirnovTwoPanel onCreateTable={createTable("Two-Sample KS")} />;
       case "clsi-ep19-method-eval":
         return <ClsiEp19MethodEvalPanel onCreateTable={createTable("CLSI EP19 TEa")} />;
+      case "brier-skill-score":
+        return <BrierSkillScorePanel onCreateTable={createTable("Brier Skill Score")} />;
+      case "westgard-multi-rule-qc":
+        return <WestgardMultiRuleQcPanel onCreateTable={createTable("Westgard QC")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2758,6 +2766,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "meropenem-extended-infusion"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Meropenem PK")}
+      />
+      <SpatialVisiumSpotDialog
+        open={openDialogId === "spatial-visium-spot-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Visium Spatial")}
+      />
+      <GanciclovirValganciclovirPkDialog
+        open={openDialogId === "ganciclovir-valganciclovir-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Ganciclovir PK")}
       />
     </>
   );

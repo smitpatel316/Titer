@@ -4754,6 +4754,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Meropenem one-compartment fT > MIC %, CrCl-stratified renal regimen, and extended-infusion pump rate calculator.",
     keywords: ["meropenem", "carbapenem", "ft-mic", "infusion", "renal", "crcl", "pk", "dosing"],
   },
+  {
+    id: "brier-skill-score",
+    title: "Brier Skill Score Calibration",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Brier score, climatology reference BS_ref, and Brier Skill Score (BSS) comparing probabilistic predictions to base rate.",
+    keywords: ["brier", "bss", "skill", "calibration", "forecast", "probability", "qc"],
+  },
+  {
+    id: "westgard-multi-rule-qc",
+    title: "Westgard Multi-Rule QC",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Westgard multi-rule evaluator (1_2s, 1_3s, 2_2s, R_4s, 4_1s, 10_x) across ordered QC z-scores with rejection flags.",
+    keywords: ["westgard", "qc", "multi-rule", "levey-jennings", "z-score", "clinical", "control"],
+  },
+  {
+    id: "spatial-visium-spot-calc",
+    title: "Spatial Visium Spot Planner",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Spatial transcriptomics spot coverage estimate, sequencing read budget per spot, and tissue capture window fit.",
+    keywords: ["visium", "spatial", "transcriptomics", "spots", "reads", "capture", "tissue", "molecular"],
+  },
+  {
+    id: "ganciclovir-valganciclovir-pk",
+    title: "Ganciclovir / Valganciclovir PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "IV ganciclovir weight-based dosing, CrCl-stratified valganciclovir schedule, and pediatric 7*BSA*CrCl dose estimator.",
+    keywords: ["ganciclovir", "valganciclovir", "cmv", "renal", "crcl", "pediatric", "pk", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(
