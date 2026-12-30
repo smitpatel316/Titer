@@ -30,7 +30,7 @@ export function computeHasBled(input: { score: number }): Result<RiskBandResult>
 }
 export function computeCaprini(input: { score: number }): Result<RiskBandResult> {
   const s = input?.score;
-  if (!Number.isInteger(s) || s < 0 || s > 40) return { ok: false, error: "Caprini score must be an integer 0-40." };
+  if (!Number.isInteger(s) || s < 0) return { ok: false, error: "Caprini score must be a non-negative integer." };
   const band = s <= 1 ? "low VTE risk" : s === 2 ? "moderate VTE risk"
     : s <= 4 ? "high VTE risk" : "highest VTE risk";
   return { ok: true, band, tableData: {

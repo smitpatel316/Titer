@@ -22,7 +22,8 @@ export function computeFtMic(input: { pctFreeTimeAboveMic: number }): Result<Pkp
 export function computeAucMic(input: { auc24Mic: number }): Result<PkpdResult> {
   const v = input?.auc24Mic;
   if (!Number.isFinite(v) || v < 0) return { ok: false, error: "AUC24/MIC must be non-negative." };
-  const band = v >= 400 ? "at/above 400 (vancomycin-range target)"
+  const band = v > 600 ? "above 600 (above the vancomycin 400-600 target range)"
+    : v >= 400 ? "within 400-600 (vancomycin target range)"
     : v >= 125 ? "at/above 125 (fluoroquinolone gram-negative target)"
     : "below 125";
   return { ok: true, band, tableData: {
