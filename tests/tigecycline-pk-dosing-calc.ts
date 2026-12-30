@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { computeTigeFaucMic, computeTigeInfusionRate, computeTigeRegimen } from "../src/lib/tigecycline-pk-dosing-calc";
+const r = computeTigeRegimen({ modeName: "high-dose" });
+assert.equal(r.ok, true);
+assert.equal(r.dailyMg, 200);
+const i = computeTigeInfusionRate({ doseMg: 50, volumeMl: 100, durationMin: 60 });
+assert.equal(i.ok, true);
+assert.equal(i.withinCap, true);
+const f = computeTigeFaucMic({ dailyMg: 100, micMgL: 0.5, clearanceLh: 19.2, fu: 0.2 });
+assert.equal(f.ok, true);
+assert.ok(f.fAucMic > 2);
+assert.equal(computeTigeInfusionRate({ volumeMl: 0 }).ok, false);
+console.log("ok   tigecycline-pk-dosing-calc tests passed");

@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeOchiaiSimilarity, parseOchiaiText } from "../src/stats/column/ochiai-similarity-index";
+const p = parseOchiaiText("1 1 0 1\n1 0 1 1");
+assert.equal(p.ok, true);
+const r = computeOchiaiSimilarity(p);
+assert.equal(r.ok, true);
+assert.ok(Math.abs(r.ochiai - 2 / 3) < 1e-9);
+assert.ok(Math.abs(r.jaccard - 0.5) < 1e-9);
+assert.equal(parseOchiaiText("0 0\n1 1").ok, false);
+console.log("ok   ochiai-similarity-index tests passed");

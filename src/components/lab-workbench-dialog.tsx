@@ -546,6 +546,10 @@ import { GiniSimpsonIndexPanel } from "./gini-simpson-index-panel";
 import { ChebyshevDistanceCalcPanel } from "./chebyshev-distance-calc-panel";
 import { OxbsSeq5mcDialog } from "./oxbs-seq-5mc-dialog";
 import { ClindamycinPkDosingDialog } from "./clindamycin-pk-dosing-dialog";
+import { OchiaiSimilarityIndexPanel } from "./ochiai-similarity-index-panel";
+import { KulczynskiSimilarityCalcPanel } from "./kulczynski-similarity-calc-panel";
+import { RrbsSeqDigestDialog } from "./rrbs-seq-digest-dialog";
+import { TigecyclinePkDosingDialog } from "./tigecycline-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1266,6 +1270,10 @@ export function LabWorkbenchDialog({
         return <GiniSimpsonIndexPanel onCreateTable={createTable("Gini-Simpson")} />;
       case "chebyshev-distance-calc":
         return <ChebyshevDistanceCalcPanel onCreateTable={createTable("Chebyshev Distance")} />;
+      case "ochiai-similarity-index":
+        return <OchiaiSimilarityIndexPanel onCreateTable={createTable("Ochiai Similarity")} />;
+      case "kulczynski-similarity-calc":
+        return <KulczynskiSimilarityCalcPanel onCreateTable={createTable("Kulczynski")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3136,6 +3144,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "clindamycin-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Clindamycin PK")}
+      />
+      <RrbsSeqDigestDialog
+        open={openDialogId === "rrbs-seq-digest-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("RRBS Digest")}
+      />
+      <TigecyclinePkDosingDialog
+        open={openDialogId === "tigecycline-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Tigecycline PK")}
       />
     </>
   );

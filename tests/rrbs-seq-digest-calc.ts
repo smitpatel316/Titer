@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import { computeRrbsBsQc, computeRrbsMspiDigest, computeRrbsSizeWindow } from "../src/lib/rrbs-seq-digest-calc";
+const m = computeRrbsMspiDigest({ dnaNg: 1000 });
+assert.equal(m.ok, true);
+assert.ok(Math.abs(m.enzymeUl - 1) < 1e-9);
+const s = computeRrbsSizeWindow({ lowerBp: 150, upperBp: 400, adapterBp: 120 });
+assert.equal(s.ok, true);
+assert.equal(s.minLibBp, 270);
+assert.equal(s.maxLibBp, 520);
+const q = computeRrbsBsQc({ unmethConvertedPct: 99.4 });
+assert.equal(q.ok, true);
+assert.equal(q.pass, true);
+assert.equal(computeRrbsBsQc({ unmethConvertedPct: 105 }).ok, false);
+console.log("ok   rrbs-seq-digest-calc tests passed");

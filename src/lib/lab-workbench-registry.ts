@@ -5426,6 +5426,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Lincosamide adult/pediatric dosing, IV concentration cap (<=18 mg/mL), and rate cap (<=30 mg/min).",
     keywords: ["clindamycin", "lincosamide", "infusion", "concentration", "pediatric", "pk"],
   },
+  {
+    id: "ochiai-similarity-index",
+    title: "Ochiai Similarity Index",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Binary Ochiai incidence similarity c/sqrt(a·b), Szymkiewicz–Simpson overlap, and Jaccard index.",
+    keywords: ["ochiai", "overlap", "jaccard", "similarity", "incidence", "binary"],
+  },
+  {
+    id: "kulczynski-similarity-calc",
+    title: "Kulczynski Similarity",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Quantitative and binary Kulczynski similarity indices for asymmetric abundance comparisons.",
+    keywords: ["kulczynski", "similarity", "abundance", "binary", "ecology", "qc"],
+  },
+  {
+    id: "rrbs-seq-digest-calc",
+    title: "RRBS MspI Digest & QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "RRBS MspI restriction digest mix, insert/library size-selection window, and bisulfite conversion QC.",
+    keywords: ["rrbs", "mspi", "bisulfite", "digest", "methylation", "qc"],
+  },
+  {
+    id: "tigecycline-pk-dosing",
+    title: "Tigecycline PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Glycylcycline standard/high-dose/Child-Pugh C dosing, IV concentration cap (<=1.0 mg/mL), and fAUC/MIC.",
+    keywords: ["tigecycline", "glycylcycline", "hepatic", "fauc", "mic", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
