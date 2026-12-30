@@ -374,6 +374,10 @@ import { PowerNoninferiorityMeansPanel } from "./power-noninferiority-means-pane
 import { ConoverSquaredRanksPanel } from "./conover-squared-ranks-panel";
 import { GelFiltrationDesaltDialog } from "./gel-filtration-desalt-dialog";
 import { PkPulmonaryInhaledFpDialog } from "./pk-pulmonary-inhaled-fp-dialog";
+import { BartelsRankRandomnessPanel } from "./bartels-rank-randomness-panel";
+import { ClsiEp21TotalAnalyticalErrPanel } from "./clsi-ep21-total-analytical-err-panel";
+import { ChromatinSonicationShearingDialog } from "./chromatin-sonication-shearing-dialog";
+import { PkUrinaryExcretionFeDialog } from "./pk-urinary-excretion-fe-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -922,6 +926,10 @@ export function LabWorkbenchDialog({
         return <PowerNoninferiorityMeansPanel onCreateTable={createTable("Non-Inferiority Means Power")} />;
       case "conover-squared-ranks":
         return <ConoverSquaredRanksPanel onCreateTable={createTable("Conover Squared-Ranks")} />;
+      case "bartels-rank-randomness":
+        return <BartelsRankRandomnessPanel onCreateTable={createTable("Bartels Randomness")} />;
+      case "clsi-ep21-total-analytical-err":
+        return <ClsiEp21TotalAnalyticalErrPanel onCreateTable={createTable("CLSI EP21 TAE")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2362,6 +2370,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pk-pulmonary-inhaled-fp"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Pulmonary Inhaled PK")}
+      />
+      <ChromatinSonicationShearingDialog
+        open={openDialogId === "chromatin-sonication-shearing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Chromatin Sonication")}
+      />
+      <PkUrinaryExcretionFeDialog
+        open={openDialogId === "pk-urinary-excretion-fe"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Urinary Excretion PK")}
       />
     </>
   );
