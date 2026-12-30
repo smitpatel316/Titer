@@ -106,12 +106,13 @@ export function computeClsiEp37CommutableRm(input: {
     verdict = "NON-COMMUTABLE";
   }
 
+  const fmt = (v: number) => String(Number(v.toPrecision(4)));
   const tableData: TableData = {
     columns: ["CLSI EP37 Diff-in-Bias", "Value", "Verdict"],
     rows: [
-      ["Clinical Mean Bias / SD (n)", `${biasCs.toFixed(3)} / ${sdCs.toFixed(3)} (n=${n})`, "y − x"],
-      ["RM Bias / Diff-in-Bias (D)", `${biasRm.toFixed(3)} / ${diffInBias.toFixed(3)}`, `C = ±${maxAllowableC}`],
-      [`${((1 - alpha) * 100).toFixed(0)}% CI (D ± U)`, `[${ciLow.toFixed(3)}, ${ciHigh.toFixed(3)}]`, verdict],
+      ["Clinical Mean Bias / SD (n)", `${fmt(biasCs)} / ${fmt(sdCs)} (n=${n})`, "y − x"],
+      ["RM Bias / Diff-in-Bias (D)", `${fmt(biasRm)} / ${fmt(diffInBias)}`, `C = ±${maxAllowableC}`],
+      [`${Number(((1 - alpha) * 100).toFixed(3))}% CI (D ± U)`, `[${fmt(ciLow)}, ${fmt(ciHigh)}]`, verdict],
     ],
   };
 

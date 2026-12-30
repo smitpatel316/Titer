@@ -31,7 +31,7 @@ export function computeRiboTranslationEfficiency(input: {
   const tableData: TableData = {
     columns: ["Ribo-seq Translation Efficiency", "Value"],
     rows: [
-      ["TE (RPF RPKM / RNA RPKM)", translationEfficiency.toFixed(3)],
+      ["TE (RPF RPKM / RNA RPKM)", String(Number(translationEfficiency.toPrecision(4)))],
       ["log₂(TE)", log2Te.toFixed(3)],
     ],
   };
@@ -67,7 +67,7 @@ export function computeRiboFootprintRnaseDigest(input: {
     columns: ["RNase I Footprinting Digest", "Value"],
     rows: [
       ["Total RNase I Units", `${rnaseUnits.toFixed(2)} U`],
-      [`Stock Volume (${stockUnitsPerUl} U/µL)`, `${stockUl.toFixed(3)} µL`],
+      [`Stock Volume (${stockUnitsPerUl} U/µL)`, `${String(Number(stockUl.toPrecision(4)))} µL`],
     ],
   };
 
@@ -93,8 +93,8 @@ export function computeRiboSucroseGradientPrep(input: {
   const tableData: TableData = {
     columns: [`${targetPctWV}% Sucrose Cushion/Gradient`, "Value"],
     rows: [
-      ["Sucrose Mass (w/v)", `${sucroseMassG.toFixed(2)} g`],
-      ["Final Buffer Volume", `${totalVolMl.toFixed(1)} mL`],
+      ["Sucrose Mass (w/v)", `${String(Number(sucroseMassG.toPrecision(4)))} g`],
+      ["Final Volume (bring to)", `${String(Number(totalVolMl.toPrecision(4)))} mL`],
     ],
   };
 

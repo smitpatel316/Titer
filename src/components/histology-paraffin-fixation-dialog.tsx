@@ -92,7 +92,7 @@ export function HistologyParaffinFixationDialog({
         </div>
         {tab === "formalin-fixation-time" && (
           <label className="flex flex-col gap-1 text-secondary">
-            <span>Tissue Thickness (mm)</span>
+            <span>Tissue Thickness (mm; assumes 2 mL tissue, 1 mm/hr, 10:1 fixative)</span>
             <input data-testid="hist-thick" value={thick} onChange={(e) => setThick(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
           </label>
         )}
@@ -110,7 +110,7 @@ export function HistologyParaffinFixationDialog({
         )}
         {tab === "paraffin-block-trim-yield" && (
           <label className="flex flex-col gap-1 text-secondary">
-            <span>Tissue Depth (mm, 5 µm sections)</span>
+            <span>Tissue Depth (mm, 5 µm sections, 2/slide)</span>
             <input value={depth} onChange={(e) => setDepth(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
           </label>
         )}

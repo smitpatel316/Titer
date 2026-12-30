@@ -15,20 +15,24 @@ export function ClsiEp23QcPlanRiskPanel({
   const [teaStr, setTeaStr] = useState("10");
   const [biasStr, setBiasStr] = useState("1");
   const [cvStr, setCvStr] = useState("1.5");
+  const [nStr, setNStr] = useState("50");
+  const [pedStr, setPedStr] = useState("0.9");
 
   const result = useMemo(() => {
     const teaPct = parseStrictFinite(teaStr);
     const biasPct = parseStrictFinite(biasStr);
     const cvPct = parseStrictFinite(cvStr);
-    if (teaPct === null || biasPct === null || cvPct === null) {
-      return { ok: false as const, error: "TEa, bias, and CV must be finite." };
+    const patientsPerQcRun = parseStrictFinite(nStr);
+    const ped = parseStrictFinite(pedStr);
+    if (teaPct === null || biasPct === null || cvPct === null || patientsPerQcRun === null || ped === null) {
+      return { ok: false as const, error: "TEa, bias, CV, patients/run, and Ped must be finite." };
     }
-    return computeClsiEp23QcPlanRisk({ teaPct, biasPct, cvPct });
-  }, [teaStr, biasStr, cvStr]);
+    return computeClsiEp23QcPlanRisk({ teaPct, biasPct, cvPct, patientsPerQcRun, ped });
+  }, [teaStr, biasStr, cvStr, nStr, pedStr]);
 
   return (
     <div className="flex flex-col gap-3 text-small">
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-5 gap-2">
         <label className="flex flex-col gap-1 text-secondary">
           <span>TEa (%)</span>
           <input data-testid="ep23-tea" value={teaStr} onChange={(e) => setTeaStr(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
@@ -40,6 +44,14 @@ export function ClsiEp23QcPlanRiskPanel({
         <label className="flex flex-col gap-1 text-secondary">
           <span>CV (%)</span>
           <input value={cvStr} onChange={(e) => setCvStr(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+        </label>
+        <label className="flex flex-col gap-1 text-secondary">
+          <span>Patients / QC Run</span>
+          <input data-testid="ep23-n" value={nStr} onChange={(e) => setNStr(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+        </label>
+        <label className="flex flex-col gap-1 text-secondary">
+          <span>Ped (0–1]</span>
+          <input data-testid="ep23-ped" value={pedStr} onChange={(e) => setPedStr(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
         </label>
       </div>
       {!result.ok ? (

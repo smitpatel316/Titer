@@ -25,11 +25,14 @@ export function computeEmsaBoundFraction(input: {
   if (!Number.isFinite(shiftedIntensity) || !Number.isFinite(freeIntensity) || shiftedIntensity < 0 || freeIntensity < 0) {
     return { ok: false, error: "Shifted and free band intensities must be finite and >= 0." };
   }
-  const total = shiftedIntensity + freeIntensity;
-  if (total <= 0) {
+  if (shiftedIntensity + freeIntensity <= 0) {
     return { ok: false, error: "Total lane signal (shifted + free) must be > 0." };
   }
-  const fractionBound = shiftedIntensity / total;
+  // Scale by the larger signal first: shifted+free overflows to
+  // Infinity at ~1e308 intensities and reported 0% bound for equal bands.
+  const scaleI = Math.max(shiftedIntensity, freeIntensity);
+  const fractionBound = (shiftedIntensity / scaleI) /
+    (shiftedIntensity / scaleI + freeIntensity / scaleI);
   const pctBound = fractionBound * 100;
 
   const tableData: TableData = {
@@ -69,7 +72,7 @@ export function computeEmsaApparentKdHill(input: {
     columns: ["EMSA Apparent Kd (Hill)", "Value"],
     rows: [
       ["Hill Coefficient (nH)", hillN.toFixed(2)],
-      ["Apparent Kd", `${apparentKdNm.toFixed(2)} nM`],
+      ["Apparent Kd", `${String(Number(apparentKdNm.toPrecision(4)))} nM`],
     ],
   };
 
@@ -99,6 +102,10 @@ export function computeEmsaPolyDidcMix(input: {
     !Number.isFinite(rxnVolUl) || rxnVolUl <= 0
   ) {
     return { ok: false, error: "Require integer lanes >= 1, stock > 0 mg/mL, reaction vol > 0 µL." };
+  }
+  // The competitor + 10x buffer must physically fit in one reaction.
+  if (polyPerLaneUg / stockMgMl + rxnVolUl / 10 > rxnVolUl) {
+    return { ok: false, error: "Poly(dI-dC) volume plus binding buffer exceeds the reaction volume; check stock concentration." };
   }
   const scale = nLanes * 1.1; // 10% overage
   const polyDidcUl = (polyPerLaneUg / stockMgMl) * scale;
