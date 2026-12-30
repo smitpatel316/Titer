@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeMcIntoshDiversity, parseMcIntoshText } from "../src/stats/column/mcintosh-diversity-calc";
+const p = parseMcIntoshText("25 25 25 25");
+assert.equal(p.ok, true);
+const r = computeMcIntoshDiversity(p);
+assert.equal(r.ok, true);
+assert.ok(Math.abs(r.uNorm - 50) < 1e-9);
+assert.ok(Math.abs(r.evenness - 1) < 1e-9);
+assert.equal(parseMcIntoshText("0.5 0.5").ok, false);
+console.log("ok   mcintosh-diversity-calc tests passed");

@@ -558,6 +558,10 @@ import { BrillouinDiversityCalcPanel } from "./brillouin-diversity-calc-panel";
 import { HeipEvennessCalcPanel } from "./heip-evenness-calc-panel";
 import { TabSeq5hmcDialog } from "./tab-seq-5hmc-dialog";
 import { MinocyclinePkDosingDialog } from "./minocycline-pk-dosing-dialog";
+import { McIntoshDiversityCalcPanel } from "./mcintosh-diversity-calc-panel";
+import { CamargoEvennessCalcPanel } from "./camargo-evenness-calc-panel";
+import { ParClipT2cDialog } from "./par-clip-t2c-dialog";
+import { FidaxomicinPkDosingDialog } from "./fidaxomicin-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1290,6 +1294,10 @@ export function LabWorkbenchDialog({
         return <BrillouinDiversityCalcPanel onCreateTable={createTable("Brillouin Diversity")} />;
       case "heip-evenness-calc":
         return <HeipEvennessCalcPanel onCreateTable={createTable("Heip Evenness")} />;
+      case "mcintosh-diversity-calc":
+        return <McIntoshDiversityCalcPanel onCreateTable={createTable("McIntosh Diversity")} />;
+      case "camargo-evenness-calc":
+        return <CamargoEvennessCalcPanel onCreateTable={createTable("Camargo Evenness")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3190,6 +3198,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "minocycline-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Minocycline PK")}
+      />
+      <ParClipT2cDialog
+        open={openDialogId === "par-clip-t2c-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("PAR-CLIP")}
+      />
+      <FidaxomicinPkDosingDialog
+        open={openDialogId === "fidaxomicin-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Fidaxomicin PK")}
       />
     </>
   );

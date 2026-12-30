@@ -718,6 +718,10 @@ import { computeBrillouinDiversity } from "../stats/column/brillouin-diversity-c
 import { computeHeipEvenness } from "../stats/column/heip-evenness-calc";
 import { computeTabseqBetaGtMix, computeTabseqTetOxMix, computeTabseqProtectionQc } from "./tab-seq-5hmc-calc";
 import { computeMinoRegimen, computeMinoIvConc, computeMinoFaucMic } from "./minocycline-pk-dosing-calc";
+import { computeMcIntoshDiversity } from "../stats/column/mcintosh-diversity-calc";
+import { computeCamargoEvenness } from "../stats/column/camargo-evenness-calc";
+import { computeParclip4suPulse, computeParclipUv365, computeParclipT2cQc } from "./par-clip-t2c-calc";
+import { computeFidaxoRegimen, computeFidaxoCourseTabs, computeFidaxoFecalMic } from "./fidaxomicin-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2516,6 +2520,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "heip-evenness-calc": { counts: [25, 25, 25, 25] },
   "tab-seq-5hmc-calc": { mode: "tabseq-beta-gt-mix", nSamples: 10 },
   "minocycline-pk-dosing": { mode: "mino-regimen", indication: "standard" },
+  "mcintosh-diversity-calc": { counts: [25, 25, 25, 25] },
+  "camargo-evenness-calc": { counts: [25, 25, 25, 25] },
+  "par-clip-t2c-calc": { mode: "parclip-4su-pulse", cultureMl: 10 },
+  "fidaxomicin-pk-dosing": { mode: "fidaxo-regimen", regimen: "standard" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4879,6 +4887,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "mino-iv-conc") return computeMinoIvConc(input as never);
         if (mode === "mino-fauc-mic") return computeMinoFaucMic(input as never);
         return computeMinoRegimen(input as never);
+      }
+      case "mcintosh-diversity-calc": return computeMcIntoshDiversity(input as never);
+      case "camargo-evenness-calc": return computeCamargoEvenness(input as never);
+      case "par-clip-t2c-calc": {
+        const mode = modeOf(input, ["parclip-4su-pulse", "parclip-uv-365", "parclip-t2c-qc"], "parclip-4su-pulse");
+        if (mode === "parclip-uv-365") return computeParclipUv365(input as never);
+        if (mode === "parclip-t2c-qc") return computeParclipT2cQc(input as never);
+        return computeParclip4suPulse(input as never);
+      }
+      case "fidaxomicin-pk-dosing": {
+        const mode = modeOf(input, ["fidaxo-regimen", "fidaxo-course-tabs", "fidaxo-fecal-mic"], "fidaxo-regimen");
+        if (mode === "fidaxo-course-tabs") return computeFidaxoCourseTabs(input as never);
+        if (mode === "fidaxo-fecal-mic") return computeFidaxoFecalMic(input as never);
+        return computeFidaxoRegimen(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

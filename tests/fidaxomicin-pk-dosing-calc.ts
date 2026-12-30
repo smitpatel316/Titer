@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { computeFidaxoCourseTabs, computeFidaxoFecalMic, computeFidaxoRegimen } from "../src/lib/fidaxomicin-pk-dosing-calc";
+const r = computeFidaxoRegimen({ regimen: "extended" });
+assert.equal(r.ok, true);
+assert.equal(r.totalTabs, 20);
+const c = computeFidaxoCourseTabs({ days: 10, dosesPerDay: 2, mgPerDose: 200 });
+assert.equal(c.ok, true);
+assert.equal(c.totalTabs, 20);
+const f = computeFidaxoFecalMic({ fecalConcUgG: 1400, micUgMl: 0.25 });
+assert.equal(f.ok, true);
+assert.equal(f.ratio, 5600);
+assert.equal(computeFidaxoFecalMic({ micUgMl: 0 }).ok, false);
+console.log("ok   fidaxomicin-pk-dosing-calc tests passed");
