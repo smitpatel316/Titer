@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computePsiAlkRev, computePsiCmcMix, computePsiRtStop } from "../src/lib/psiseq-cmc-calc";
+const m = computePsiCmcMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 220) < 1e-9);
+const a = computePsiAlkRev({ nSamples: 4, overage: 1.1 });
+assert.equal(a.ok, true); assert.ok(Math.abs(a.totalUl - 176) < 1e-9);
+const r = computePsiRtStop({ cmcStopRate: 0.24, mockStopRate: 0.04 });
+assert.equal(r.ok, true); assert.ok(Math.abs(r.ratio - 6) < 1e-9);
+assert.equal(computePsiRtStop({ cmcStopRate: 1.5, mockStopRate: 0.1 }).ok, false);
+console.log("ok   psiseq-cmc-calc tests passed");

@@ -582,6 +582,10 @@ import { BullaEvennessCalcPanel } from "./bulla-evenness-calc-panel";
 import { IceIncidenceEstPanel } from "./ice-incidence-est-panel";
 import { Ac4cSeqRedDialog } from "./ac4c-seq-red-dialog";
 import { RifaximinHePkDialog } from "./rifaximin-he-pk-dialog";
+import { SheldonEvennessCalcPanel } from "./sheldon-evenness-calc-panel";
+import { WhittakerBetaDivPanel } from "./whittaker-beta-div-panel";
+import { PsiseqCmcDialog } from "./psiseq-cmc-dialog";
+import { TelavancinRenalPkDialog } from "./telavancin-renal-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1338,6 +1342,10 @@ export function LabWorkbenchDialog({
         return <BullaEvennessCalcPanel onCreateTable={createTable("Bulla Evenness")} />;
       case "ice-incidence-est":
         return <IceIncidenceEstPanel onCreateTable={createTable("ICE Richness")} />;
+      case "sheldon-evenness-calc":
+        return <SheldonEvennessCalcPanel onCreateTable={createTable("Sheldon Evenness")} />;
+      case "whittaker-beta-div":
+        return <WhittakerBetaDivPanel onCreateTable={createTable("Whittaker Beta")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3298,6 +3306,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "rifaximin-he-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Rifaximin PK")}
+      />
+      <PsiseqCmcDialog
+        open={openDialogId === "psiseq-cmc-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Pseudo-seq CMC")}
+      />
+      <TelavancinRenalPkDialog
+        open={openDialogId === "telavancin-renal-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Telavancin PK")}
       />
     </>
   );

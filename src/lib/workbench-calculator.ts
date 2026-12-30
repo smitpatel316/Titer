@@ -742,6 +742,10 @@ import { computeBullaEvenness } from "../stats/column/bulla-evenness-calc";
 import { computeIceRichness } from "../stats/column/ice-incidence-est";
 import { computeAc4cRedMix, computeAc4cCtRate, computeAc4cDeltaQc } from "./ac4c-seq-red-calc";
 import { computeRifaxRegimen, computeRifaxCourseTabs, computeRifaxFecalMic } from "./rifaximin-he-pk-calc";
+import { computeSheldonEvenness } from "../stats/column/sheldon-evenness-calc";
+import { computeWhittakerBeta } from "../stats/column/whittaker-beta-div";
+import { computePsiCmcMix, computePsiAlkRev, computePsiRtStop } from "./psiseq-cmc-calc";
+import { computeTelaWeightDose, computeTelaRenalGate, computeTelaInfusion } from "./telavancin-renal-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2564,6 +2568,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "ice-incidence-est": { incidences: [1, 1, 2, 2, 3, 5, 11, 12], nSamples: 12 },
   "ac4c-seq-red-calc": { mode: "ac4c-red-mix", nSamples: 4 },
   "rifaximin-he-pk": { mode: "rifax-regimen", indication: "he" },
+  "sheldon-evenness-calc": { abundances: [10, 10, 10, 10] },
+  "whittaker-beta-div": { gamma: 24, siteAlphas: [10, 12, 14] },
+  "psiseq-cmc-calc": { mode: "psi-cmc-mix", nSamples: 4 },
+  "telavancin-renal-pk": { mode: "tela-weight-dose", weightKg: 75 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5011,6 +5019,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "rifax-course-tabs") return computeRifaxCourseTabs(input as never);
         if (mode === "rifax-fecal-mic") return computeRifaxFecalMic(input as never);
         return computeRifaxRegimen(input as never);
+      }
+      case "sheldon-evenness-calc": return computeSheldonEvenness(input as never);
+      case "whittaker-beta-div": return computeWhittakerBeta(input as never);
+      case "psiseq-cmc-calc": {
+        const mode = modeOf(input, ["psi-cmc-mix", "psi-alk-rev", "psi-rt-stop"], "psi-cmc-mix");
+        if (mode === "psi-alk-rev") return computePsiAlkRev(input as never);
+        if (mode === "psi-rt-stop") return computePsiRtStop(input as never);
+        return computePsiCmcMix(input as never);
+      }
+      case "telavancin-renal-pk": {
+        const mode = modeOf(input, ["tela-weight-dose", "tela-renal-gate", "tela-infusion-rate"], "tela-weight-dose");
+        if (mode === "tela-renal-gate") return computeTelaRenalGate(input as never);
+        if (mode === "tela-infusion-rate") return computeTelaInfusion(input as never);
+        return computeTelaWeightDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
