@@ -34,19 +34,19 @@ const NEW_TOOLS = [
   "calcium-imaging-dff", "exosome-isolation-yield",
 ];
 
-check("registry = hub dispatch = MCP cases/examples (820, kind-consistent)", () => {
+check("registry = hub dispatch = MCP cases/examples (824, kind-consistent)", () => {
   const ids = WORKBENCH_TOOLS.map((t) => t.id);
-  assert.equal(ids.length, 820);
-  assert.equal(new Set(ids).size, 820);
+  assert.equal(ids.length, 824);
+  assert.equal(new Set(ids).size, 824);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const panelCases = [...hub.matchAll(/case "([^\"]+)":/g)].map((m) => m[1]);
   const dialogMounts = [...hub.matchAll(/openDialogId === "([^\"]+)"/g)].map((m) => m[1]);
-  assert.equal(panelCases.length, 439, "hub panel cases");
-  assert.equal(dialogMounts.length, 381, "hub dialog mounts");
+  assert.equal(panelCases.length, 441, "hub panel cases");
+  assert.equal(dialogMounts.length, 383, "hub dialog mounts");
   const calc = src("src/lib/workbench-calculator.ts");
   const mcpCases = [...calc.matchAll(/case "([^\"]+)":/g)].map((m) => m[1]);
-  assert.equal(mcpCases.length, 820, "MCP adapter cases");
-  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 820, "MCP examples");
+  assert.equal(mcpCases.length, 824, "MCP adapter cases");
+  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 824, "MCP examples");
   const panelIds = WORKBENCH_TOOLS.filter((t) => t.kind === "panel").map((t) => t.id);
   const dialogIds = WORKBENCH_TOOLS.filter((t) => t.kind === "dialog").map((t) => t.id);
   assert.deepEqual([...panelCases].sort(), [...panelIds].sort(), "hub panel cases set-equal registry panels");
@@ -79,8 +79,8 @@ check("mode typos in Batches 104-107 dialogs fail loudly", () => {
 
 check("caps, finite guards and header-swallow refusals hold", () => {
   assert.ok(!computeRepeatedMedian({
-    x: Array.from({ length: 439 }, (_, i) => i),
-    y: Array.from({ length: 439 }, (_, i) => i),
+    x: Array.from({ length: 441 }, (_, i) => i),
+    y: Array.from({ length: 441 }, (_, i) => i),
   }).ok, "repeated-median O(n^2) cap");
   assert.ok(!computeBoschloo({ a: 101, b: 0, c: 1, d: 1 }).ok, "boschloo group cap");
   assert.ok(!computeHydrogelCrosslink({ shearModulusPa: 1e308, tempK: 1e-308 }).ok, "hydrogel finite guard");

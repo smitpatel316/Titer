@@ -854,6 +854,10 @@ import { computeGilbertSkill } from "../stats/column/gilbert-skill-index";
 import { computeHeidkeSkill } from "../stats/column/heidke-skill-index";
 import { computeIcsNaiMix, computeIcsClickQc, computeIcsRtStopQc } from "./icshape-rna-qc-calc";
 import { computeAzmNtmDose, computeAzmQtcGate, computeAzmOtoGiGate } from "./azithromycin-ntm-pk-dosing-calc";
+import { computeDoolittleSkill } from "../stats/column/doolittle-skill-index";
+import { computeSokalSneath3 } from "../stats/column/sokal-sneath3-sim";
+import { computeStsPrepMix, computeStsDecapQc, computeStsTssQc } from "./start-seq-tss-qc-calc";
+import { computeIpmNtmDose, computeIpmRenalGate, computeIpmCnsGate } from "./imipenem-ntm-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2788,6 +2792,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "heidke-skill-index": { a: 18, b: 2, c: 2, d: 18 },
   "icshape-rna-qc": { mode: "ics-nai-mix", nSamples: 4 },
   "azithromycin-ntm-pk-dosing": { mode: "azm-ntm-dose", regimen: "tiw" },
+  "doolittle-skill-index": { a: 18, b: 2, c: 2, d: 18 },
+  "sokal-sneath3-sim": { a: 16, b: 2, c: 2, d: 16 },
+  "start-seq-tss-qc": { mode: "sts-prep-mix", nSamples: 4 },
+  "imipenem-ntm-pk-dosing": { mode: "ipm-ntm-dose", doseLevel: "1000mg_q12h" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5627,6 +5635,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "azm-qtc-gate") return computeAzmQtcGate(input as never);
         if (mode === "azm-oto-gi-gate") return computeAzmOtoGiGate(input as never);
         return computeAzmNtmDose(input as never);
+      }
+      case "doolittle-skill-index": return computeDoolittleSkill(input as never);
+      case "sokal-sneath3-sim": return computeSokalSneath3(input as never);
+      case "start-seq-tss-qc": {
+        const mode = modeOf(input, ["sts-prep-mix", "sts-decap-qc", "sts-tss-qc"], "sts-prep-mix");
+        if (mode === "sts-decap-qc") return computeStsDecapQc(input as never);
+        if (mode === "sts-tss-qc") return computeStsTssQc(input as never);
+        return computeStsPrepMix(input as never);
+      }
+      case "imipenem-ntm-pk-dosing": {
+        const mode = modeOf(input, ["ipm-ntm-dose", "ipm-renal-gate", "ipm-cns-gate"], "ipm-ntm-dose");
+        if (mode === "ipm-renal-gate") return computeIpmRenalGate(input as never);
+        if (mode === "ipm-cns-gate") return computeIpmCnsGate(input as never);
+        return computeIpmNtmDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeStsDecapQc, computeStsPrepMix, computeStsTssQc } from "../src/lib/start-seq-tss-qc-calc";
+const m = computeStsPrepMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 220) < 1e-9);
+const d = computeStsDecapQc({ cappedReads: 86, totalReads: 100 });
+assert.equal(d.ok, true); assert.ok(d.status.startsWith("PASS"));
+const t = computeStsTssQc({ tssWindowPct: 74 });
+assert.equal(t.ok, true); assert.ok(t.status.startsWith("PASS"));
+assert.equal(computeStsTssQc({ tssWindowPct: 150 }).ok, false);
+console.log("ok   start-seq-tss-qc-calc tests passed");
