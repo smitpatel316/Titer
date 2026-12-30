@@ -546,6 +546,10 @@ import { computePowerDiagnosticSensSpec } from "../stats/column/power-diagnostic
 import { computeSteelDwassAllPairs } from "../stats/grouped/steel-dwass-all-pairs";
 import { computeLipidEthanolMix, computeLnpNpRatio, computeMicrofluidicFrrMix } from "./liposome-lnp-np-ratio-calc";
 import { computeDoseForTargetAuc, computeSawchukKeVd, computeTwoSampleAuc24 } from "./vancomycin-auc-sawchuk-calc";
+import { computeCoxStuartTrendSign } from "../stats/column/cox-stuart-trend-sign";
+import { computeClsiEp24CutoffUtility } from "../stats/contingency/clsi-ep24-cutoff-utility";
+import { computeAiryPinholeUm, computeMandersOverlap, computeNyquistPixelNm } from "./immunofluorescence-coloc-calc";
+import { computeAminoglycosideKeVd, computeHartfordDoseInterval, computePeakTroughPredict } from "./aminoglycoside-hartford-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2161,6 +2165,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "steel-dwass-all-pairs": { groups: [[1, 2, 3, 4, 5], [6, 7, 8, 9, 10], [20, 21, 22, 23, 24]] },
   "liposome-lnp-np-ratio-calc": { mode: "lnp-np-ratio", mrnaMassUg: 100, ionizableLipidMassUg: 1200, ionizableLipidMw: 660 },
   "vancomycin-auc-sawchuk": { mode: "sawchuk-ke-vd", doseMg: 1000, c1MgL: 30, c2MgL: 15, deltaTHr: 8 },
+  "cox-stuart-trend-sign": { values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] },
+  "clsi-ep24-cutoff-utility": { tp: 90, fp: 10, fn: 10, tn: 90 },
+  "immunofluorescence-coloc-calc": { mode: "airy-pinhole-um", wavelengthEmNm: 520, na: 1.4 },
+  "aminoglycoside-hartford-pk": { mode: "hartford-dose-interval", weightKg: 70, crclMlMin: 80 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3922,6 +3930,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "two-sample-auc24") return computeTwoSampleAuc24(input as never);
         if (mode === "dose-for-target-auc") return computeDoseForTargetAuc(input as never);
         return computeSawchukKeVd(input as never);
+      }
+      case "cox-stuart-trend-sign": return computeCoxStuartTrendSign(input as never);
+      case "clsi-ep24-cutoff-utility": return computeClsiEp24CutoffUtility(input as never);
+      case "immunofluorescence-coloc-calc": {
+        const mode = modeOf(input, ["airy-pinhole-um", "nyquist-pixel-nm", "manders-overlap"], "airy-pinhole-um");
+        if (mode === "nyquist-pixel-nm") return computeNyquistPixelNm(input as never);
+        if (mode === "manders-overlap") return computeMandersOverlap(input as never);
+        return computeAiryPinholeUm(input as never);
+      }
+      case "aminoglycoside-hartford-pk": {
+        const mode = modeOf(input, ["hartford-dose-interval", "aminoglycoside-ke-vd", "peak-trough-predict"], "hartford-dose-interval");
+        if (mode === "aminoglycoside-ke-vd") return computeAminoglycosideKeVd(input as never);
+        if (mode === "peak-trough-predict") return computePeakTroughPredict(input as never);
+        return computeHartfordDoseInterval(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

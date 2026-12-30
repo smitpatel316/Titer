@@ -844,6 +844,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/grouped/steel-dwass-all-pairs.ts:parseSteelDwassGroupsText": "one pasted panel table/list",
   "src/lib/liposome-lnp-np-ratio-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/vancomycin-auc-sawchuk-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/cox-stuart-trend-sign.ts:parseCoxStuartText": "one pasted panel table/list",
+  "src/stats/contingency/clsi-ep24-cutoff-utility.ts:parseStrictFinite": "one panel field",
+  "src/lib/immunofluorescence-coloc-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/aminoglycoside-hartford-pk-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
