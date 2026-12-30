@@ -346,6 +346,10 @@ import { SavageExponentialScoresPanel } from "./savage-exponential-scores-panel"
 import { ClsiEp09BiasLimitsPanel } from "./clsi-ep09-bias-limits-panel";
 import { MammalianChoTransientDialog } from "./mammalian-cho-transient-dialog";
 import { LigandEfficiencyMetricsDialog } from "./ligand-efficiency-metrics-dialog";
+import { HotellingT2PairedProfilePanel } from "./hotelling-t2-paired-profile-panel";
+import { SampleSizeIccPrecisionPanel } from "./sample-size-icc-precision-panel";
+import { DigestionTrypsinProteomicsDialog } from "./digestion-trypsin-proteomics-dialog";
+import { PkRenalDialysisExtractDialog } from "./pk-renal-dialysis-extract-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -866,6 +870,10 @@ export function LabWorkbenchDialog({
         return <SavageExponentialScoresPanel onCreateTable={createTable("Savage Exponential Scores")} />;
       case "clsi-ep09-bias-limits":
         return <ClsiEp09BiasLimitsPanel onCreateTable={createTable("CLSI EP09 Bias & Sigma")} />;
+      case "hotelling-t2-paired-profile":
+        return <HotellingT2PairedProfilePanel onCreateTable={createTable("Hotelling T² Profile")} />;
+      case "sample-size-icc-precision":
+        return <SampleSizeIccPrecisionPanel onCreateTable={createTable("ICC Sample Size (Bonett)")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2236,6 +2244,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "ligand-efficiency-metrics"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Ligand Efficiency Metrics")}
+      />
+      <DigestionTrypsinProteomicsDialog
+        open={openDialogId === "digestion-trypsin-proteomics"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Trypsin Digestion Prep")}
+      />
+      <PkRenalDialysisExtractDialog
+        open={openDialogId === "pk-renal-dialysis-extract"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Hemodialysis PK")}
       />
     </>
   );
