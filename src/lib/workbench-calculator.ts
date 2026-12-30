@@ -586,6 +586,10 @@ import { computeBuishandRangeChangepoint } from "../stats/column/buishand-range-
 import { computeClsiC28PartitionHarris } from "../stats/column/clsi-c28-partition-harris";
 import { computeScMultipletRate, computeScSequencingReadsBudget, computeScTargetLoadCells } from "./single-cell-multiplet-poisson-calc";
 import { computeCsaAuc04C2Proxy, computeCsaC2AbsorptionAdj, computeCsaWeightDose } from "./cyclosporine-c0-c2-pk-calc";
+import { computeSnQnRousseeuwScale } from "../stats/column/sn-qn-rousseeuw-scale";
+import { computeClsiEp32MetrologicalTrace } from "../stats/column/clsi-ep32-metrological-trace";
+import { computeTetradChi2Segregation, computeTetradMapDistance, computeTetradSporeViability } from "./yeast-tetrad-dissection-calc";
+import { computeLmwhEnoxaparinRenal, computeUfhAntiXaTitration, computeUfhBolusInfusion } from "./heparin-anti-xa-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2241,6 +2245,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "clsi-c28-partition-harris": { x: [10.0, 10.2, 9.8, 10.1, 9.9], y: [15.0, 15.3, 14.8, 15.2, 14.9] },
   "single-cell-multiplet-poisson": { mode: "sc-multiplet-rate", cellsLoaded: 10000 },
   "cyclosporine-c0-c2-pk": { mode: "csa-weight-dose", weightKg: 70 },
+  "sn-qn-rousseeuw-scale": { values: [10, 11, 10.5, 9.8, 10.2, 10.1, 10.4, 9.9, 100] },
+  "clsi-ep32-metrological-trace": { uCalPct: 1, uBiasPct: 0.5, uRwPct: 1.2 },
+  "yeast-tetrad-dissection-calc": { mode: "tetrad-map-distance", pd: 60, npd: 4, t: 36 },
+  "heparin-anti-xa-dosing": { mode: "ufh-bolus-infusion", weightKg: 70 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4142,6 +4150,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "csa-c2-absorption-adj") return computeCsaC2AbsorptionAdj(input as never);
         if (mode === "csa-auc04-c2-proxy") return computeCsaAuc04C2Proxy(input as never);
         return computeCsaWeightDose(input as never);
+      }
+      case "sn-qn-rousseeuw-scale": return computeSnQnRousseeuwScale(input as never);
+      case "clsi-ep32-metrological-trace": return computeClsiEp32MetrologicalTrace(input as never);
+      case "yeast-tetrad-dissection-calc": {
+        const mode = modeOf(input, ["tetrad-map-distance", "tetrad-spore-viability", "tetrad-chi2-segregation"], "tetrad-map-distance");
+        if (mode === "tetrad-spore-viability") return computeTetradSporeViability(input as never);
+        if (mode === "tetrad-chi2-segregation") return computeTetradChi2Segregation(input as never);
+        return computeTetradMapDistance(input as never);
+      }
+      case "heparin-anti-xa-dosing": {
+        const mode = modeOf(input, ["ufh-bolus-infusion", "ufh-anti-xa-titration", "lmwh-enoxaparin-renal"], "ufh-bolus-infusion");
+        if (mode === "ufh-anti-xa-titration") return computeUfhAntiXaTitration(input as never);
+        if (mode === "lmwh-enoxaparin-renal") return computeLmwhEnoxaparinRenal(input as never);
+        return computeUfhBolusInfusion(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
