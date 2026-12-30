@@ -6098,6 +6098,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Prothionamide 15-20 mg/kg MDR-TB dosing, 250 mg tablet course, and GI/LFT/TSH gate.",
     keywords: ["prothionamide", "mdr-tb", "tsh", "lft", "pk", "dosing"],
   },
+  {
+    id: "horn-overlap-index",
+    title: "Horn Overlap Index",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Horn (1966) information-theoretic overlap index R_0 between two community vectors.",
+    keywords: ["horn", "overlap", "jensen-shannon", "community", "similarity"],
+  },
+  {
+    id: "soergel-distance-calc",
+    title: "Soergel Distance",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Soergel quantitative distance sum(|a-b|) / sum(max(a,b)) and Ruzicka similarity.",
+    keywords: ["soergel", "ruzicka", "distance", "similarity", "vector"],
+  },
+  {
+    id: "dip-seq-5hmc-calc",
+    title: "5hmC Pull-Down QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "5hmC chemical labeling/pull-down mix, enrichment ratio, and background QC.",
+    keywords: ["5hmc", "dip", "pulldown", "labeling", "epigenetics", "qc"],
+  },
+  {
+    id: "terizidone-pk-dosing",
+    title: "Terizidone PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Terizidone 10-15 mg/kg MDR-TB dosing, CrCl renal gate, and peak TDM.",
+    keywords: ["terizidone", "mdr-tb", "crcl", "tdm", "pk", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(

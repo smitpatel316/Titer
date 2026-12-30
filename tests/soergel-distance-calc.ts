@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeSoergelDist, parseSoergelText } from "../src/stats/column/soergel-distance-calc";
+assert.equal(parseSoergelText("10 20 30\n10 20 30").ok, true);
+const eq = computeSoergelDist({ groupA: [10, 20, 30], groupB: [10, 20, 30] });
+assert.equal(eq.ok, true); assert.ok(Math.abs(eq.soergelDist) < 1e-12); assert.ok(Math.abs(eq.ruzickaSim - 1) < 1e-12);
+const d = computeSoergelDist({ groupA: [1, 0], groupB: [0, 1] });
+assert.equal(d.ok, true); assert.ok(Math.abs(d.soergelDist - 1) < 1e-12);
+const sc = computeSoergelDist({ groupA: [1e307, 2e307], groupB: [1e307, 2e307] });
+assert.equal(sc.ok, true); assert.ok(Math.abs(sc.soergelDist) < 1e-12);
+assert.equal(computeSoergelDist({ groupA: [0, 0], groupB: [0, 0] }).ok, false);
+console.log("ok   soergel-distance-calc tests passed");
