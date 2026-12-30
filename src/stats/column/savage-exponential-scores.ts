@@ -6,6 +6,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 export function parseTwoSampleListsText(raw: string): Result<{ a: number[]; b: number[] }> {
   const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length < 2) return { ok: false, error: "Provide 2 lines (one sample per line)." };
+  if (lines.length > 2) return { ok: false, error: `Provide exactly 2 lines (one sample per line); got ${lines.length} — extra lines would be silently dropped.` };
   const bad = /^(nan|inf(inity)?)$/i;
   const parseLine = (line: string, name: string): Result<{ vals: number[] }> => {
     const clean = line.includes(":") ? line.split(":").slice(1).join(":") : line;

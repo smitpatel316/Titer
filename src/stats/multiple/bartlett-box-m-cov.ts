@@ -13,7 +13,9 @@ export function parseGroupedMatrixText(raw: string): Result<{ groups: BoxMGroup[
   const first = splitRow(lines[0]);
   if (first.length < 3 || first.length > 9) return { ok: false, error: "Each row needs group label plus 2–8 numeric variables." };
   if (first.some((t) => bad.test(t))) return { ok: false, error: "First row contains NaN/Infinity." };
-  const hasHeader = first.slice(1).some((t) => !Number.isFinite(Number(t)));
+  // Header only when ALL variable cells are non-numeric; a mixed first
+  // data row must error below, not be silently swallowed as a header.
+  const hasHeader = first.slice(1).every((t) => !Number.isFinite(Number(t)));
   const dataLines = hasHeader ? lines.slice(1) : lines;
   const map = new Map<string, number[][]>();
   const cols = first.length - 1;
@@ -37,6 +39,11 @@ export function parseGroupedMatrixText(raw: string): Result<{ groups: BoxMGroup[
 function logDet(mat: number[][]): number | null {
   const m = mat.length;
   const a = mat.map((r) => [...r]);
+  // Singularity threshold relative to matrix scale: an absolute 1e-18
+  // pivot falsely rejects well-conditioned covariances of small-unit
+  // variables (e.g. SD ~1e-10, variance ~1e-20).
+  const scale = Math.max(...a.flat().map((v) => Math.abs(v)));
+  if (!(scale > 0) || !Number.isFinite(scale)) return null;
   let sumLog = 0;
   for (let col = 0; col < m; col++) {
     let pivRow = col;
@@ -44,7 +51,7 @@ function logDet(mat: number[][]): number | null {
       if (Math.abs(a[r][col]) > Math.abs(a[pivRow][col])) pivRow = r;
     }
     const piv = a[pivRow][col];
-    if (Math.abs(piv) < 1e-18) return null;
+    if (Math.abs(piv) < 1e-12 * scale) return null;
     if (pivRow !== col) [a[col], a[pivRow]] = [a[pivRow], a[col]];
     sumLog += Math.log(Math.abs(a[col][col]));
     for (let r = col + 1; r < m; r++) {
@@ -138,6 +145,9 @@ export function computeBartlettBoxMCov(input: { groups: BoxMGroup[] }): Result<B
   const chiSq = Math.max(0, boxM * (1 - c1));
   const df = (p * (p + 1) * (k - 1)) / 2;
   const pValue = Math.min(1, Math.max(0, 1 - gammaP(df / 2, chiSq / 2)));
+  if (![boxM, chiSq, pValue].every(Number.isFinite)) {
+    return { ok: false, error: "Box's M overflowed to a non-finite value; rescale the variables." };
+  }
 
   const tableData: TableData = {
     columns: ["Metric", "Value", "Detail"],

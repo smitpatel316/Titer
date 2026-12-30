@@ -28,6 +28,9 @@ export function computeWellStirredClh(input: {
   const fuCl = fuBlood * clIntMlMinKg;
   const clHepatic = (qhMlMinKg * fuCl) / (qhMlMinKg + fuCl);
   const extractionRatio = clHepatic / qhMlMinKg;
+  if (!Number.isFinite(clHepatic) || !Number.isFinite(extractionRatio)) {
+    return { ok: false, error: "Well-stirred CL_H overflowed to a non-finite value; rescale the inputs." };
+  }
   const tableData: TableData = {
     columns: ["Well-Stirred Hepatic Model", "Value"],
     rows: [

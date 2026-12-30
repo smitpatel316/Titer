@@ -83,6 +83,9 @@ export function computeBrainKpuuUnbound(input: {
   }
   const kpTotal = cBrain / cPlasma;
   const kpuuBrain = kpTotal * (fuBrain / fuPlasma);
+  if (!Number.isFinite(kpTotal) || !Number.isFinite(kpuuBrain)) {
+    return { ok: false, error: "Brain Kp,uu overflowed to a non-finite value; rescale the concentrations." };
+  }
   const tableData: TableData = {
     columns: ["Brain Penetration (Kp,uu)", "Value"],
     rows: [
@@ -106,6 +109,7 @@ export function computeBbbEffluxErRisk(input: { pappBToA: number; pappAToB: numb
     return { ok: false, error: "Require Papp(B->A) >= 0 and Papp(A->B) > 0." };
   }
   const effluxRatio = pappBToA / pappAToB;
+  if (!Number.isFinite(effluxRatio)) return { ok: false, error: "Efflux ratio overflowed to a non-finite value; rescale the Papp values." };
   const riskBand = effluxRatio < 2 ? "LOW" : effluxRatio <= 3 ? "MODERATE" : "HIGH (P-gp/BCRP likely)";
   const tableData: TableData = {
     columns: ["BBB Efflux Check", "Value"],

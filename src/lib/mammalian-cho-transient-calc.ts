@@ -64,11 +64,15 @@ export function computeChoFeedEnhancer(input: {
   const finalMm = input?.enhancerMmFinal ?? 3.0;
   const stockMm = input?.enhancerStockMm ?? 500;
   if ([cultureVolMl, feedPct, finalMm, stockMm].some((v) => !Number.isFinite(v)) ||
-      cultureVolMl <= 0 || feedPct < 0 || finalMm < 0 || stockMm <= 0) {
-    return { ok: false, error: "Require positive volume/stock and non-negative feed/enhancer levels." };
+      cultureVolMl <= 0 || feedPct < 0 || feedPct > 100 || finalMm < 0 || stockMm <= 0 || finalMm >= stockMm) {
+    return { ok: false, error: "Require positive volume/stock, feed in [0, 100]%, and enhancer final < stock." };
   }
   const feedVolMl = cultureVolMl * (feedPct / 100);
-  const enhancerVolUl = ((cultureVolMl * finalMm) / stockMm) * 1000;
+  // Exact dilution (added volume dilutes itself): V = base*F/(S-F).
+  const enhancerVolUl = finalMm === 0 ? 0 : ((cultureVolMl * finalMm) / (stockMm - finalMm)) * 1000;
+  if (!Number.isFinite(feedVolMl) || !Number.isFinite(enhancerVolUl)) {
+    return { ok: false, error: "CHO feed/enhancer volumes overflowed to a non-finite value; rescale the inputs." };
+  }
   const tableData: TableData = {
     columns: ["CHO Feed & Enhancer", "Volume"],
     rows: [
@@ -94,6 +98,7 @@ export function computeTiterSpecificQp(input: {
   }
   // (mg/L = ug/mL = 1e6 pg/mL) / (1e6 cells*day/mL) = pg/cell/day
   const qpPgCellDay = titerMgL / ivcdMillionCellsDayMl;
+  if (!Number.isFinite(qpPgCellDay)) return { ok: false, error: "q_P overflowed to a non-finite value; rescale the inputs." };
   const tableData: TableData = {
     columns: ["CHO Productivity (q_P)", "Value"],
     rows: [
