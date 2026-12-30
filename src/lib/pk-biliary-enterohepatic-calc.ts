@@ -52,23 +52,33 @@ export interface BiliaryClResult {
 }
 
 export function computeBiliaryClearance(input: {
+  // Amount excreted in bile per kg body weight (µg/kg), OR total µg
+  // together with bodyWeightKg. amount/AUC alone is mL/min, not
+  // mL/min/kg, and cannot be ratioed against CL_total (mL/min/kg).
   amountBileUg: number;
   aucPlasmaUgMinMl: number;
   clTotalMlMinKg: number;
+  bodyWeightKg?: number;
 }): Result<BiliaryClResult> {
   const { amountBileUg, aucPlasmaUgMinMl, clTotalMlMinKg } = input ?? {};
-  if ([amountBileUg, aucPlasmaUgMinMl, clTotalMlMinKg].some((v) => !Number.isFinite(v)) ||
-      amountBileUg < 0 || aucPlasmaUgMinMl <= 0 || clTotalMlMinKg <= 0) {
-    return { ok: false, error: "Require amount >= 0, AUC > 0, and CL_total > 0." };
+  const bodyWeightKg = input?.bodyWeightKg ?? 1;
+  if ([amountBileUg, aucPlasmaUgMinMl, clTotalMlMinKg, bodyWeightKg].some((v) => !Number.isFinite(v)) ||
+      amountBileUg < 0 || aucPlasmaUgMinMl <= 0 || clTotalMlMinKg <= 0 || bodyWeightKg <= 0) {
+    return { ok: false, error: "Require amount >= 0, AUC > 0, CL_total > 0, and body weight > 0 kg when provided." };
   }
-  const clBileMlMinKg = amountBileUg / aucPlasmaUgMinMl;
+  const clBileMlMinKg = amountBileUg / aucPlasmaUgMinMl / bodyWeightKg;
   const fractionBiliaryPct = (clBileMlMinKg / clTotalMlMinKg) * 100;
+  if (!Number.isFinite(clBileMlMinKg) || !Number.isFinite(fractionBiliaryPct)) {
+    return { ok: false, error: "Biliary clearance overflowed (inputs too disparate to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["Biliary Clearance CL_bile", "Value"],
     rows: [
       ["CL_bile (A_bile / AUC)", `${clBileMlMinKg.toFixed(3)} mL/min/kg`],
-      ["Biliary Fraction of CL_total", `${fractionBiliaryPct.toFixed(1)}%`],
+      ["Biliary Fraction of CL_total", fractionBiliaryPct > 100
+        ? `${fractionBiliaryPct.toFixed(1)}% (Warning: exceeds 100% — CL_bile > CL_total, check amount/AUC/weight units)`
+        : `${fractionBiliaryPct.toFixed(1)}%`],
     ],
   };
 
@@ -92,7 +102,12 @@ export function computeSecondaryPeakRecirc(input: {
     return { ok: false, error: "Require C_max1 > 0, C_max2 >= 0, and secondary peak time > 0 hr." };
   }
   const peakRatio = cMaxSecondary / cMaxPrimary;
-  const recircContributionPct = (cMaxSecondary / (cMaxPrimary + cMaxSecondary)) * 100;
+  // ratio/(1+ratio), not sec/(prim+sec): the sum overflows for two
+  // huge-but-finite peaks, reporting a 0% secondary share.
+  const recircContributionPct = (peakRatio / (1 + peakRatio)) * 100;
+  if (!Number.isFinite(peakRatio) || !Number.isFinite(recircContributionPct)) {
+    return { ok: false, error: "Secondary peak ratio overflowed (peaks too disparate to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["Secondary Peak Recirculation", "Value"],

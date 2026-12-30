@@ -104,7 +104,7 @@ export function PkBiliaryEnterohepaticDialog({
         )}
         {tab === "biliary-clearance" && (
           <label className="flex flex-col gap-1 text-secondary">
-            <span>Amount Excreted in Bile (µg)</span>
+            <span>Amount Excreted in Bile (µg/kg)</span>
             <input value={amtBile} onChange={(e) => setAmtBile(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
           </label>
         )}

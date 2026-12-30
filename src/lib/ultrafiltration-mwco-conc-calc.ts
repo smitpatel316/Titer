@@ -35,6 +35,9 @@ export function computeFoldConcentration(input: {
   const foldFactor = initialVolMl / finalVolMl;
   const recoveredMassMg = initialVolMl * initialConcMgMl * (recoveryPct / 100);
   const finalConcMgMl = recoveredMassMg / finalVolMl;
+  if (![foldFactor, recoveredMassMg, finalConcMgMl].every(Number.isFinite)) {
+    return { ok: false, error: "Concentration quantities overflowed (inputs too disparate to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["MWCO Concentration", "Value"],
@@ -65,10 +68,15 @@ export function computeDiafiltrationExchange(input: {
       retentateVolMl <= 0 || dilutionVolPerWashMl <= 0 || nWashes < 1 || nWashes > 50) {
     return { ok: false, error: "Require positive volumes and integer washes between 1 and 50." };
   }
-  const fracPerWash = retentateVolMl / (retentateVolMl + dilutionVolPerWashMl);
+  // 1/(1 + dil/ret), not ret/(ret+dil): the sum overflows to Infinity
+  // for two huge-but-finite volumes, reporting 0% salt after one wash.
+  const fracPerWash = 1 / (1 + dilutionVolPerWashMl / retentateVolMl);
   const saltRemainingPct = Math.pow(fracPerWash, nWashes) * 100;
   const bufferExchangedPct = 100 - saltRemainingPct;
   const totalWashVolMl = dilutionVolPerWashMl * nWashes;
+  if (!Number.isFinite(totalWashVolMl)) {
+    return { ok: false, error: "Total wash volume overflowed (inputs too large to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["Diafiltration Exchange", "Value"],
@@ -85,7 +93,9 @@ export function computeDiafiltrationExchange(input: {
 export interface MwcoSizingResult {
   recommendedMaxMwcoKda: number;
   safetyFactor: number;
-  standardFilterKda: number;
+  // Null when even the smallest standard cartridge (3 kDa) exceeds the
+  // recommended maximum — never silently recommend it anyway.
+  standardFilterKda: number | null;
   tableData: TableData;
 }
 
@@ -102,14 +112,16 @@ export function computeMwcoRetentionSizing(input: {
   }
   const recommendedMaxMwcoKda = proteinMwKda / safetyFactor;
   const candidates = STANDARD_MWCO.filter((c) => c <= recommendedMaxMwcoKda);
-  const standardFilterKda = candidates.length > 0 ? candidates[candidates.length - 1] : 3;
+  const standardFilterKda = candidates.length > 0 ? candidates[candidates.length - 1] : null;
 
   const tableData: TableData = {
     columns: ["MWCO Cutoff Sizing", "Value"],
     rows: [
       ["Target Protein MW", `${proteinMwKda.toFixed(1)} kDa`],
       ["Max Recommended MWCO", `${recommendedMaxMwcoKda.toFixed(1)} kDa (÷${safetyFactor})`],
-      ["Nearest Standard Cartridge", `${standardFilterKda} kDa`],
+      ["Nearest Standard Cartridge", standardFilterKda === null
+        ? `None ≤ max (smallest standard 3 kDa exceeds ${recommendedMaxMwcoKda.toFixed(1)} kDa — retention not assured)`
+        : `${standardFilterKda} kDa`],
     ],
   };
 

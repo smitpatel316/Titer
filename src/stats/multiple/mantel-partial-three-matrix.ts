@@ -81,7 +81,15 @@ function upperTriangle(mat: number[][]): number[] {
   return v;
 }
 
-function pearsonR(x: number[], y: number[]): number | null {
+function pearsonR(xIn: number[], yIn: number[]): number | null {
+  // Correlation is scale-invariant: normalize each vector by its largest
+  // magnitude first so 1e200-scale entries cannot overflow sums/squares
+  // into NaN (which previously surfaced as ok:true with p = 0).
+  const sx = xIn.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  const sy = yIn.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  if (!(sx > 0) || !(sy > 0)) return null;
+  const x = xIn.map((v) => v / sx);
+  const y = yIn.map((v) => v / sy);
   const n = x.length;
   let mx = 0;
   let my = 0;
@@ -101,8 +109,9 @@ function pearsonR(x: number[], y: number[]): number | null {
     sxx += dx * dx;
     syy += dy * dy;
   }
-  if (sxx <= 0 || syy <= 0) return null;
-  return Math.max(-1, Math.min(1, sxy / Math.sqrt(sxx * syy)));
+  if (sxx <= 0 || syy <= 0 || !Number.isFinite(sxy)) return null;
+  const r = sxy / Math.sqrt(sxx * syy);
+  return Number.isFinite(r) ? Math.max(-1, Math.min(1, r)) : null;
 }
 
 function validateSquareSym(mat: unknown, label: string): Result<{ n: number }> {
@@ -171,7 +180,7 @@ export function computeMantelPartialThreeMatrix(input: {
       ["Pairwise r(A,B)", rAb.toFixed(4), "Zero-order Mantel"],
       ["Pairwise r(A,C) / r(B,C)", `${rAc.toFixed(4)} / ${rBc.toFixed(4)}`, "Covariate C links"],
       ["Partial r(A,B·C)", rPartial.toFixed(4), "Smouse-Long-Sokal"],
-      ["Approx. t / p-value", `${Number.isFinite(tStat) ? tStat.toFixed(3) : "±Inf"} (df=${df})`, `p = ${pValue.toFixed(4)}`],
+      ["Approx. t / p-value", `${Number.isFinite(tStat) ? tStat.toFixed(3) : "±Inf"} (df=${df})`, `p = ${pValue === 0 ? "<1e-300" : pValue < 0.0001 ? pValue.toExponential(2) : pValue.toFixed(4)}`],
     ],
   };
 

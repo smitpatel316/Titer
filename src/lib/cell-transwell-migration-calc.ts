@@ -31,8 +31,9 @@ export function computeTranswellSeedDensity(input: {
   const stockCellsPerMl = input?.stockCellsPerMl;
   const insertVolUl = input?.insertVolUl ?? 200;
   const replicates = input?.replicates ?? 3;
-  if ([areaCm2, targetDensityPerCm2, stockCellsPerMl, insertVolUl, replicates].some((v) => !Number.isFinite(v) || v <= 0)) {
-    return { ok: false, error: "Area, density, stock concentration, insert volume, and replicates must be > 0." };
+  if ([areaCm2, targetDensityPerCm2, stockCellsPerMl, insertVolUl, replicates].some((v) => !Number.isFinite(v) || v <= 0) ||
+      !Number.isInteger(replicates)) {
+    return { ok: false, error: "Area, density, stock concentration, and insert volume must be > 0; replicates must be a positive integer." };
   }
   const cellsPerInsert = areaCm2 * targetDensityPerCm2;
   const stockVolUl = (cellsPerInsert / stockCellsPerMl) * 1000;
@@ -42,6 +43,9 @@ export function computeTranswellSeedDensity(input: {
   const mediaTopUpUl = insertVolUl - stockVolUl;
   const totalCells = cellsPerInsert * replicates;
   const masterMixVolUl = insertVolUl * replicates;
+  if (![cellsPerInsert, totalCells, stockVolUl, mediaTopUpUl, masterMixVolUl].every(Number.isFinite)) {
+    return { ok: false, error: "Seeding quantities overflowed (inputs too large to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["Transwell Seeding", "Value"],
@@ -73,6 +77,9 @@ export function computeInvasionIndexPct(input: {
   }
   const ratio = invadedCells / migratedCells;
   const invasionIndexPct = ratio * 100;
+  if (!Number.isFinite(ratio) || !Number.isFinite(invasionIndexPct)) {
+    return { ok: false, error: "Invasion index overflowed (counts too disparate to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["Matrigel Invasion Index", "Value"],
@@ -107,7 +114,12 @@ export function computeTeerOhmCm2(input: {
   }
   const netResistanceOhm = rSampleOhm - rBlankOhm;
   const teerOhmCm2 = netResistanceOhm * areaCm2;
-  const barrierTier = teerOhmCm2 >= 500 ? "Tight (>500 Ω·cm²)" : teerOhmCm2 >= 150 ? "Moderate (150–500 Ω·cm²)" : "Leaky (<150 Ω·cm²)";
+  if (!Number.isFinite(teerOhmCm2)) {
+    return { ok: false, error: "TEER overflowed (resistance/area too large to represent)." };
+  }
+  const barrierTier = netResistanceOhm < 0
+    ? "Negative net resistance (blank > sample — check blank)"
+    : teerOhmCm2 >= 500 ? "Tight (>500 Ω·cm²)" : teerOhmCm2 >= 150 ? "Moderate (150–500 Ω·cm²)" : "Leaky (<150 Ω·cm²)";
 
   const tableData: TableData = {
     columns: ["TEER Barrier Integrity", "Value"],

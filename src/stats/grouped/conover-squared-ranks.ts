@@ -55,9 +55,17 @@ export function computeConoverSquaredRanks(input: {
     if (!Array.isArray(arr) || arr.length < 3 || arr.some((v) => !Number.isFinite(v))) {
       return { ok: false, error: `Group ${g + 1}: require at least 3 finite numbers.` };
     }
-    const mean = arr.reduce((s, v) => s + v, 0) / arr.length;
     sizes.push(arr.length);
-    for (const v of arr) {
+  }
+  // Common scale for all groups (ranks of |deviations| are invariant
+  // to it): unscaled group means overflow to Inf/NaN at 1e308 scale,
+  // fabricating an arbitrary statistic from NaN deviations.
+  const scale = groups.reduce((m, arr) => arr.reduce((mm, v) => Math.max(mm, Math.abs(v)), m), 0);
+  for (let g = 0; g < groups.length; g++) {
+    const arr = groups[g];
+    const scaled = scale > 0 ? arr.map((v) => v / scale) : arr;
+    const mean = scaled.reduce((s, v) => s + v, 0) / scaled.length;
+    for (const v of scaled) {
       pooled.push({ u: Math.abs(v - mean), g });
     }
   }
@@ -104,7 +112,7 @@ export function computeConoverSquaredRanks(input: {
     rows: [
       ["Groups (k) / Total N", `${kGroups} / ${N}`, `df = ${df}`],
       ["Statistic T (χ²)", statT.toFixed(4), "Mean-centered |x − μ_i|"],
-      ["Asymptotic p-value", pValue.toFixed(5), homogeneous ? "Equal variances (α=0.05)" : "Unequal variances"],
+      ["Asymptotic p-value", pValue === 0 ? "<1e-300" : pValue < 0.00001 ? pValue.toExponential(2) : pValue.toFixed(5), homogeneous ? "Equal variances (α=0.05)" : "Unequal variances"],
     ],
   };
 

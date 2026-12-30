@@ -117,7 +117,7 @@ export function computeLepageLocationScale(input: { x: number[]; y: number[] }):
       ["Wilcoxon Location Z_W", zWilcoxon.toFixed(4), "Shift in location"],
       ["Ansari-Bradley Scale Z_AB", zAnsari.toFixed(4), "Shift in dispersion"],
       ["Lepage D = Z_W² + Z_AB²", lepageD.toFixed(4), "χ²(df = 2)"],
-      ["Asymptotic p-value", pValue.toFixed(5), pValue < 0.05 ? "Reject H₀ (α=0.05)" : "Retain H₀"],
+      ["Asymptotic p-value", pValue === 0 ? "<1e-300" : pValue < 0.00001 ? pValue.toExponential(2) : pValue.toFixed(5), pValue < 0.05 ? "Reject H₀ (α=0.05)" : "Retain H₀"],
     ],
   };
 
