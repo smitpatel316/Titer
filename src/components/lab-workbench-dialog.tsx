@@ -418,6 +418,10 @@ import { WilcoxonPrattZeroPanel } from "./wilcoxon-pratt-zero-panel";
 import { ClsiEp23QcPlanRiskPanel } from "./clsi-ep23-qc-plan-risk-panel";
 import { EmsaGelShiftKdDialog } from "./emsa-gel-shift-kd-dialog";
 import { ValproateFreeFractionPkDialog } from "./valproate-free-fraction-pk-dialog";
+import { HartleyFmaxVariancePanel } from "./hartley-fmax-variance-panel";
+import { ClsiEp37CommutableRmPanel } from "./clsi-ep37-commutable-rm-panel";
+import { RibosomeProfilingRpkmDialog } from "./ribosome-profiling-rpkm-dialog";
+import { TacrolimusTroughPkDialog } from "./tacrolimus-trough-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1010,6 +1014,10 @@ export function LabWorkbenchDialog({
         return <WilcoxonPrattZeroPanel onCreateTable={createTable("Wilcoxon-Pratt")} />;
       case "clsi-ep23-qc-plan-risk":
         return <ClsiEp23QcPlanRiskPanel onCreateTable={createTable("CLSI EP23 QC Risk")} />;
+      case "hartley-fmax-variance":
+        return <HartleyFmaxVariancePanel onCreateTable={createTable("Hartley Fmax")} />;
+      case "clsi-ep37-commutable-rm":
+        return <ClsiEp37CommutableRmPanel onCreateTable={createTable("CLSI EP37 Diff-in-Bias")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2560,6 +2568,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "valproate-free-fraction-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Valproate PK")}
+      />
+      <RibosomeProfilingRpkmDialog
+        open={openDialogId === "ribosome-profiling-rpkm"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Ribo-seq TE & Prep")}
+      />
+      <TacrolimusTroughPkDialog
+        open={openDialogId === "tacrolimus-trough-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Tacrolimus PK")}
       />
     </>
   );
