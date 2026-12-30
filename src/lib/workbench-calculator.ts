@@ -734,6 +734,10 @@ import { computeSmithWilsonEvenness } from "../stats/column/smith-wilson-evennes
 import { computeJackknife2Richness } from "../stats/column/jackknife2-richness-est";
 import { computeNomeMcvipiMix, computeNomeBsConv, computeNomeGchWcg } from "./nomeseq-gpcc-calc";
 import { computeDalbaRegimen, computeDalbaRenalGate, computeDalbaInfusion } from "./dalbavancin-pk-dosing-calc";
+import { computeHurlbertPie } from "../stats/column/hurlbert-pie-calc";
+import { computeAceRichness } from "../stats/column/ace-richness-est";
+import { computeMeripFragMix, computeMeripIpSplit, computeMeripEnrichQc } from "./merip-m6a-peak-calc";
+import { computeOritaRegimen, computeOritaInfusion, computeOritaFaucMic } from "./oritavancin-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2548,6 +2552,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "jackknife2-richness-est": { sObs: 20, q1: 6, q2: 2, nSamples: 10 },
   "nomeseq-gpcc-calc": { mode: "nome-mcvipi-mix", nSamples: 4 },
   "dalbavancin-pk-dosing": { mode: "dalba-regimen", regimen: "single_dose" },
+  "hurlbert-pie-calc": { counts: [10, 20, 30, 40] },
+  "ace-richness-est": { counts: [1, 1, 2, 2, 3, 5, 12, 25, 40] },
+  "merip-m6a-peak-calc": { mode: "merip-frag-mix", nSamples: 4 },
+  "oritavancin-pk-dosing": { mode: "orita-regimen", product: "orbactiv" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4967,6 +4975,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "dalba-renal-gate") return computeDalbaRenalGate(input as never);
         if (mode === "dalba-infusion-rate") return computeDalbaInfusion(input as never);
         return computeDalbaRegimen(input as never);
+      }
+      case "hurlbert-pie-calc": return computeHurlbertPie(input as never);
+      case "ace-richness-est": return computeAceRichness(input as never);
+      case "merip-m6a-peak-calc": {
+        const mode = modeOf(input, ["merip-frag-mix", "merip-ip-split", "merip-enrich-qc"], "merip-frag-mix");
+        if (mode === "merip-ip-split") return computeMeripIpSplit(input as never);
+        if (mode === "merip-enrich-qc") return computeMeripEnrichQc(input as never);
+        return computeMeripFragMix(input as never);
+      }
+      case "oritavancin-pk-dosing": {
+        const mode = modeOf(input, ["orita-regimen", "orita-infusion-rate", "orita-fauc-mic"], "orita-regimen");
+        if (mode === "orita-infusion-rate") return computeOritaInfusion(input as never);
+        if (mode === "orita-fauc-mic") return computeOritaFaucMic(input as never);
+        return computeOritaRegimen(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeAceRichness, parseAceText } from "../src/stats/column/ace-richness-est";
+assert.equal(parseAceText("1 1 2 2 3 5 12 25 40").ok, true);
+const r = computeAceRichness({ counts: [1, 1, 2, 2, 3, 5, 12, 25, 40] });
+assert.equal(r.ok, true);
+assert.equal(r.sAbund, 3); assert.equal(r.sRare, 6); assert.equal(r.nRare, 14);
+assert.ok(Math.abs(r.cAce - (1 - 2 / 14)) < 1e-12);
+assert.ok(r.sAce >= r.sObs);
+assert.equal(computeAceRichness({ counts: [1, 1, 1, 20] }).ok, false);
+console.log("ok   ace-richness-est tests passed");

@@ -5650,6 +5650,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Dalbavancin single/two-dose ABSSSI regimens, CrCl <30 dose reduction, and D5W 30-min infusion.",
     keywords: ["dalbavancin", "lipoglycopeptide", "absssi", "renal", "d5w", "pk"],
   },
+  {
+    id: "hurlbert-pie-calc",
+    title: "Hurlbert PIE Diversity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Unbiased Hurlbert Probability of Interspecific Encounter (PIE) and effective species 1/(1-PIE).",
+    keywords: ["hurlbert", "pie", "simpson", "diversity", "evenness", "ecology"],
+  },
+  {
+    id: "ace-richness-est",
+    title: "ACE Richness Estimator",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Chao & Lee abundance-based coverage estimator (ACE) with sample coverage C_ACE and CV^2.",
+    keywords: ["ace", "richness", "coverage", "rare", "estimator", "qc"],
+  },
+  {
+    id: "merip-m6a-peak-calc",
+    title: "MeRIP-seq m6A Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "MeRIP-seq ZnCl2 RNA fragmentation mix, Input/IP split, and m6A fold-enrichment QC.",
+    keywords: ["merip", "m6a", "epitranscriptomics", "zncl2", "enrichment", "rna"],
+  },
+  {
+    id: "oritavancin-pk-dosing",
+    title: "Oritavancin PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Oritavancin Orbactiv/Kimyrsa single-dose ABSSSI regimens, D5W-only infusion check, and fAUC/MIC.",
+    keywords: ["oritavancin", "orbactiv", "kimyrsa", "absssi", "d5w", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
