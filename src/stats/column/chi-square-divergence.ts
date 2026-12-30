@@ -25,10 +25,11 @@ export function computeChiSquareDivergence(input: { distP: number[]; distQ: numb
   if (!Array.isArray(distP) || !Array.isArray(distQ) || distP.length < 2 || distP.length !== distQ.length || distP.some((v) => !Number.isFinite(v) || v <= 0) || distQ.some((v) => !Number.isFinite(v) || v <= 0)) {
     return { ok: false, error: "Provide two equal-length arrays (>=2) of strictly positive finite weights." };
   }
-  const sp = distP.reduce((s, v) => s + v, 0), sq = distQ.reduce((s, v) => s + v, 0);
+  const mp = distP.reduce((m, v) => Math.max(m, v), 0), mq = distQ.reduce((m, v) => Math.max(m, v), 0);
+  const sp = distP.reduce((s, v) => s + v / mp, 0), sq = distQ.reduce((s, v) => s + v / mq, 0);
   let pearsonChi2 = 0, neymanChi2 = 0, triangularDelta = 0;
   for (let i = 0; i < distP.length; i++) {
-    const p = distP[i] / sp, q = distQ[i] / sq, d2 = (p - q) * (p - q);
+    const p = distP[i] / mp / sp, q = distQ[i] / mq / sq, d2 = (p - q) * (p - q);
     pearsonChi2 += d2 / q; neymanChi2 += d2 / p; triangularDelta += d2 / (p + q);
   }
   const tableData: TableData = {

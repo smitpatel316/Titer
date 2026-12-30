@@ -15,9 +15,10 @@ export function computeTsallisEntropyDiscrete(input: { weights: number[]; q?: nu
   const weights = input?.weights; const q = input?.q ?? 1.5;
   if (!Array.isArray(weights) || weights.length < 2 || weights.some((v) => !Number.isFinite(v) || v < 0)) return { ok: false, error: "Provide at least 2 non-negative finite weights." };
   if (!Number.isFinite(q) || q <= 0) return { ok: false, error: "Entropic index q must be finite and > 0." };
-  const total = weights.reduce((s, v) => s + v, 0);
-  if (total <= 0) return { ok: false, error: "Total weight must be > 0." };
-  const probs = weights.map((v) => v / total).filter((p) => p > 0);
+  const mw = weights.reduce((m, v) => Math.max(m, v), 0);
+  if (mw <= 0) return { ok: false, error: "Total weight must be > 0." };
+  const total = weights.reduce((s, v) => s + v / mw, 0);
+  const probs = weights.map((v) => v / mw / total).filter((p) => p > 0);
   const k = weights.length;
   let sqNats = 0, sqMax = 0;
   if (Math.abs(q - 1) < 1e-6) {

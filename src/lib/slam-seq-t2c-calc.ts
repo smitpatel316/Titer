@@ -6,7 +6,7 @@ export function parseStrictFinite(raw: string): number | null { const s = raw.tr
 
 export function computeSlam4suMix(input: { cultureMl: number; targetUm?: number; stockMm?: number }): Result<{ volumeUl: number; tableData: TableData }> {
   const ml = input?.cultureMl; const tgt = input?.targetUm ?? 100; const stk = input?.stockMm ?? 100;
-  if (![ml, tgt, stk].every(Number.isFinite) || ml <= 0 || tgt <= 0 || stk <= 0) return { ok: false, error: "Volume and concentrations must be > 0." };
+  if (![ml, tgt, stk].every(Number.isFinite) || ml <= 0 || tgt <= 0 || stk <= 0 || tgt >= stk * 1000) return { ok: false, error: "Volume and concentrations must be > 0 and target (uM) below stock (mM x 1000)." };
   const volumeUl = (ml * tgt) / stk;
   return finiteOk({ ok: true, volumeUl, tableData: { columns: ["SLAM-seq 4sU Mix", "Value"], rows: [["4sU Stock Volume", `${volumeUl.toFixed(1)} µL`], ["Target", `${tgt.toFixed(0)} µM in ${ml.toFixed(1)} mL`]] } });
 }

@@ -24,7 +24,7 @@ export function computePzaC2hrCheck(input: { c2hrMgL: number }): Result<{ status
 
 export function computeEmbPzaWeightDose(input: { weightKg: number }): Result<{ embMg: number; pzaMg: number; tableData: TableData }> {
   const w = input?.weightKg;
-  if (!Number.isFinite(w) || w < 25) return { ok: false, error: "Adult weight band requires weightKg >= 25 kg." };
+  if (!Number.isFinite(w) || w < 40) return { ok: false, error: "Adult weight band requires weightKg >= 40 kg (bands start at 40-55 kg; below that use mg/kg dosing)." };
   const [embMg, pzaMg] = w < 56 ? [800, 1000] : w <= 75 ? [1200, 1500] : [1600, 2000];
   const tableData: TableData = { columns: ["TB EMB/PZA Weight Band", "Daily Dose"], rows: [["Ethambutol (EMB)", `${embMg} mg`], ["Pyrazinamide (PZA)", `${pzaMg} mg`]] };
   return finiteOk({ ok: true, embMg, pzaMg, tableData });

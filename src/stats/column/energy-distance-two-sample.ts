@@ -32,16 +32,24 @@ export function computeEnergyDistanceTwoSample(input: { groupA: number[]; groupB
     return { ok: false, error: "Provide 3..200 finite observations per group." };
   }
   const nA = groupA.length, nB = groupB.length;
+  // Scale first so pairwise differences cannot overflow; the normalized
+  // index is scale-invariant and the distances are scaled back below.
+  const scale = Math.max(
+    groupA.reduce((m, v) => Math.max(m, Math.abs(v)), 0),
+    groupB.reduce((m, v) => Math.max(m, Math.abs(v)), 0),
+  ) || 1;
+  const aS = groupA.map((v) => v / scale), bS = groupB.map((v) => v / scale);
   let cross = 0, withinA = 0, withinB = 0;
-  for (let i = 0; i < nA; i++) for (let j = 0; j < nB; j++) cross += Math.abs(groupA[i] - groupB[j]);
-  for (let i = 0; i < nA; i++) for (let j = 0; j < nA; j++) withinA += Math.abs(groupA[i] - groupA[j]);
-  for (let i = 0; i < nB; i++) for (let j = 0; j < nB; j++) withinB += Math.abs(groupB[i] - groupB[j]);
+  for (let i = 0; i < nA; i++) for (let j = 0; j < nB; j++) cross += Math.abs(aS[i] - bS[j]);
+  for (let i = 0; i < nA; i++) for (let j = 0; j < nA; j++) withinA += Math.abs(aS[i] - aS[j]);
+  for (let i = 0; i < nB; i++) for (let j = 0; j < nB; j++) withinB += Math.abs(bS[i] - bS[j]);
   const mAB = cross / (nA * nB);
   const mAA = withinA / (nA * nA);
   const mBB = withinB / (nB * nB);
-  const energyDistance = Math.max(0, 2 * mAB - mAA - mBB);
+  const energyScaled = Math.max(0, 2 * mAB - mAA - mBB);
+  const energyDistance = energyScaled * scale;
   const eStatistic = ((nA * nB) / (nA + nB)) * energyDistance;
-  const normalizedE = mAB > 0 ? Math.min(1, energyDistance / (2 * mAB)) : 0;
+  const normalizedE = mAB > 0 ? Math.min(1, energyScaled / (2 * mAB)) : 0;
   const tableData: TableData = {
     columns: ["Energy Distance Metric", "Value", "Notes"],
     rows: [
