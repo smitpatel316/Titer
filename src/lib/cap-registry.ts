@@ -1044,6 +1044,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/whittaker-beta-div.ts:parseWhittakerText": "one pasted panel table/list",
   "src/lib/psiseq-cmc-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/telavancin-renal-pk-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/alatalo-evenness-calc.ts:parseAlataloText": "one pasted panel table/list",
+  "src/stats/column/harrison-beta-turn.ts:parseHarrisonText": "one pasted panel table/list",
+  "src/lib/m1a-seq-rt-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/plazomicin-tdm-pk-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

@@ -746,6 +746,10 @@ import { computeSheldonEvenness } from "../stats/column/sheldon-evenness-calc";
 import { computeWhittakerBeta } from "../stats/column/whittaker-beta-div";
 import { computePsiCmcMix, computePsiAlkRev, computePsiRtStop } from "./psiseq-cmc-calc";
 import { computeTelaWeightDose, computeTelaRenalGate, computeTelaInfusion } from "./telavancin-renal-pk-calc";
+import { computeAlataloEvenness } from "../stats/column/alatalo-evenness-calc";
+import { computeHarrisonBeta } from "../stats/column/harrison-beta-turn";
+import { computeM1aDimrothMix, computeM1aRtMismatch, computeM1aAlkbDelta } from "./m1a-seq-rt-calc";
+import { computePlazoDose, computePlazoRenalGate, computePlazoTroughTdm } from "./plazomicin-tdm-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2572,6 +2576,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "whittaker-beta-div": { gamma: 24, siteAlphas: [10, 12, 14] },
   "psiseq-cmc-calc": { mode: "psi-cmc-mix", nSamples: 4 },
   "telavancin-renal-pk": { mode: "tela-weight-dose", weightKg: 75 },
+  "alatalo-evenness-calc": { abundances: [10, 10, 10, 10] },
+  "harrison-beta-turn": { gamma: 24, siteAlphas: [10, 12, 14] },
+  "m1a-seq-rt-calc": { mode: "m1a-dimroth-mix", nSamples: 4 },
+  "plazomicin-tdm-pk": { mode: "plazo-dose", weightKg: 70 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5033,6 +5041,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "tela-renal-gate") return computeTelaRenalGate(input as never);
         if (mode === "tela-infusion-rate") return computeTelaInfusion(input as never);
         return computeTelaWeightDose(input as never);
+      }
+      case "alatalo-evenness-calc": return computeAlataloEvenness(input as never);
+      case "harrison-beta-turn": return computeHarrisonBeta(input as never);
+      case "m1a-seq-rt-calc": {
+        const mode = modeOf(input, ["m1a-dimroth-mix", "m1a-rt-mismatch", "m1a-alkb-delta"], "m1a-dimroth-mix");
+        if (mode === "m1a-rt-mismatch") return computeM1aRtMismatch(input as never);
+        if (mode === "m1a-alkb-delta") return computeM1aAlkbDelta(input as never);
+        return computeM1aDimrothMix(input as never);
+      }
+      case "plazomicin-tdm-pk": {
+        const mode = modeOf(input, ["plazo-dose", "plazo-renal-gate", "plazo-trough-tdm"], "plazo-dose");
+        if (mode === "plazo-renal-gate") return computePlazoRenalGate(input as never);
+        if (mode === "plazo-trough-tdm") return computePlazoTroughTdm(input as never);
+        return computePlazoDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
