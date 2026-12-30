@@ -42,7 +42,7 @@ check("CAZ-AVI renal bands split q24/q48 and handle decimal CrCl", () => {
   assert.ok(q48.ok && q48.recommendedRegimen.includes("q48h"));
   const dec = computeCazaviRenalDose({ crclMlMin: 30.4 });
   assert.ok(dec.ok && dec.recommendedRegimen === "1.25 g q8h");
-  assert.ok(dec.ok && dec.tableData.rows[0][0].includes("30.4"));
+  assert.ok(dec.ok && String(dec.tableData.rows[0][0]).includes("30.4"));
 });
 
 check("EMB/PZA adult weight band starts at 40 kg", () => {
@@ -109,7 +109,7 @@ check("Cochran-Armitage Z is affine-invariant in the scores", () => {
   assert.ok(a.ok && Math.abs(a.zStat - 5.6544) < 0.001, JSON.stringify(a));
   const shifted = computeCochranArmitageExact({ rows: rows.map((r) => ({ ...r, score: r.score * 1e150 + 1e155 })) });
   assert.ok(shifted.ok && Math.abs(shifted.zStat - a.zStat) < 1e-6);
-  assert.ok(a.ok && a.tableData.rows[2][2].includes("asymptotic"));
+  assert.ok(a.ok && String(a.tableData.rows[2][2]).includes("asymptotic"));
 });
 
 check("energy distance normalized index and MMD are scale-invariant", () => {
