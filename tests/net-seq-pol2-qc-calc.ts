@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeNetIpMix, computeNetLinkerQc, computeNetSpliceQc } from "../src/lib/net-seq-pol2-qc-calc";
+const m = computeNetIpMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 880) < 1e-9);
+const l = computeNetLinkerQc({ ligatedReads: 82, totalReads: 100 });
+assert.equal(l.ok, true); assert.ok(l.status.startsWith("PASS"));
+const s = computeNetSpliceQc({ splicingIntermPct: 14 });
+assert.equal(s.ok, true); assert.ok(s.status.startsWith("PASS"));
+assert.equal(computeNetSpliceQc({ splicingIntermPct: 150 }).ok, false);
+console.log("ok   net-seq-pol2-qc-calc tests passed");

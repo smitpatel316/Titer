@@ -682,6 +682,10 @@ import { ForbesAssocIndexPanel } from "./forbes-assoc-index-panel";
 import { SokalSneath4SimPanel } from "./sokal-sneath4-sim-panel";
 import { TtSeqLabelingQcDialog } from "./tt-seq-labeling-qc-dialog";
 import { StreptomycinTbPkDosingDialog } from "./streptomycin-tb-pk-dosing-dialog";
+import { MichaelBinarySimPanel } from "./michael-binary-sim-panel";
+import { ColeAssocIndexPanel } from "./cole-assoc-index-panel";
+import { NetSeqPol2QcDialog } from "./net-seq-pol2-qc-dialog";
+import { AmikacinNtmPkDosingDialog } from "./amikacin-ntm-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1538,6 +1542,10 @@ export function LabWorkbenchDialog({
         return <ForbesAssocIndexPanel onCreateTable={createTable("Forbes Index")} />;
       case "sokal-sneath4-sim":
         return <SokalSneath4SimPanel onCreateTable={createTable("Sokal-Sneath-4")} />;
+      case "michael-binary-sim":
+        return <MichaelBinarySimPanel onCreateTable={createTable("Michael Binary")} />;
+      case "cole-assoc-index":
+        return <ColeAssocIndexPanel onCreateTable={createTable("Cole C7")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3748,6 +3756,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "streptomycin-tb-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Streptomycin TB PK")}
+      />
+      <NetSeqPol2QcDialog
+        open={openDialogId === "net-seq-pol2-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("NET-seq QC")}
+      />
+      <AmikacinNtmPkDosingDialog
+        open={openDialogId === "amikacin-ntm-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Amikacin NTM PK")}
       />
     </>
   );

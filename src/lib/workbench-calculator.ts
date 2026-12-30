@@ -842,6 +842,10 @@ import { computeForbesAssoc } from "../stats/column/forbes-assoc-index";
 import { computeSokalSneath4 } from "../stats/column/sokal-sneath4-sim";
 import { computeTts4suMix, computeTtsCaptureQc, computeTtsIntronQc } from "./tt-seq-labeling-qc-calc";
 import { computeStmWeightDose, computeStmRenalGate, computeStmOtoGate } from "./streptomycin-tb-pk-dosing-calc";
+import { computeMichaelBinary } from "../stats/column/michael-binary-sim";
+import { computeColeAssoc } from "../stats/column/cole-assoc-index";
+import { computeNetIpMix, computeNetLinkerQc, computeNetSpliceQc } from "./net-seq-pol2-qc-calc";
+import { computeAmkNtmDose, computeAmkTdmGate, computeAmkSafetyGate } from "./amikacin-ntm-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2764,6 +2768,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "sokal-sneath4-sim": { a: 9, b: 1, c: 1, d: 9 },
   "tt-seq-labeling-qc": { mode: "tts-4su-mix", nSamples: 4 },
   "streptomycin-tb-pk-dosing": { mode: "stm-weight-dose", weightKg: 60 },
+  "michael-binary-sim": { a: 10, b: 2, c: 2, d: 10 },
+  "cole-assoc-index": { a: 9, b: 1, c: 1, d: 9 },
+  "net-seq-pol2-qc": { mode: "net-ip-mix", nSamples: 4 },
+  "amikacin-ntm-pk-dosing": { mode: "amk-ntm-dose", weightKg: 60 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5561,6 +5569,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "stm-renal-gate") return computeStmRenalGate(input as never);
         if (mode === "stm-oto-gate") return computeStmOtoGate(input as never);
         return computeStmWeightDose(input as never);
+      }
+      case "michael-binary-sim": return computeMichaelBinary(input as never);
+      case "cole-assoc-index": return computeColeAssoc(input as never);
+      case "net-seq-pol2-qc": {
+        const mode = modeOf(input, ["net-ip-mix", "net-linker-qc", "net-splice-qc"], "net-ip-mix");
+        if (mode === "net-linker-qc") return computeNetLinkerQc(input as never);
+        if (mode === "net-splice-qc") return computeNetSpliceQc(input as never);
+        return computeNetIpMix(input as never);
+      }
+      case "amikacin-ntm-pk-dosing": {
+        const mode = modeOf(input, ["amk-ntm-dose", "amk-tdm-gate", "amk-safety-gate"], "amk-ntm-dose");
+        if (mode === "amk-tdm-gate") return computeAmkTdmGate(input as never);
+        if (mode === "amk-safety-gate") return computeAmkSafetyGate(input as never);
+        return computeAmkNtmDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
