@@ -4530,6 +4530,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Warfarin weekly dose % adjustment for INR 2-3, 7-day tablet split schedule, and Rosendaal linear interpolation TTR.",
     keywords: ["warfarin", "inr", "ttr", "rosendaal", "anticoagulation", "dosing", "pk", "tdm"],
   },
+  {
+    id: "klotz-normal-scores-scale",
+    title: "Klotz Normal-Scores Scale Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Klotz (1962) two-sample normal-scores dispersion test using tie-averaged squared normal quantiles and exact permutation variance.",
+    keywords: ["klotz", "scale", "dispersion", "normal-scores", "nonparametric", "variance", "two-sample"],
+  },
+  {
+    id: "clsi-ep30-commutable-cal",
+    title: "CLSI EP30 Commutable Calibrator",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "CLSI EP30-A commutable calibrator matrix-bias evaluation against patient-specimen regression prediction with expanded uncertainty.",
+    keywords: ["clsi", "ep30", "commutable", "calibrator", "matrix-bias", "traceability", "uncertainty"],
+  },
+  {
+    id: "dna-footprinting-dnase-calc",
+    title: "DNase I Footprinting Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "DNase I footprinting probe specific activity (CPM/fmol), titration dilution factor, and band-intensity footprint protection %.",
+    keywords: ["dnase", "footprinting", "probe", "cpm", "fmol", "protection", "occupancy", "molecular"],
+  },
+  {
+    id: "sirolimus-everolimus-pk",
+    title: "Sirolimus / Everolimus TDM & PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "mTOR inhibitor weight-based loading/maintenance starting dose, proportional trough adjustment, and steady-state washout days.",
+    keywords: ["sirolimus", "everolimus", "mtor", "trough", "tdm", "washout", "steady-state", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
