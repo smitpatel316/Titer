@@ -590,6 +590,10 @@ import { computeSnQnRousseeuwScale } from "../stats/column/sn-qn-rousseeuw-scale
 import { computeClsiEp32MetrologicalTrace } from "../stats/column/clsi-ep32-metrological-trace";
 import { computeTetradChi2Segregation, computeTetradMapDistance, computeTetradSporeViability } from "./yeast-tetrad-dissection-calc";
 import { computeLmwhEnoxaparinRenal, computeUfhAntiXaTitration, computeUfhBolusInfusion } from "./heparin-anti-xa-dosing-calc";
+import { computeTukeyTrimeanMidhinge } from "../stats/column/tukey-trimean-midhinge";
+import { computeObrienRankSum } from "../stats/column/o-brien-rank-sum";
+import { computeLambdaMoiLysatePrep, computeLambdaPackagingEfficiency, computeLambdaPfuTiter } from "./phage-lambda-packaging-calc";
+import { computeWarfarinSplitDailyRegimen, computeWarfarinTtrRosendaal, computeWarfarinWeeklyAdjPct } from "./warfarin-inr-maintenance-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2249,6 +2253,21 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "clsi-ep32-metrological-trace": { uCalPct: 1, uBiasPct: 0.5, uRwPct: 1.2 },
   "yeast-tetrad-dissection-calc": { mode: "tetrad-map-distance", pd: 60, npd: 4, t: 36 },
   "heparin-anti-xa-dosing": { mode: "ufh-bolus-infusion", weightKg: 70 },
+  "tukey-trimean-midhinge": { values: [10, 12, 14, 16, 18, 20, 22, 24, 100] },
+  "o-brien-rank-sum": {
+    rows: [
+      { group: 0, endpoints: [1, 2] },
+      { group: 0, endpoints: [2, 1] },
+      { group: 0, endpoints: [3, 3] },
+      { group: 0, endpoints: [2, 2] },
+      { group: 1, endpoints: [10, 12] },
+      { group: 1, endpoints: [11, 10] },
+      { group: 1, endpoints: [9, 13] },
+      { group: 1, endpoints: [12, 11] },
+    ],
+  },
+  "phage-lambda-packaging-calc": { mode: "lambda-pfu-titer", plaques: 120, dilutionFactor: 1e6 },
+  "warfarin-inr-maintenance": { mode: "warfarin-weekly-adj-pct", currentWeeklyMg: 35, measuredInr: 1.7 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4164,6 +4183,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "ufh-anti-xa-titration") return computeUfhAntiXaTitration(input as never);
         if (mode === "lmwh-enoxaparin-renal") return computeLmwhEnoxaparinRenal(input as never);
         return computeUfhBolusInfusion(input as never);
+      }
+      case "tukey-trimean-midhinge": return computeTukeyTrimeanMidhinge(input as never);
+      case "o-brien-rank-sum": return computeObrienRankSum(input as never);
+      case "phage-lambda-packaging-calc": {
+        const mode = modeOf(input, ["lambda-pfu-titer", "lambda-packaging-efficiency", "lambda-moi-lysate-prep"], "lambda-pfu-titer");
+        if (mode === "lambda-packaging-efficiency") return computeLambdaPackagingEfficiency(input as never);
+        if (mode === "lambda-moi-lysate-prep") return computeLambdaMoiLysatePrep(input as never);
+        return computeLambdaPfuTiter(input as never);
+      }
+      case "warfarin-inr-maintenance": {
+        const mode = modeOf(input, ["warfarin-weekly-adj-pct", "warfarin-split-daily-regimen", "warfarin-ttr-rosendaal"], "warfarin-weekly-adj-pct");
+        if (mode === "warfarin-split-daily-regimen") return computeWarfarinSplitDailyRegimen(input as never);
+        if (mode === "warfarin-ttr-rosendaal") return computeWarfarinTtrRosendaal(input as never);
+        return computeWarfarinWeeklyAdjPct(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

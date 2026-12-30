@@ -430,6 +430,10 @@ import { SnQnRousseeuwScalePanel } from "./sn-qn-rousseeuw-scale-panel";
 import { ClsiEp32MetrologicalTracePanel } from "./clsi-ep32-metrological-trace-panel";
 import { YeastTetradDissectionDialog } from "./yeast-tetrad-dissection-dialog";
 import { HeparinAntiXaDosingDialog } from "./heparin-anti-xa-dosing-dialog";
+import { TukeyTrimeanMidhingePanel } from "./tukey-trimean-midhinge-panel";
+import { OBrienRankSumPanel } from "./o-brien-rank-sum-panel";
+import { PhageLambdaPackagingDialog } from "./phage-lambda-packaging-dialog";
+import { WarfarinInrMaintenanceDialog } from "./warfarin-inr-maintenance-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1034,6 +1038,10 @@ export function LabWorkbenchDialog({
         return <SnQnRousseeuwScalePanel onCreateTable={createTable("Sn/Qn Robust Scale")} />;
       case "clsi-ep32-metrological-trace":
         return <ClsiEp32MetrologicalTracePanel onCreateTable={createTable("CLSI EP32 Uncertainty")} />;
+      case "tukey-trimean-midhinge":
+        return <TukeyTrimeanMidhingePanel onCreateTable={createTable("Tukey Trimean")} />;
+      case "o-brien-rank-sum":
+        return <OBrienRankSumPanel onCreateTable={createTable("O'Brien Rank-Sum")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2614,6 +2622,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "heparin-anti-xa-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Heparin Anti-Xa")}
+      />
+      <PhageLambdaPackagingDialog
+        open={openDialogId === "phage-lambda-packaging-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Phage Lambda")}
+      />
+      <WarfarinInrMaintenanceDialog
+        open={openDialogId === "warfarin-inr-maintenance"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Warfarin INR")}
       />
     </>
   );
