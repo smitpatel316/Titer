@@ -342,6 +342,10 @@ import { KappasPrevalencePabakPanel } from "./kappas-prevalence-pabak-panel";
 import { KendallWConcordancePanel } from "./kendall-w-concordance-panel";
 import { SirnaKnockdownTransfectDialog } from "./sirna-knockdown-transfect-dialog";
 import { CnsMpoBbbScoreDialog } from "./cns-mpo-bbb-score-dialog";
+import { SavageExponentialScoresPanel } from "./savage-exponential-scores-panel";
+import { ClsiEp09BiasLimitsPanel } from "./clsi-ep09-bias-limits-panel";
+import { MammalianChoTransientDialog } from "./mammalian-cho-transient-dialog";
+import { LigandEfficiencyMetricsDialog } from "./ligand-efficiency-metrics-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -858,6 +862,10 @@ export function LabWorkbenchDialog({
         return <KappasPrevalencePabakPanel onCreateTable={createTable("PABAK Kappa")} />;
       case "kendall-w-concordance":
         return <KendallWConcordancePanel onCreateTable={createTable("Kendall's W Concordance")} />;
+      case "savage-exponential-scores":
+        return <SavageExponentialScoresPanel onCreateTable={createTable("Savage Exponential Scores")} />;
+      case "clsi-ep09-bias-limits":
+        return <ClsiEp09BiasLimitsPanel onCreateTable={createTable("CLSI EP09 Bias & Sigma")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2218,6 +2226,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "cns-mpo-bbb-score"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("CNS MPO & BBB")}
+      />
+      <MammalianChoTransientDialog
+        open={openDialogId === "mammalian-cho-transient"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CHO Transient Transfection")}
+      />
+      <LigandEfficiencyMetricsDialog
+        open={openDialogId === "ligand-efficiency-metrics"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Ligand Efficiency Metrics")}
       />
     </>
   );
