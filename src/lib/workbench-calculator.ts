@@ -830,6 +830,10 @@ import { computeYuleY } from "../stats/column/yule-y-colligation";
 import { computeSokalSneath2 } from "../stats/column/sokal-sneath2-sim";
 import { computeAtmTn5Mix, computeAtmMitoPct, computeAtmTssQc } from "./atac-mito-qc-calc-calc";
 import { computeEmbWeightDose, computeEmbRenalGate, computeEmbOpticGate } from "./ethambutol-tb-pk-dosing-calc";
+import { computeKulczynskiBinary } from "../stats/column/kulczynski-binary-sim";
+import { computeBraunBlanquet } from "../stats/column/braun-blanquet-sim";
+import { computePrpRunonMix, computePrpPauseIdx, computePrpSpikeQc } from "./pro-seq-pause-qc-calc";
+import { computeInhWeightDose, computeInhPeakTdm, computeInhSafetyGate } from "./isoniazid-tb-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2740,6 +2744,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "sokal-sneath2-sim": { a: 8, b: 2, c: 2, d: 6 },
   "atac-mito-qc-calc": { mode: "atm-tn5-mix", nSamples: 4 },
   "ethambutol-tb-pk-dosing": { mode: "emb-weight-dose", weightKg: 60 },
+  "kulczynski-binary-sim": { a: 12, b: 4, c: 8 },
+  "braun-blanquet-sim": { a: 12, b: 4, c: 8 },
+  "pro-seq-pause-qc": { mode: "prp-runon-mix", nSamples: 4 },
+  "isoniazid-tb-pk-dosing": { mode: "inh-weight-dose", weightKg: 60 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5495,6 +5503,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "emb-renal-gate") return computeEmbRenalGate(input as never);
         if (mode === "emb-optic-gate") return computeEmbOpticGate(input as never);
         return computeEmbWeightDose(input as never);
+      }
+      case "kulczynski-binary-sim": return computeKulczynskiBinary(input as never);
+      case "braun-blanquet-sim": return computeBraunBlanquet(input as never);
+      case "pro-seq-pause-qc": {
+        const mode = modeOf(input, ["prp-runon-mix", "prp-pause-idx", "prp-spike-qc"], "prp-runon-mix");
+        if (mode === "prp-pause-idx") return computePrpPauseIdx(input as never);
+        if (mode === "prp-spike-qc") return computePrpSpikeQc(input as never);
+        return computePrpRunonMix(input as never);
+      }
+      case "isoniazid-tb-pk-dosing": {
+        const mode = modeOf(input, ["inh-weight-dose", "inh-peak-tdm", "inh-safety-gate"], "inh-weight-dose");
+        if (mode === "inh-peak-tdm") return computeInhPeakTdm(input as never);
+        if (mode === "inh-safety-gate") return computeInhSafetyGate(input as never);
+        return computeInhWeightDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
