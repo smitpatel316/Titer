@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeEmbOpticGate, computeEmbRenalGate, computeEmbWeightDose } from "../src/lib/ethambutol-tb-pk-dosing-calc";
+const d = computeEmbWeightDose({ weightKg: 60, mgPerKg: 20 });
+assert.equal(d.ok, true); assert.equal(d.roundedMg, 1200);
+const r = computeEmbRenalGate({ crClMlMin: 22 });
+assert.equal(r.ok, true); assert.ok(r.schedule.startsWith("TIW"));
+const o = computeEmbOpticGate({ visionChange: "none" });
+assert.equal(o.ok, true); assert.ok(o.status.startsWith("CONTINUE"));
+assert.equal(computeEmbOpticGate({ visionChange: "unknown" }).ok, false);
+assert.equal(computeEmbRenalGate({ crClMlMin: 500 }).ok, false);
+console.log("ok   ethambutol-tb-pk-dosing-calc tests passed");

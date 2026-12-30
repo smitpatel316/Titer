@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeAtmMitoPct, computeAtmTn5Mix, computeAtmTssQc } from "../src/lib/atac-mito-qc-calc-calc";
+const m = computeAtmTn5Mix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 220) < 1e-9);
+const p = computeAtmMitoPct({ mitoReads: 12, totalReads: 100 });
+assert.equal(p.ok, true); assert.ok(Math.abs(p.mitoPct - 12) < 1e-9); assert.ok(p.status.startsWith("PASS"));
+const t = computeAtmTssQc({ tssScore: 9.5 });
+assert.equal(t.ok, true); assert.ok(t.status.startsWith("PASS"));
+assert.equal(computeAtmTssQc({ tssScore: 250 }).ok, false);
+console.log("ok   atac-mito-qc-calc-calc tests passed");

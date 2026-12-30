@@ -826,6 +826,10 @@ import { computeOchiaiBinary } from "../stats/column/ochiai-binary-sim";
 import { computeJaccardBinary } from "../stats/column/jaccard-binary-dist";
 import { computeDhsDigestMix, computeDhsSpotPct, computeDhsLadderQc } from "./dnase-hs-peak-qc-calc";
 import { computeRpnRegimen, computeRpnMealCheck, computeRpnLftGate } from "./rifapentine-tb-pk-dosing-calc";
+import { computeYuleY } from "../stats/column/yule-y-colligation";
+import { computeSokalSneath2 } from "../stats/column/sokal-sneath2-sim";
+import { computeAtmTn5Mix, computeAtmMitoPct, computeAtmTssQc } from "./atac-mito-qc-calc-calc";
+import { computeEmbWeightDose, computeEmbRenalGate, computeEmbOpticGate } from "./ethambutol-tb-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2732,6 +2736,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "jaccard-binary-dist": { a: 10, b: 4, c: 6 },
   "dnase-hs-peak-qc": { mode: "dhs-digest-mix", nSamples: 4 },
   "rifapentine-tb-pk-dosing": { mode: "rpn-regimen", regimen: "3hp" },
+  "yule-y-colligation": { a: 9, b: 1, c: 1, d: 9 },
+  "sokal-sneath2-sim": { a: 8, b: 2, c: 2, d: 6 },
+  "atac-mito-qc-calc": { mode: "atm-tn5-mix", nSamples: 4 },
+  "ethambutol-tb-pk-dosing": { mode: "emb-weight-dose", weightKg: 60 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5473,6 +5481,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "rpn-meal-check") return computeRpnMealCheck(input as never);
         if (mode === "rpn-lft-gate") return computeRpnLftGate(input as never);
         return computeRpnRegimen(input as never);
+      }
+      case "yule-y-colligation": return computeYuleY(input as never);
+      case "sokal-sneath2-sim": return computeSokalSneath2(input as never);
+      case "atac-mito-qc-calc": {
+        const mode = modeOf(input, ["atm-tn5-mix", "atm-mito-pct", "atm-tss-qc"], "atm-tn5-mix");
+        if (mode === "atm-mito-pct") return computeAtmMitoPct(input as never);
+        if (mode === "atm-tss-qc") return computeAtmTssQc(input as never);
+        return computeAtmTn5Mix(input as never);
+      }
+      case "ethambutol-tb-pk-dosing": {
+        const mode = modeOf(input, ["emb-weight-dose", "emb-renal-gate", "emb-optic-gate"], "emb-weight-dose");
+        if (mode === "emb-renal-gate") return computeEmbRenalGate(input as never);
+        if (mode === "emb-optic-gate") return computeEmbOpticGate(input as never);
+        return computeEmbWeightDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
