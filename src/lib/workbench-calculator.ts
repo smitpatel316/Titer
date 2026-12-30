@@ -638,6 +638,10 @@ import { computeBowmanShentonNormality } from "../stats/column/bowman-shenton-no
 import { computeTaroneWareLogrank } from "../stats/column/tarone-ware-logrank";
 import { computeRiboseqFramePeriodicity, computeRiboseqPsiteCoverage, computeRiboseqTeRatio } from "./riboseq-codon-periodicity-calc";
 import { computeCefepimeFtMic, computeCefepimeRenalRegimen, computeCefepimeNeurotoxTrough } from "./cefepime-pkpd-ft-mic-calc";
+import { computeHenzeZirklerNormality } from "../stats/column/henze-zirkler-normality";
+import { computePetoPrenticeLogrank } from "../stats/column/peto-prentice-logrank";
+import { computeMnaseMonoFraction, computeMnaseNrlSpacing, computeMnaseEnzymeTitration } from "./mnase-seq-nucleosome-calc";
+import { computeDaptomycinAucMic, computeDaptomycinWeightDose, computeDaptomycinCminCpk } from "./daptomycin-auc-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2356,6 +2360,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "tarone-ware-logrank": { rows: [{ time: 2, status: 1, group: 0 }, { time: 4, status: 1, group: 0 }, { time: 5, status: 1, group: 0 }, { time: 6, status: 0, group: 0 }, { time: 8, status: 1, group: 1 }, { time: 10, status: 1, group: 1 }, { time: 12, status: 0, group: 1 }, { time: 14, status: 1, group: 1 }] },
   "riboseq-codon-periodicity": { mode: "riboseq-frame-periodicity", frame0: 720, frame1: 150, frame2: 130 },
   "cefepime-pkpd-ft-mic": { mode: "cefepime-ft-mic", doseMg: 2000, intervalHr: 8, infusionHr: 3, crclMlMin: 80, weightKg: 70, micMgL: 8 },
+  "henze-zirkler-normality": { matrix: [[1.2, 2.1], [1.5, 2.4], [1.8, 2.9], [2.1, 3.0], [2.4, 3.5], [1.9, 2.7], [2.6, 3.8], [1.4, 2.0]] },
+  "peto-prentice-logrank": { rows: [{ time: 2, status: 1, group: 0 }, { time: 4, status: 1, group: 0 }, { time: 5, status: 1, group: 0 }, { time: 6, status: 0, group: 0 }, { time: 8, status: 1, group: 1 }, { time: 10, status: 1, group: 1 }, { time: 12, status: 0, group: 1 }, { time: 14, status: 1, group: 1 }] },
+  "mnase-seq-nucleosome": { mode: "mnase-mono-fraction", monoReads: 7500, totalReads: 10000 },
+  "daptomycin-auc-pk-dosing": { mode: "daptomycin-auc-mic", c1MgL: 60, c2MgL: 20, deltaTHr: 12, micMgL: 0.5 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4439,6 +4447,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "cefepime-renal-regimen") return computeCefepimeRenalRegimen(input as never);
         if (mode === "cefepime-neurotox-trough") return computeCefepimeNeurotoxTrough(input as never);
         return computeCefepimeFtMic(input as never);
+      }
+      case "henze-zirkler-normality": return computeHenzeZirklerNormality(input as never);
+      case "peto-prentice-logrank": return computePetoPrenticeLogrank(input as never);
+      case "mnase-seq-nucleosome": {
+        const mode = modeOf(input, ["mnase-mono-fraction", "mnase-nrl-spacing", "mnase-enzyme-titration"], "mnase-mono-fraction");
+        if (mode === "mnase-nrl-spacing") return computeMnaseNrlSpacing(input as never);
+        if (mode === "mnase-enzyme-titration") return computeMnaseEnzymeTitration(input as never);
+        return computeMnaseMonoFraction(input as never);
+      }
+      case "daptomycin-auc-pk-dosing": {
+        const mode = modeOf(input, ["daptomycin-auc-mic", "daptomycin-weight-dose", "daptomycin-cmin-cpk"], "daptomycin-auc-mic");
+        if (mode === "daptomycin-weight-dose") return computeDaptomycinWeightDose(input as never);
+        if (mode === "daptomycin-cmin-cpk") return computeDaptomycinCminCpk(input as never);
+        return computeDaptomycinAucMic(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

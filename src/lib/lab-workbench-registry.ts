@@ -4882,6 +4882,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Beta-lactam extended/intermittent infusion fT > MIC, renal regimen, and neurotoxicity trough watch.",
     keywords: ["cefepime", "pkpd", "mic", "infusion", "renal", "neurotoxicity", "trough"],
   },
+  {
+    id: "henze-zirkler-normality",
+    title: "Henze–Zirkler MVN Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Affine-invariant multivariate normality test using pairwise Mahalanobis distances (2–4 variables).",
+    keywords: ["henze", "zirkler", "multivariate", "normality", "mahalanobis", "mvn"],
+  },
+  {
+    id: "peto-prentice-logrank",
+    title: "Peto–Prentice Survival Test",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Early-weighted Kaplan–Meier survival test using Prentice modified survival weights.",
+    keywords: ["peto", "prentice", "wilcoxon", "survival", "logrank", "early"],
+  },
+  {
+    id: "mnase-seq-nucleosome",
+    title: "MNase-seq Nucleosome QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Mononucleosome 147 bp fraction QC, nucleosome repeat length (NRL), and enzyme titration.",
+    keywords: ["mnase", "nucleosome", "nrl", "linker", "chromatin", "digestion", "titration"],
+  },
+  {
+    id: "daptomycin-auc-pk-dosing",
+    title: "Daptomycin AUC/MIC PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Two-point AUC/MIC estimator, adjusted weight-based dosing, and Cmin CPK myopathy alert.",
+    keywords: ["daptomycin", "auc", "mic", "pk", "dosing", "cpk", "myopathy", "trough"],
+  },
 ];
 
 export function searchWorkbenchTools(
