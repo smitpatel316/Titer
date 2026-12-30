@@ -103,7 +103,9 @@ check("evenness/diversity engines are overflow-safe at 1e308 weights", () => {
   const cam = computeCamargoEvenness({ counts: huge });
   assert.ok(cam.ok && Math.abs(cam.camargoE - 1) < 1e-12);
   const mc = computeMcIntoshDiversity({ counts: huge });
-  assert.ok(mc.ok && Math.abs(mc.evenness - 1) < 1e-9 && Number.isFinite(mc.uNorm));
+  assert.ok(mc.ok && Math.abs(mc.evenness - 1) < 1e-9 && mc.uNorm !== null && Number.isFinite(mc.uNorm));
+  const mcOver = computeMcIntoshDiversity({ counts: [1.5e308, 1.5e308] });
+  assert.ok(mcOver.ok && Math.abs(mcOver.evenness - 1) < 1e-9 && mcOver.uNorm === null); // U=2.12e308 exceeds finite range
   const sh = computeSheldonEvenness({ abundances: huge });
   assert.ok(sh.ok && Math.abs(sh.sheldonE - 1) < 1e-12);
   const bu = computeBullaEvenness({ abundances: huge });

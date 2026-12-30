@@ -18,7 +18,7 @@ export function parseMcIntoshText(raw: string): Result<{ counts: number[] }> {
 }
 
 export function computeMcIntoshDiversity(input: { counts: number[] }): Result<{
-  uNorm: number; dominance: number; evenness: number; tableData: TableData;
+  uNorm: number | null; dominance: number; evenness: number; tableData: TableData;
 }> {
   const counts = input?.counts;
   if (!Array.isArray(counts) || counts.length < 2 || counts.some((v) => !Number.isFinite(v) || v < 0)) {
@@ -34,15 +34,20 @@ export function computeMcIntoshDiversity(input: { counts: number[] }): Result<{
   const totalN = scale * scaledTotal;
   if (!(totalN > 1)) return { ok: false, error: "Require >=2 positive taxa and total N > 1." };
   const uOverN = Math.sqrt(scaled.reduce((s, v) => { const p = v / scaledTotal; return s + p * p; }, 0));
-  const uNorm = scale * Math.sqrt(scaled.reduce((s, v) => s + v * v, 0));
+  const uScaled = Math.sqrt(scaled.reduce((s, v) => s + v * v, 0));
+  // True U can exceed the finite double range (e.g. two 1e308 weights);
+  // report null + the scaled form instead of failing the whole result,
+  // since D/E above are ratio-based and remain exact.
+  const uRaw = scale * uScaled;
+  const uNorm = Number.isFinite(uRaw) ? uRaw : null;
   const dominance = Math.min(1, Math.max(0, (1 - uOverN) / (1 - 1 / Math.sqrt(totalN))));
   const evenness = Math.min(1, Math.max(0, (1 - uOverN) / (1 - 1 / Math.sqrt(pos.length))));
   return finiteOk({ ok: true, uNorm, dominance, evenness, tableData: {
     columns: ["McIntosh Metric", "Value", "Notes"],
     rows: [
-      ["McIntosh D_Mc", dominance.toFixed(4), `N=${Number.isFinite(totalN) ? totalN.toFixed(1) : totalN.toExponential(2)}`],
+      ["McIntosh D_Mc", dominance.toFixed(4), `N=${Number.isFinite(totalN) ? totalN.toFixed(1) : `${scaledTotal.toFixed(3)}×${scale.toExponential(2)}`}`],
       ["Evenness E_Mc", evenness.toFixed(4), `S=${pos.length}`],
-      ["Euclidean Norm U", uNorm.toFixed(3), "sqrt(Σ n²)"],
+      ["Euclidean Norm U", uNorm === null ? `${uScaled.toFixed(3)}×${scale.toExponential(2)}` : uNorm.toFixed(3), uNorm === null ? "sqrt(Σ n²), exceeds finite range" : "sqrt(Σ n²)"],
     ],
   }});
 }
