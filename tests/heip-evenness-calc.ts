@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeHeipEvenness, parseHeipText } from "../src/stats/column/heip-evenness-calc";
+const p = parseHeipText("25 25 25 25");
+assert.equal(p.ok, true);
+const r = computeHeipEvenness(p);
+assert.equal(r.ok, true);
+assert.ok(Math.abs(r.heip - 1) < 1e-9);
+assert.ok(Math.abs(r.buzasGibson - 1) < 1e-9);
+assert.equal(parseHeipText("10 0").ok, false);
+console.log("ok   heip-evenness-calc tests passed");

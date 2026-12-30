@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeBrillouinDiversity, parseBrillouinText } from "../src/stats/column/brillouin-diversity-calc";
+const p = parseBrillouinText("10 10 10 10");
+assert.equal(p.ok, true);
+const r = computeBrillouinDiversity(p);
+assert.equal(r.ok, true);
+assert.equal(r.totalN, 40);
+assert.ok(Math.abs(r.evenness - 1) < 1e-9);
+assert.ok(r.hb > 1.2 && r.hb < 1.4);
+assert.equal(parseBrillouinText("10.5 20").ok, false);
+console.log("ok   brillouin-diversity-calc tests passed");

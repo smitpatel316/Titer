@@ -714,6 +714,10 @@ import { computeSimpsonEvenness } from "../stats/column/simpson-evenness-calc";
 import { computeManhattanDistance } from "../stats/column/manhattan-distance-calc";
 import { computeWgbsReadsNeeded, computeWgbsDupEff, computeWgbsLambdaQc } from "./wgbs-seq-depth-calc";
 import { computeTediRegimen, computeTediInfusionRate, computeTediFaucMic } from "./tedizolid-pk-dosing-calc";
+import { computeBrillouinDiversity } from "../stats/column/brillouin-diversity-calc";
+import { computeHeipEvenness } from "../stats/column/heip-evenness-calc";
+import { computeTabseqBetaGtMix, computeTabseqTetOxMix, computeTabseqProtectionQc } from "./tab-seq-5hmc-calc";
+import { computeMinoRegimen, computeMinoIvConc, computeMinoFaucMic } from "./minocycline-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2508,6 +2512,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "manhattan-distance-calc": { vecA: [1, 2, 3], vecB: [2, 4, 6] },
   "wgbs-seq-depth-calc": { mode: "wgbs-reads-needed", targetCov: 30 },
   "tedizolid-pk-dosing": { mode: "tedi-regimen", route: "iv" },
+  "brillouin-diversity-calc": { counts: [10, 10, 10, 10] },
+  "heip-evenness-calc": { counts: [25, 25, 25, 25] },
+  "tab-seq-5hmc-calc": { mode: "tabseq-beta-gt-mix", nSamples: 10 },
+  "minocycline-pk-dosing": { mode: "mino-regimen", indication: "standard" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4857,6 +4865,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "tedi-infusion-rate") return computeTediInfusionRate(input as never);
         if (mode === "tedi-fauc-mic") return computeTediFaucMic(input as never);
         return computeTediRegimen(input as never);
+      }
+      case "brillouin-diversity-calc": return computeBrillouinDiversity(input as never);
+      case "heip-evenness-calc": return computeHeipEvenness(input as never);
+      case "tab-seq-5hmc-calc": {
+        const mode = modeOf(input, ["tabseq-beta-gt-mix", "tabseq-tet-ox-mix", "tabseq-protection-qc"], "tabseq-beta-gt-mix");
+        if (mode === "tabseq-tet-ox-mix") return computeTabseqTetOxMix(input as never);
+        if (mode === "tabseq-protection-qc") return computeTabseqProtectionQc(input as never);
+        return computeTabseqBetaGtMix(input as never);
+      }
+      case "minocycline-pk-dosing": {
+        const mode = modeOf(input, ["mino-regimen", "mino-iv-conc", "mino-fauc-mic"], "mino-regimen");
+        if (mode === "mino-iv-conc") return computeMinoIvConc(input as never);
+        if (mode === "mino-fauc-mic") return computeMinoFaucMic(input as never);
+        return computeMinoRegimen(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

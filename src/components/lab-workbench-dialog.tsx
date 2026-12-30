@@ -554,6 +554,10 @@ import { SimpsonEvennessCalcPanel } from "./simpson-evenness-calc-panel";
 import { ManhattanDistanceCalcPanel } from "./manhattan-distance-calc-panel";
 import { WgbsSeqDepthDialog } from "./wgbs-seq-depth-dialog";
 import { TedizolidPkDosingDialog } from "./tedizolid-pk-dosing-dialog";
+import { BrillouinDiversityCalcPanel } from "./brillouin-diversity-calc-panel";
+import { HeipEvennessCalcPanel } from "./heip-evenness-calc-panel";
+import { TabSeq5hmcDialog } from "./tab-seq-5hmc-dialog";
+import { MinocyclinePkDosingDialog } from "./minocycline-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1282,6 +1286,10 @@ export function LabWorkbenchDialog({
         return <SimpsonEvennessCalcPanel onCreateTable={createTable("Simpson Evenness")} />;
       case "manhattan-distance-calc":
         return <ManhattanDistanceCalcPanel onCreateTable={createTable("Manhattan Distance")} />;
+      case "brillouin-diversity-calc":
+        return <BrillouinDiversityCalcPanel onCreateTable={createTable("Brillouin Diversity")} />;
+      case "heip-evenness-calc":
+        return <HeipEvennessCalcPanel onCreateTable={createTable("Heip Evenness")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3172,6 +3180,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "tedizolid-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Tedizolid PK")}
+      />
+      <TabSeq5hmcDialog
+        open={openDialogId === "tab-seq-5hmc-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("TAB-seq 5hmC")}
+      />
+      <MinocyclinePkDosingDialog
+        open={openDialogId === "minocycline-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Minocycline PK")}
       />
     </>
   );

@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeMinoFaucMic, computeMinoIvConc, computeMinoRegimen } from "../src/lib/minocycline-pk-dosing-calc";
+const r = computeMinoRegimen({ indication: "acinetobacter" });
+assert.equal(r.ok, true);
+assert.equal(r.dailyMg, 400);
+const i = computeMinoIvConc({ doseMg: 100, volumeMl: 500, durationMin: 60 });
+assert.equal(i.ok, true);
+assert.ok(Math.abs(i.concMgMl - 0.2) < 1e-9);
+const f = computeMinoFaucMic({ dailyMg: 200, micMgL: 0.5, clearanceLh: 3.1, fu: 0.24 });
+assert.equal(f.ok, true);
+assert.equal(f.targetMet, true);
+console.log("ok   minocycline-pk-dosing-calc tests passed");
