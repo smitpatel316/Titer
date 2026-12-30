@@ -12,6 +12,9 @@ export function computeTeicoLoadingDose(input: { weightKg: number; mgPerKg?: num
 }
 export function computeTeicoTroughTarget(input: { cminMgL: number; indication?: "standard" | "deep" }): Result<{ status: string; targetMin: number; tableData: TableData }> {
   const cmin = input?.cminMgL; const ind = input?.indication ?? "standard";
+  // Sweep196: an indication typo must not silently use the standard
+  // 15 mg/L target instead of the deep-infection 20 mg/L target.
+  if (ind !== "standard" && ind !== "deep") return { ok: false, error: `Unknown indication "${String(ind)}".` };
   if (!Number.isFinite(cmin) || cmin < 0) return { ok: false, error: "Trough must be finite and >= 0 mg/L." };
   const targetMin = ind === "deep" ? 20 : 15;
   const status = cmin > 60 ? "Toxic (>60 mg/L)" : cmin >= targetMin ? "Therapeutic" : "Subtherapeutic";
