@@ -9,7 +9,9 @@ export function computeInhWeightDose(input: { weightKg?: number; schedule?: stri
   const sched = input?.schedule ?? "daily";
   if (!Number.isFinite(wt) || wt < 20 || wt > 200) return { ok: false, error: "Weight must be finite in [20, 200] kg." };
   if (sched !== "daily" && sched !== "tiw") return { ok: false, error: "Unknown schedule: must be 'daily' or 'tiw'." };
-  const doseMg = sched === "daily" ? Math.min(300, Math.round(wt * 5)) : Math.min(900, Math.round(wt * 15));
+  // Round to a dispensable 50 mg step (100/300 mg tablets) before caps;
+  // exact mg/kg gave fractional-tablet doses (e.g. 165 mg, 495 mg).
+  const doseMg = sched === "daily" ? Math.min(300, Math.round((wt * 5) / 50) * 50) : Math.min(900, Math.round((wt * 15) / 50) * 50);
   return finiteOk({ ok: true, doseMg, schedule: sched, tableData: { columns: ["Isoniazid Dosing", "Value"], rows: [["Weight (kg)", wt.toFixed(1)], ["Schedule", sched], ["Dose (capped)", `${doseMg} mg`]] } });
 }
 

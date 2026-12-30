@@ -18,19 +18,20 @@ export function computeYuleY(input: { a: number; b: number; c: number; d: number
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c, d." };
   }
-  const p = Math.sqrt(a * d);
-  const q = Math.sqrt(b * c);
-  const denom = p + q;
-  if (denom <= 0) return { ok: false, error: "Require sqrt(a*d) + sqrt(b*c) > 0." };
-  const yuleY = Math.max(-1, Math.min(1, (p - q) / denom));
-  const oddsRatio = b * c > 0 ? (a * d) / (b * c) : null;
+  const p = Math.sqrt(a) * Math.sqrt(d);
+  const q = Math.sqrt(b) * Math.sqrt(c);
+  const mx = Math.max(p, q);
+  if (mx <= 0) return { ok: false, error: "Require sqrt(a*d) + sqrt(b*c) > 0." };
+  const yuleY = Math.max(-1, Math.min(1, (p / mx - q / mx) / (p / mx + q / mx)));
+  const orRaw = q > 0 ? (p / q) * (p / q) : null;
+  const oddsRatio = orRaw !== null && Number.isFinite(orRaw) ? orRaw : null;
   return finiteOk({
     ok: true, yuleY, oddsRatio,
     tableData: {
       columns: ["Yule's Y Metric", "Value", "Notes"],
       rows: [
         ["Yule's Y colligation", yuleY.toFixed(4), "(sqrt(ad) - sqrt(bc)) / (sqrt(ad) + sqrt(bc))"],
-        ["Odds ratio (ad/bc)", oddsRatio === null ? "Infinity" : oddsRatio.toFixed(4), "Undefined if b*c = 0"],
+        ["Odds ratio (ad/bc)", oddsRatio === null ? "Inf (b*c = 0 or overflow)" : oddsRatio.toFixed(4), "Undefined if b*c = 0"],
         ["2x2 Counts (a,b,c,d)", `${a}, ${b}, ${c}, ${d}`, "Cell counts"],
       ],
     },

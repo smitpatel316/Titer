@@ -4,7 +4,7 @@ const d = computeRpnRegimen({ regimen: "3hp" });
 assert.equal(d.ok, true); assert.equal(d.doseMg, 900);
 assert.equal(computeRpnRegimen({ regimen: "typo" }).ok, false);
 const m = computeRpnMealCheck({ meal: "high_fat" });
-assert.equal(m.ok, true); assert.ok(m.relBioavail > 1.5);
+assert.equal(m.ok, true); assert.ok(m.relBioavail > 1.4 && m.relBioavail < 1.6);
 assert.equal(computeRpnMealCheck({ meal: "bad" }).ok, false);
 const l = computeRpnLftGate({ altUln: 1.2, tbiliMgDl: 0.8 });
 assert.equal(l.ok, true); assert.ok(l.status.startsWith("CONTINUE"));

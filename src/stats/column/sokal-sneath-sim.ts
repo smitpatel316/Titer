@@ -18,9 +18,9 @@ export function computeSokalSneath(input: { a: number; b: number; c: number }): 
   if (![a, b, c].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c." };
   }
-  const denom = a + 2 * (b + c);
-  if (denom <= 0) return { ok: false, error: "At least one of a, b, c must be > 0." };
-  const ssSim = a / denom;
+  const m = Math.max(a, b, c);
+  if (m <= 0) return { ok: false, error: "At least one of a, b, c must be > 0." };
+  const ssSim = (a / m) / (a / m + 2 * (b / m + c / m));
   const ssDist = 1 - ssSim;
   return finiteOk({
     ok: true, ssSim, ssDist,

@@ -26,6 +26,6 @@ export function computeRbtCbcGate(input: { ancCells?: number; pltK?: number }): 
 export function computeRbtPeakTdm(input: { peakUgMl?: number }): Result<{ peakUgMl: number; status: string; tableData: TableData }> {
   const p = input?.peakUgMl ?? 0.6;
   if (!Number.isFinite(p) || p <= 0 || p > 10) return { ok: false, error: "Peak concentration must be finite in (0, 10] µg/mL." };
-  const status = p < 0.45 ? "LOW (<0.45 µg/mL)" : p <= 0.9 ? "TARGET (0.45-0.9 µg/mL)" : "HIGH (>0.9 µg/mL; uveitis/cytopenia risk)";
+  const status = p < 0.3 ? "LOW (<0.3 µg/mL)" : p <= 0.9 ? "TARGET (0.3-0.9 µg/mL)" : "HIGH (>0.9 µg/mL; uveitis/cytopenia risk)";
   return finiteOk({ ok: true, peakUgMl: p, status, tableData: { columns: ["Rifabutin Peak TDM", "Value"], rows: [["Peak (µg/mL)", p.toFixed(2)], ["Status", status]] } });
 }

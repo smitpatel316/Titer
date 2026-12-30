@@ -18,13 +18,15 @@ export function computeYuleQ(input: { a: number; b: number; c: number; d: number
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c, d." };
   }
-  const ad = a * d; const bc = b * c;
-  const denom = ad + bc;
-  if (!Number.isFinite(denom) || denom <= 0) {
+  const p = Math.sqrt(a) * Math.sqrt(d);
+  const q = Math.sqrt(b) * Math.sqrt(c);
+  if (p <= 0 && q <= 0) {
     return { ok: false, error: "Degenerate 2x2 table (ad + bc = 0)." };
   }
-  const yuleQ = (ad - bc) / denom;
-  const oddsRatioText = bc === 0 ? "Inf (zero discordant product)" : (ad / bc).toFixed(4);
+  const t = Math.min(p, q) / Math.max(p, q);
+  const yuleQ = (p >= q ? 1 : -1) * ((1 - t * t) / (1 + t * t));
+  const orRaw = q === 0 ? null : (p / q) * (p / q);
+  const oddsRatioText = orRaw === null ? "Inf (zero discordant product)" : Number.isFinite(orRaw) ? orRaw.toFixed(4) : ">1e308 (overflow)";
   return finiteOk({
     ok: true, yuleQ, oddsRatioText,
     tableData: {

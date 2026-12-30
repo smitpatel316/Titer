@@ -4,14 +4,19 @@ import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 
-export function computeRpnRegimen(input: { regimen?: string }): Result<{ doseMg: number; schedule: string; tableData: TableData }> {
+export function computeRpnRegimen(input: { regimen?: string; weightKg?: number }): Result<{ doseMg: number; schedule: string; tableData: TableData }> {
   const reg = input?.regimen ?? "3hp";
+  const wt = input?.weightKg ?? 60;
   if (reg !== "3hp" && reg !== "daily_1200") {
     return { ok: false, error: "Unknown regimen: must be '3hp' or 'daily_1200'." };
   }
-  const doseMg = reg === "3hp" ? 900 : 1200;
-  const schedule = reg === "3hp" ? "3HP: 900 mg once weekly x 12 weeks" : "4-month HPMZ: 1200 mg once daily";
-  return finiteOk({ ok: true, doseMg, schedule, tableData: { columns: ["Rifapentine Regimen", "Value"], rows: [["Regimen", reg], ["Dose", `${doseMg} mg`], ["Schedule", schedule]] } });
+  if (!Number.isFinite(wt) || wt < 10 || wt > 200) return { ok: false, error: "Weight must be finite in [10, 200] kg (3HP bands start at 10 kg)." };
+  // 3HP rifapentine is weight-banded (CDC): flat 900 mg overdoses
+  // everyone under 50 kg. 4-month HPMZ 1200 mg was studied at >=40 kg.
+  if (reg === "daily_1200" && wt < 40) return { ok: false, error: "4-month HPMZ rifapentine 1200 mg daily is for weight >= 40 kg." };
+  const doseMg = reg === "daily_1200" ? 1200 : wt >= 50 ? 900 : wt > 32 ? 750 : wt > 25 ? 600 : wt > 14 ? 450 : 300;
+  const schedule = reg === "3hp" ? `3HP: ${doseMg} mg once weekly x 12 weeks (weight band)` : "4-month HPMZ: 1200 mg once daily (>=40 kg)";
+  return finiteOk({ ok: true, doseMg, schedule, tableData: { columns: ["Rifapentine Regimen", "Value"], rows: [["Regimen", reg], ["Weight (kg)", wt.toFixed(1)], ["Dose", `${doseMg} mg`], ["Schedule", schedule]] } });
 }
 
 export function computeRpnMealCheck(input: { meal?: string }): Result<{ meal: string; relBioavail: number; guidance: string; tableData: TableData }> {
@@ -19,7 +24,9 @@ export function computeRpnMealCheck(input: { meal?: string }): Result<{ meal: st
   if (meal !== "high_fat" && meal !== "low_fat" && meal !== "fasted") {
     return { ok: false, error: "Unknown meal: must be 'high_fat', 'low_fat', or 'fasted'." };
   }
-  const relBioavail = meal === "high_fat" ? 1.85 : meal === "low_fat" ? 1.45 : 1.0;
+  // FDA label: high-fat meal raises AUC 40-50% (midpoint 1.45x);
+  // low-fat/high-carb breakfast raised AUC 51% (1.51x) vs fasted.
+  const relBioavail = meal === "high_fat" ? 1.45 : meal === "low_fat" ? 1.51 : 1.0;
   const guidance = meal === "fasted" ? "SUBOPTIMAL (take with food to boost AUC)" : "OPTIMAL (food-enhanced absorption)";
   return finiteOk({ ok: true, meal, relBioavail, guidance, tableData: { columns: ["Rifapentine Meal Check", "Value"], rows: [["Meal state", meal], ["Relative AUC", `${relBioavail.toFixed(2)}×`], ["Guidance", guidance]] } });
 }
