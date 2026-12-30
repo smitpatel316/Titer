@@ -838,6 +838,10 @@ import { computeSimpsonBeta } from "../stats/column/simpson-beta-div";
 import { computeAnderbergDissim } from "../stats/column/anderberg-dissim";
 import { computeGroRunonMix, computeGroBrduQc, computeGroStrandQc } from "./gro-seq-runon-qc-calc";
 import { computeRifWeightDose, computeRifPeakTdm, computeRifDdiGate } from "./rifampin-tb-pk-dosing-calc";
+import { computeForbesAssoc } from "../stats/column/forbes-assoc-index";
+import { computeSokalSneath4 } from "../stats/column/sokal-sneath4-sim";
+import { computeTts4suMix, computeTtsCaptureQc, computeTtsIntronQc } from "./tt-seq-labeling-qc-calc";
+import { computeStmWeightDose, computeStmRenalGate, computeStmOtoGate } from "./streptomycin-tb-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2756,6 +2760,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "anderberg-dissim": { a: 12, b: 2, c: 2 },
   "gro-seq-runon-qc": { mode: "gro-runon-mix", nSamples: 4 },
   "rifampin-tb-pk-dosing": { mode: "rif-weight-dose", weightKg: 60 },
+  "forbes-assoc-index": { a: 12, b: 4, c: 4, d: 20 },
+  "sokal-sneath4-sim": { a: 9, b: 1, c: 1, d: 9 },
+  "tt-seq-labeling-qc": { mode: "tts-4su-mix", nSamples: 4 },
+  "streptomycin-tb-pk-dosing": { mode: "stm-weight-dose", weightKg: 60 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5539,6 +5547,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "rif-peak-tdm") return computeRifPeakTdm(input as never);
         if (mode === "rif-ddi-gate") return computeRifDdiGate(input as never);
         return computeRifWeightDose(input as never);
+      }
+      case "forbes-assoc-index": return computeForbesAssoc(input as never);
+      case "sokal-sneath4-sim": return computeSokalSneath4(input as never);
+      case "tt-seq-labeling-qc": {
+        const mode = modeOf(input, ["tts-4su-mix", "tts-capture-qc", "tts-intron-qc"], "tts-4su-mix");
+        if (mode === "tts-capture-qc") return computeTtsCaptureQc(input as never);
+        if (mode === "tts-intron-qc") return computeTtsIntronQc(input as never);
+        return computeTts4suMix(input as never);
+      }
+      case "streptomycin-tb-pk-dosing": {
+        const mode = modeOf(input, ["stm-weight-dose", "stm-renal-gate", "stm-oto-gate"], "stm-weight-dose");
+        if (mode === "stm-renal-gate") return computeStmRenalGate(input as never);
+        if (mode === "stm-oto-gate") return computeStmOtoGate(input as never);
+        return computeStmWeightDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
