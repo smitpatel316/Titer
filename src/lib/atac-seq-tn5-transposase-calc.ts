@@ -27,8 +27,9 @@ export function computeNucleiCountScale(input: {
   const stockNucleiPerUl = input?.stockNucleiPerUl;
   const finalVolUl = input?.finalVolUl ?? 50;
   const replicates = input?.replicates ?? 1;
-  if ([targetNuclei, stockNucleiPerUl, finalVolUl, replicates].some((v) => !Number.isFinite(v) || v <= 0)) {
-    return { ok: false, error: "Target nuclei, stock density, final volume, and replicates must be > 0." };
+  if ([targetNuclei, stockNucleiPerUl, finalVolUl, replicates].some((v) => !Number.isFinite(v) || v <= 0) ||
+      !Number.isInteger(replicates)) {
+    return { ok: false, error: "Target nuclei, stock density, and final volume must be > 0; replicates must be a positive integer." };
   }
   const stockVolUl = targetNuclei / stockNucleiPerUl;
   if (stockVolUl > finalVolUl) {
@@ -36,6 +37,9 @@ export function computeNucleiCountScale(input: {
   }
   const bufferVolUl = finalVolUl - stockVolUl;
   const totalNuclei = targetNuclei * replicates;
+  if (!Number.isFinite(stockVolUl) || !Number.isFinite(totalNuclei)) {
+    return { ok: false, error: "Nuclei scaling is not finite (overflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["ATAC-seq Nuclei Input", "Value"],
@@ -68,7 +72,7 @@ export function computeTn5TagmentationMix(input: {
   const overagePct = input?.overagePct ?? 10;
   const rxnVolUl = input?.rxnVolUl ?? 50;
   const tn5PerRxnUl = input?.tn5PerRxnUl ?? 2.5;
-  if (!Number.isFinite(samples) || samples < 1 || !Number.isFinite(overagePct) || overagePct < 0 || overagePct > 100 ||
+  if (!Number.isInteger(samples) || samples < 1 || !Number.isFinite(overagePct) || overagePct < 0 || overagePct > 100 ||
       !Number.isFinite(rxnVolUl) || rxnVolUl <= 0 || !Number.isFinite(tn5PerRxnUl) || tn5PerRxnUl <= 0 || tn5PerRxnUl >= rxnVolUl / 2) {
     return { ok: false, error: "Require samples >= 1, overage 0–100%, and valid Tn5/reaction volumes." };
   }
@@ -77,6 +81,9 @@ export function computeTn5TagmentationMix(input: {
   const tn5EnzymeUl = effectiveSamples * tn5PerRxnUl;
   const totalMixUl = effectiveSamples * rxnVolUl;
   const nucleaseFreeWaterUl = totalMixUl - tdBufferUl - tn5EnzymeUl;
+  if (![effectiveSamples, tdBufferUl, tn5EnzymeUl, nucleaseFreeWaterUl, totalMixUl].every(Number.isFinite)) {
+    return { ok: false, error: "Tn5 mix is not finite (overflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["Tn5 Tagmentation Master Mix", "Value"],

@@ -78,7 +78,7 @@ export function computeCoxStuartTrendSign(input: {
     rows: [
       ["Series Length / Pairs", `${n} / ${nPairs}`, `Lag c = ${c}`],
       ["Signs (+ / − / tied)", `${nPlus} / ${nMinus} / ${nTies}`, `Effective m = ${mEffective}`],
-      ["Exact Two-Sided p-value", pValue.toFixed(5), direction],
+      ["Exact Two-Sided p-value", pValue < 0.00001 ? "<0.00001" : pValue.toFixed(5), direction],
     ],
   };
 

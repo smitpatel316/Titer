@@ -1,6 +1,6 @@
 // Bartels rank version of von Neumann's ratio test for randomness (Roadmap S2-287).
 import type { TableData } from "../../store/types";
-import { normalCdf } from "../distributions";
+import { regularizedIncompleteGammaQ } from "../distributions";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -75,7 +75,8 @@ export function computeBartelsRankRandomness(input: {
   const rvn = nm / denom;
   const varRvn = (4 * (n - 2) * (5 * n * n - 2 * n - 9)) / (5 * n * (n + 1) * (n - 1) * (n - 1));
   const zStat = (rvn - 2) / Math.sqrt(varRvn);
-  const pValue = 2 * (1 - normalCdf(Math.abs(zStat)));
+  // Upper-tail form: 2*(1-Phi(|z|)) cancels to exact 0 for |z| >~ 8.3.
+  const pValue = Math.min(1, regularizedIncompleteGammaQ(0.5, (zStat * zStat) / 2));
   const direction = pValue >= 0.05 ? "Random (H₀ retained)" : rvn < 2 ? "Trend / positive autocorr." : "Systematic oscillation";
 
   const tableData: TableData = {
@@ -84,7 +85,7 @@ export function computeBartelsRankRandomness(input: {
       ["Sequence Length (n)", `${n}`, "Midrank ties"],
       ["NM / RVN Ratio", `${nm.toFixed(2)} / ${rvn.toFixed(4)}`, "H₀ center = 2.0"],
       ["Standardized z-statistic", zStat.toFixed(4), `SD = ${Math.sqrt(varRvn).toFixed(4)}`],
-      ["Two-sided p-value", pValue.toFixed(5), direction],
+      ["Two-sided p-value", pValue < 0.00001 ? "<0.00001" : pValue.toFixed(5), direction],
     ],
   };
 

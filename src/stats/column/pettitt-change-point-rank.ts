@@ -83,7 +83,7 @@ export function computePettittChangePointRank(input: {
       ["Series Length (n)", `${n}`, "Nonparametric U_t scan"],
       ["K_T = max|U_t|", `${kT}`, `Signed U(t*) = ${uAtStar}`],
       ["Change-Point Index t*", `${tStar} (1-based)`, `Between obs ${tStar} and ${tStar + 1}`],
-      ["Asymptotic p-value", pValue.toFixed(5), shiftDirection],
+      ["Asymptotic p-value", pValue < 0.00001 ? "<0.00001" : pValue.toFixed(5), shiftDirection],
     ],
   };
 
