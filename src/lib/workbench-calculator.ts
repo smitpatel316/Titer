@@ -802,6 +802,10 @@ import { computeBrayCurtis } from "../stats/column/bray-curtis-dissim";
 import { computeSorensenBeta } from "../stats/column/sorensen-beta-turn";
 import { computeExoDigestMix, computeExoPeakRatio, computeExoBgQc } from "./chip-exo-peak-calc";
 import { computeKanWeightDose, computeKanRenalGate, computeKanPeakTdm } from "./kanamycin-tb-pk-dosing-calc";
+import { computeDiceDistance } from "../stats/column/dice-distance-calc";
+import { computeGowerDist } from "../stats/column/gowers-distance-calc";
+import { computeDamDpniMix, computeDamLog2Ratio, computeDamGatcQc } from "./damid-seq-enrich-calc";
+import { computePasPacketDose, computePasRenalGate, computePasTshGiGate } from "./pas-tb-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2684,6 +2688,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "sorensen-beta-turn": { sharedA: 10, uniqueB: 4, uniqueC: 2 },
   "chip-exo-peak-calc": { mode: "exo-digest-mix", nSamples: 4 },
   "kanamycin-tb-pk-dosing": { mode: "kan-weight-dose", weightKg: 60 },
+  "dice-distance-calc": { sharedA: 10, uniqueB: 2, uniqueC: 4 },
+  "gowers-distance-calc": { groupA: [10, 20, 30], groupB: [12, 24, 25], ranges: [20, 40, 50] },
+  "damid-seq-enrich-calc": { mode: "dam-dpni-mix", nSamples: 4 },
+  "pas-tb-pk-dosing": { mode: "pas-packet-dose", weightKg: 60 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5341,6 +5349,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "kan-renal-gate") return computeKanRenalGate(input as never);
         if (mode === "kan-peak-tdm") return computeKanPeakTdm(input as never);
         return computeKanWeightDose(input as never);
+      }
+      case "dice-distance-calc": return computeDiceDistance(input as never);
+      case "gowers-distance-calc": return computeGowerDist(input as never);
+      case "damid-seq-enrich-calc": {
+        const mode = modeOf(input, ["dam-dpni-mix", "dam-log2-ratio", "dam-gatc-qc"], "dam-dpni-mix");
+        if (mode === "dam-log2-ratio") return computeDamLog2Ratio(input as never);
+        if (mode === "dam-gatc-qc") return computeDamGatcQc(input as never);
+        return computeDamDpniMix(input as never);
+      }
+      case "pas-tb-pk-dosing": {
+        const mode = modeOf(input, ["pas-packet-dose", "pas-renal-gate", "pas-tsh-gi-gate"], "pas-packet-dose");
+        if (mode === "pas-renal-gate") return computePasRenalGate(input as never);
+        if (mode === "pas-tsh-gi-gate") return computePasTshGiGate(input as never);
+        return computePasPacketDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

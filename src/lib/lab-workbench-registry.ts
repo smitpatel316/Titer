@@ -6194,6 +6194,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Kanamycin 15 mg/kg MDR-TB IM/IV dosing, CrCl interval, and peak TDM (35-45 µg/mL).",
     keywords: ["kanamycin", "mdr-tb", "crcl", "tdm", "ototoxicity", "pk"],
   },
+  {
+    id: "dice-distance-calc",
+    title: "Dice Distance",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Dice (Sørensen presence-absence) distance (b+c)/(2a+b+c) and similarity.",
+    keywords: ["dice", "sorensen", "presence-absence", "distance", "similarity"],
+  },
+  {
+    id: "gowers-distance-calc",
+    title: "Gower Dissimilarity",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Gower range-normalized dissimilarity across quantitative features.",
+    keywords: ["gower", "dissimilarity", "range", "distance", "multivariate"],
+  },
+  {
+    id: "damid-seq-enrich-calc",
+    title: "DamID-seq Enrichment",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "DamID DpnI digest mix, Dam/Dam-only log2 ratio, and GATC coverage QC.",
+    keywords: ["damid", "dpni", "gatc", "chromatin", "enrichment", "qc"],
+  },
+  {
+    id: "pas-tb-pk-dosing",
+    title: "PAS TB PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "p-Aminosalicylic acid 4 g packet dosing, CrCl caution, and TSH/GI gate.",
+    keywords: ["pas", "aminosalicylic", "mdr-tb", "crcl", "tsh", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
