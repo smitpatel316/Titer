@@ -438,6 +438,10 @@ import { KlotzNormalScoresScalePanel } from "./klotz-normal-scores-scale-panel";
 import { ClsiEp30CommutableCalPanel } from "./clsi-ep30-commutable-cal-panel";
 import { DnaFootprintingDnaseDialog } from "./dna-footprinting-dnase-dialog";
 import { SirolimusEverolimusPkDialog } from "./sirolimus-everolimus-pk-dialog";
+import { SpearmanFootruleRankPanel } from "./spearman-footrule-rank-panel";
+import { ClsiEp29TraceabilityPanel } from "./clsi-ep29-traceability-panel";
+import { CrisprPrimePegRnaDialog } from "./crispr-prime-peg-rna-dialog";
+import { VoriconazoleCyp2c19PkDialog } from "./voriconazole-cyp2c19-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1050,6 +1054,10 @@ export function LabWorkbenchDialog({
         return <KlotzNormalScoresScalePanel onCreateTable={createTable("Klotz Scale")} />;
       case "clsi-ep30-commutable-cal":
         return <ClsiEp30CommutableCalPanel onCreateTable={createTable("CLSI EP30 Calibrator")} />;
+      case "spearman-footrule-rank":
+        return <SpearmanFootruleRankPanel onCreateTable={createTable("Spearman Footrule")} />;
+      case "clsi-ep29-traceability":
+        return <ClsiEp29TraceabilityPanel onCreateTable={createTable("CLSI EP29 Uncertainty")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2650,6 +2658,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "sirolimus-everolimus-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("mTOR Inhibitor PK")}
+      />
+      <CrisprPrimePegRnaDialog
+        open={openDialogId === "crispr-prime-peg-rna-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Prime Editing pegRNA")}
+      />
+      <VoriconazoleCyp2c19PkDialog
+        open={openDialogId === "voriconazole-cyp2c19-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Voriconazole PK")}
       />
     </>
   );
