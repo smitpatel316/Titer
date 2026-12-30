@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeTediFaucMic, computeTediInfusionRate, computeTediRegimen } from "../src/lib/tedizolid-pk-dosing-calc";
+const r = computeTediRegimen({ route: "po" });
+assert.equal(r.ok, true);
+assert.equal(r.totalMg, 1200);
+const i = computeTediInfusionRate({ doseMg: 200, volumeMl: 250, durationMin: 60 });
+assert.equal(i.ok, true);
+assert.ok(Math.abs(i.rateMlHr - 250) < 1e-9);
+const f = computeTediFaucMic({ dailyMg: 200, micMgL: 0.5, clearanceLh: 6.7, fu: 0.15 });
+assert.equal(f.ok, true);
+assert.equal(f.targetMet, true);
+console.log("ok   tedizolid-pk-dosing-calc tests passed");

@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeManhattanDistance, parseManhattanText } from "../src/stats/column/manhattan-distance-calc";
+const p = parseManhattanText("1 2 3\n2 4 6");
+assert.equal(p.ok, true);
+const r = computeManhattanDistance(p);
+assert.equal(r.ok, true);
+assert.equal(r.manhattan, 6);
+assert.equal(r.mad, 2);
+assert.ok(Math.abs(r.normalized - 6 / 18) < 1e-9);
+assert.equal(parseManhattanText("1 2\n1 2 3").ok, false);
+console.log("ok   manhattan-distance-calc tests passed");

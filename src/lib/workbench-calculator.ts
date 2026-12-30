@@ -710,6 +710,10 @@ import { computeOchiaiSimilarity } from "../stats/column/ochiai-similarity-index
 import { computeKulczynskiSimilarity } from "../stats/column/kulczynski-similarity-calc";
 import { computeRrbsMspiDigest, computeRrbsSizeWindow, computeRrbsBsQc } from "./rrbs-seq-digest-calc";
 import { computeTigeRegimen, computeTigeInfusionRate, computeTigeFaucMic } from "./tigecycline-pk-dosing-calc";
+import { computeSimpsonEvenness } from "../stats/column/simpson-evenness-calc";
+import { computeManhattanDistance } from "../stats/column/manhattan-distance-calc";
+import { computeWgbsReadsNeeded, computeWgbsDupEff, computeWgbsLambdaQc } from "./wgbs-seq-depth-calc";
+import { computeTediRegimen, computeTediInfusionRate, computeTediFaucMic } from "./tedizolid-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2500,6 +2504,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "kulczynski-similarity-calc": { sampleA: [10, 20, 0], sampleB: [10, 10, 20] },
   "rrbs-seq-digest-calc": { mode: "rrbs-mspi-digest", dnaNg: 1000 },
   "tigecycline-pk-dosing": { mode: "tige-regimen", modeName: "standard" },
+  "simpson-evenness-calc": { counts: [25, 25, 25, 25] },
+  "manhattan-distance-calc": { vecA: [1, 2, 3], vecB: [2, 4, 6] },
+  "wgbs-seq-depth-calc": { mode: "wgbs-reads-needed", targetCov: 30 },
+  "tedizolid-pk-dosing": { mode: "tedi-regimen", route: "iv" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4835,6 +4843,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "tige-infusion-rate") return computeTigeInfusionRate(input as never);
         if (mode === "tige-fauc-mic") return computeTigeFaucMic(input as never);
         return computeTigeRegimen(input as never);
+      }
+      case "simpson-evenness-calc": return computeSimpsonEvenness(input as never);
+      case "manhattan-distance-calc": return computeManhattanDistance(input as never);
+      case "wgbs-seq-depth-calc": {
+        const mode = modeOf(input, ["wgbs-reads-needed", "wgbs-dup-eff", "wgbs-lambda-qc"], "wgbs-reads-needed");
+        if (mode === "wgbs-dup-eff") return computeWgbsDupEff(input as never);
+        if (mode === "wgbs-lambda-qc") return computeWgbsLambdaQc(input as never);
+        return computeWgbsReadsNeeded(input as never);
+      }
+      case "tedizolid-pk-dosing": {
+        const mode = modeOf(input, ["tedi-regimen", "tedi-infusion-rate", "tedi-fauc-mic"], "tedi-regimen");
+        if (mode === "tedi-infusion-rate") return computeTediInfusionRate(input as never);
+        if (mode === "tedi-fauc-mic") return computeTediFaucMic(input as never);
+        return computeTediRegimen(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
