@@ -726,6 +726,10 @@ import { computeRarefactionRichness } from "../stats/column/rarefaction-expected
 import { computeJackknife1Richness } from "../stats/column/jackknife1-richness-est";
 import { computeEclipUv254, computeEclipInputSplit, computeEclipEnrichFc } from "./eclip-seq-input-calc";
 import { computeNitroRegimen, computeNitroCrclGate, computeNitroUrineMic } from "./nitrofurantoin-renal-pk-calc";
+import { computeFisherAlpha } from "../stats/column/fisher-alpha-diversity";
+import { computeChao2Richness } from "../stats/column/chao2-incidence-richness";
+import { computeIclipUv254, computeIclipL3Ligation, computeIclipCircQc } from "./iclip-seq-cdna-calc";
+import { computeFosfoRegimen, computeFosfoRenalGate, computeFosfoUrineMic } from "./fosfomycin-uti-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2532,6 +2536,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "jackknife1-richness-est": { counts: [1, 1, 2, 5, 10], nSamples: 10 },
   "eclip-seq-input-calc": { mode: "eclip-uv-254", targetMjCm2: 400 },
   "nitrofurantoin-renal-pk": { mode: "nitro-regimen", formulation: "macrobid" },
+  "fisher-alpha-diversity": { counts: [40, 20, 10, 5, 3, 2] },
+  "chao2-incidence-richness": { sObs: 20, q1: 6, q2: 2, nSamples: 10 },
+  "iclip-seq-cdna-calc": { mode: "iclip-uv-254", targetMjCm2: 150 },
+  "fosfomycin-uti-pk": { mode: "fosfo-regimen", regimen: "oral_single" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4923,6 +4931,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "nitro-crcl-gate") return computeNitroCrclGate(input as never);
         if (mode === "nitro-urine-mic") return computeNitroUrineMic(input as never);
         return computeNitroRegimen(input as never);
+      }
+      case "fisher-alpha-diversity": return computeFisherAlpha(input as never);
+      case "chao2-incidence-richness": return computeChao2Richness(input as never);
+      case "iclip-seq-cdna-calc": {
+        const mode = modeOf(input, ["iclip-uv-254", "iclip-l3-ligation", "iclip-circ-qc"], "iclip-uv-254");
+        if (mode === "iclip-l3-ligation") return computeIclipL3Ligation(input as never);
+        if (mode === "iclip-circ-qc") return computeIclipCircQc(input as never);
+        return computeIclipUv254(input as never);
+      }
+      case "fosfomycin-uti-pk": {
+        const mode = modeOf(input, ["fosfo-regimen", "fosfo-renal-gate", "fosfo-urine-mic"], "fosfo-regimen");
+        if (mode === "fosfo-renal-gate") return computeFosfoRenalGate(input as never);
+        if (mode === "fosfo-urine-mic") return computeFosfoUrineMic(input as never);
+        return computeFosfoRegimen(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
