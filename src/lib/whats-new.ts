@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.43.0",
+    title: "Titer 2.43.0 \u2014 Scientific Workbench grows to 572 tools (Batches 128-154)",
+    items: [
+      "The Scientific Workbench hub of 572 tools adds 108 new calculators across Batches 128-154 (Roadmap v26-v34) \u2014 rank/randomness/change-point and resistant scale tests, power and non-inferiority sizing; CLSI EP07/EP09/EP10/EP14/EP15/EP21/EP23-EP30/EP32/EP34/EP35/EP37 method-evaluation and traceability tools; siRNA, CHO, ATAC, comet, Southern/Northern, EMSA, ribosome-profiling, single-cell multiplet, yeast tetrad, phage lambda, DNA footprinting and prime-editing pegRNA planning; and a pharmacokinetics suite (hepatic, renal/dialysis, biliary, brain Kp,uu, vancomycin, aminoglycoside, digoxin, phenytoin, lithium, carbamazepine, valproate, tacrolimus, cyclosporine, theophylline, methotrexate, heparin, warfarin, sirolimus/everolimus) \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 190 and Sweep 194 audit fixes ride along: DerSimonian-Laird tau2 no longer doubles when one study dominates, EP09 uses exact-t intervals, EP24 undefined likelihood ratios report n/a instead of Infinity, and every Batch 128-154 calculator now fails loudly instead of reporting success with NaN or Infinity at extreme magnitudes.",
+    ],
+  },
+  {
     version: "2.42.0",
     title: "Titer 2.42.0 \u2014 Scientific Workbench grows to 464 tools (Batches 124-127)",
     items: [

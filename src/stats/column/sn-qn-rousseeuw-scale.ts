@@ -1,5 +1,6 @@
 // Rousseeuw & Croux (1993) 50%-breakdown scale estimators S_n and Q_n (Roadmap S2-313).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -19,7 +20,7 @@ export function parseRousseeuwSeriesText(raw: string): Result<{ values: number[]
     }
     values.push(n);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 function lowMedian(sorted: number[]): number {
@@ -97,5 +98,5 @@ export function computeSnQnRousseeuwScale(input: {
     ],
   };
 
-  return { ok: true, n, sd, madNorm, sn, qn, tableData };
+  return finiteOk({ ok: true, n, sd, madNorm, sn, qn, tableData });
 }

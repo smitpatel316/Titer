@@ -1,6 +1,7 @@
 // CLSI EP25 reagent shelf-life stability OLS drift & CI (Roadmap S2-283).
 import type { TableData } from "../../store/types";
 import { centralTQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -45,7 +46,7 @@ export function parseStabilityPairsText(raw: string): Result<{ points: Stability
     }
     points.push({ time, response });
   }
-  return { ok: true, points };
+  return finiteOk({ ok: true, points });
 }
 
 export function computeClsiEp25ReagentStability(input: {
@@ -100,19 +101,27 @@ export function computeClsiEp25ReagentStability(input: {
   const ciHighSlope = slope + tCrit * seSlope;
   const predictedDrift = Math.abs(slope * tTarget);
   const withinLimit = predictedDrift <= driftLimit;
-  const estimatedShelfLife = Math.abs(slope) < 1e-12 ? null : driftLimit / Math.abs(slope);
+  // Only an exactly-zero slope has no finite shelf-life; an absolute
+  // 1e-12 slope cutoff fabricated "no drift" at small response scales
+  // (e.g. slope 5e-13 vs drift limit 1e-15 => shelf-life 0.002).
+  const estimatedShelfLife = slope === 0 ? null : driftLimit / Math.abs(slope);
+  if (![intercept, slope, seSlope, tCrit, ciLowSlope, ciHighSlope, predictedDrift].every(Number.isFinite) ||
+      (estimatedShelfLife !== null && !Number.isFinite(estimatedShelfLife))) {
+    return { ok: false, error: "Stability fit overflowed or alpha is too extreme to represent." };
+  }
+  const ciPctLabel = parseFloat(((1 - alpha) * 100).toPrecision(6)).toString();
 
   const tableData: TableData = {
     columns: ["CLSI EP25 Stability Metric", "Value", "Verdict / Note"],
     rows: [
       ["Slope (unit / time)", slope.toFixed(5), `SE = ${seSlope.toFixed(5)}`],
-      [`${((1 - alpha) * 100).toFixed(0)}% CI for Slope`, `[${ciLowSlope.toFixed(5)}, ${ciHighSlope.toFixed(5)}]`, `df = ${df}`],
+      [`${ciPctLabel}% CI for Slope`, `[${ciLowSlope.toFixed(5)}, ${ciHighSlope.toFixed(5)}]`, `df = ${df}`],
       [`Predicted |Drift| at t=${tTarget}`, predictedDrift.toFixed(4), withinLimit ? `PASS (≤ ${driftLimit})` : `FAIL (> ${driftLimit})`],
-      ["Estimated Shelf-Life", estimatedShelfLife === null ? "No significant drift" : `${estimatedShelfLife.toFixed(2)} time units`, "At |slope| = 0 threshold"],
+      ["Estimated Shelf-Life", estimatedShelfLife === null ? "Zero slope (no drift)" : `${estimatedShelfLife.toFixed(2)} time units`, "Drift limit / |slope|"],
     ],
   };
 
-  return {
+  return finiteOk({
     ok: true,
     n,
     intercept,
@@ -126,5 +135,5 @@ export function computeClsiEp25ReagentStability(input: {
     estimatedShelfLife,
     withinLimit,
     tableData,
-  };
+  });
 }

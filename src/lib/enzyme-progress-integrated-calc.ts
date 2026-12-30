@@ -1,5 +1,6 @@
 // Enzyme progress curve depletion, linear velocity window, and first-order kcat/Km (Roadmap D4-215).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -40,7 +41,7 @@ export function computeSubstrateDepletionPct(input: {
     ],
   };
 
-  return { ok: true, depletionPct, remainingUm, initialRateValid, tableData };
+  return finiteOk({ ok: true, depletionPct, remainingUm, initialRateValid, tableData });
 }
 
 export interface LinearWindowResult {
@@ -61,8 +62,11 @@ export function computeLinearVelocityWindow(input: {
       s0Um <= 0 || velocityUmPerMin <= 0 || maxDepletionPct <= 0 || maxDepletionPct > 50) {
     return { ok: false, error: "Require [S]₀ > 0, velocity > 0 µM/min, and max depletion in (0, 50]%." };
   }
-  const maxProductUm = (s0Um * maxDepletionPct) / 100;
+  const maxProductUm = s0Um * (maxDepletionPct / 100);
   const maxWindowMin = maxProductUm / velocityUmPerMin;
+  if (!Number.isFinite(maxProductUm) || !Number.isFinite(maxWindowMin)) {
+    return { ok: false, error: "Linear window overflowed (inputs too disparate to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["Linear Velocity Window", "Value"],
@@ -75,7 +79,7 @@ export function computeLinearVelocityWindow(input: {
     ],
   };
 
-  return { ok: true, maxProductUm, maxWindowMin, tableData };
+  return finiteOk({ ok: true, maxProductUm, maxWindowMin, tableData });
 }
 
 export interface FirstOrderKcatKmResult {
@@ -96,6 +100,9 @@ export function computeFirstOrderKcatKm(input: {
   const kcatOverKmPerMPerS = kObsPerS / enzymeConcM;
   const halfLifeS = Math.LN2 / kObsPerS;
   const log10Efficiency = Math.log10(kcatOverKmPerMPerS);
+  if (![kcatOverKmPerMPerS, halfLifeS, log10Efficiency].every(Number.isFinite)) {
+    return { ok: false, error: "kcat/Km or half-life overflowed (inputs too disparate to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["First-Order kcat/Km ([S] << Km)", "Value"],
@@ -108,5 +115,5 @@ export function computeFirstOrderKcatKm(input: {
     ],
   };
 
-  return { ok: true, kcatOverKmPerMPerS, halfLifeS, log10Efficiency, tableData };
+  return finiteOk({ ok: true, kcatOverKmPerMPerS, halfLifeS, log10Efficiency, tableData });
 }

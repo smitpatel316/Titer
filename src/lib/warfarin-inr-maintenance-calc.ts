@@ -1,5 +1,6 @@
 // Warfarin weekly % adjustment, daily split schedule & Rosendaal TTR (Roadmap D4-253).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -58,7 +59,7 @@ export function computeWarfarinWeeklyAdjPct(input: {
     ],
   };
 
-  return { ok: true, newWeeklyMg, pctChange, guidance, tableData };
+  return finiteOk({ ok: true, newWeeklyMg, pctChange, guidance, tableData });
 }
 
 export interface WarfarinSplitResult {
@@ -95,7 +96,7 @@ export function computeWarfarinSplitDailyRegimen(input: {
     ],
   };
 
-  return { ok: true, avgDailyMg, lowDayMg, highDayMg, highDaysPerWeek, lowDaysPerWeek, tableData };
+  return finiteOk({ ok: true, avgDailyMg, lowDayMg, highDayMg, highDaysPerWeek, lowDaysPerWeek, tableData });
 }
 
 export interface WarfarinTtrResult {
@@ -141,5 +142,5 @@ export function computeWarfarinTtrRosendaal(input: {
     ],
   };
 
-  return { ok: true, daysInRange, ttrPct, tableData };
+  return finiteOk({ ok: true, daysInRange, ttrPct, tableData });
 }

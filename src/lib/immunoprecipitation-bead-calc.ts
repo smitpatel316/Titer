@@ -1,5 +1,6 @@
 // Immunoprecipitation (IP) Bead Slurry, Lysate Scale & Laemmli Elution (Roadmap D4-212).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -29,6 +30,9 @@ export function computeBeadSlurryCapacity(input: {
   }
   const settledBeadUl = antibodyUg / cap;
   const slurryVolUl = settledBeadUl / (slurryPct / 100);
+  if (!Number.isFinite(settledBeadUl) || !Number.isFinite(slurryVolUl)) {
+    return { ok: false, error: "Bead volumes overflowed to a non-finite value; rescale the inputs." };
+  }
   const tableData: TableData = {
     columns: ["IP Bead Sizing", "Value"],
     rows: [
@@ -36,7 +40,7 @@ export function computeBeadSlurryCapacity(input: {
       [`${slurryPct}% slurry volume`, `${slurryVolUl.toFixed(1)} µL`],
     ],
   };
-  return { ok: true, settledBeadUl, slurryVolUl, tableData };
+  return finiteOk({ ok: true, settledBeadUl, slurryVolUl, tableData });
 }
 
 export interface LysateScaleResult {
@@ -56,6 +60,7 @@ export function computeLysateInputScale(input: {
     return { ok: false, error: "All lysate input parameters must be positive." };
   }
   const lysateVolUl = targetProteinUg / lysateConcUgUl;
+  if (!Number.isFinite(lysateVolUl)) return { ok: false, error: "Lysate volume overflowed to a non-finite value; rescale the inputs." };
   if (lysateVolUl > totalVol) return { ok: false, error: `Lysate volume (${lysateVolUl.toFixed(1)} µL) exceeds target total volume.` };
   const lysisBufferTopUpUl = totalVol - lysateVolUl;
   const tableData: TableData = {
@@ -65,7 +70,7 @@ export function computeLysateInputScale(input: {
       ["IP buffer top-up", lysisBufferTopUpUl.toFixed(1)],
     ],
   };
-  return { ok: true, lysateVolUl, lysisBufferTopUpUl, tableData };
+  return finiteOk({ ok: true, lysateVolUl, lysisBufferTopUpUl, tableData });
 }
 
 export interface ElutionLaemmliResult {
@@ -94,5 +99,5 @@ export function computeElutionLaemmliPrep(input: {
       ["PBS / lysis buffer", waterOrBufferUl.toFixed(1)],
     ],
   };
-  return { ok: true, stockVolUl, waterOrBufferUl, tableData };
+  return finiteOk({ ok: true, stockVolUl, waterOrBufferUl, tableData });
 }

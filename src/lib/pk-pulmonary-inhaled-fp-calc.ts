@@ -1,5 +1,6 @@
 // Pulmonary inhaled fine-particle dose, lung deposition & absorption split (Roadmap D4-223).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -37,7 +38,7 @@ export function computeFineParticleDose(input: {
     ],
   };
 
-  return { ok: true, fineParticleDoseUg, nonRespirableUg, tableData };
+  return finiteOk({ ok: true, fineParticleDoseUg, nonRespirableUg, tableData });
 }
 
 export interface LungDepositResult {
@@ -62,6 +63,9 @@ export function computeLungDepositedDose(input: {
   const lungDepositedUg = emittedDoseUg * (lungDepositionPct / 100);
   const oropharyngealUg = emittedDoseUg - lungDepositedUg;
   const lddPerKgUg = lungDepositedUg / bodyWeightKg;
+  if (!Number.isFinite(lddPerKgUg)) {
+    return { ok: false, error: "Lung dose per kg overflowed (dose/weight too disparate to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["Lung Deposited Dose (LDD)", "Value"],
@@ -71,7 +75,7 @@ export function computeLungDepositedDose(input: {
     ],
   };
 
-  return { ok: true, lungDepositedUg, oropharyngealUg, lddPerKgUg, tableData };
+  return finiteOk({ ok: true, lungDepositedUg, oropharyngealUg, lddPerKgUg, tableData });
 }
 
 export interface PulmonarySplitResult {
@@ -99,6 +103,9 @@ export function computePulmonaryAbsorptionSplit(input: {
   const pulmonaryAbsorbedUg = lungDepositedUg * fLung;
   const oralAbsorbedUg = swallowedUg * fOral;
   const totalSystemicUg = pulmonaryAbsorbedUg + oralAbsorbedUg;
+  if (!Number.isFinite(totalSystemicUg)) {
+    return { ok: false, error: "Total systemic dose overflowed (doses too large to represent)." };
+  }
   if (totalSystemicUg <= 0) {
     return { ok: false, error: "Total systemic absorbed dose must be > 0 µg." };
   }
@@ -114,5 +121,5 @@ export function computePulmonaryAbsorptionSplit(input: {
     ],
   };
 
-  return { ok: true, pulmonaryAbsorbedUg, oralAbsorbedUg, totalSystemicUg, pulmonarySharePct, tableData };
+  return finiteOk({ ok: true, pulmonaryAbsorbedUg, oralAbsorbedUg, totalSystemicUg, pulmonarySharePct, tableData });
 }

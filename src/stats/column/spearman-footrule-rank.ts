@@ -1,6 +1,7 @@
 // Spearman footrule rank-order discrepancy test (Diaconis-Graham 1977) (Roadmap S2-319).
 import type { TableData } from "../../store/types";
 import { normalCdf } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -27,7 +28,7 @@ export function parseFootrulePairsText(raw: string): Result<{ x: number[]; y: nu
     x.push(a);
     y.push(b);
   }
-  return { ok: true, x, y };
+  return finiteOk({ ok: true, x, y });
 }
 
 function midRanks(vals: number[]): number[] {
@@ -91,5 +92,5 @@ export function computeSpearmanFootrule(input: {
     ],
   };
 
-  return { ok: true, n, footrule, maxFootrule, normalizedSim, expectedF, varianceF, zScore, pValue, tableData };
+  return finiteOk({ ok: true, n, footrule, maxFootrule, normalizedSim, expectedF, varianceF, zScore, pValue, tableData });
 }

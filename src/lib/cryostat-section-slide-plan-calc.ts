@@ -1,5 +1,6 @@
 // Cryostat sectioning, slide antibody volume, and wash-buffer batch planning (Roadmap D4-220).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -35,6 +36,9 @@ export function computeBlockSectionCount(input: {
   }
   const slidesNeeded = Math.ceil(totalSections / sectionsPerSlide);
   const depthCoveredUm = totalSections * thicknessUm;
+  if (![totalSections, slidesNeeded, depthCoveredUm].every(Number.isFinite)) {
+    return { ok: false, error: "Section count overflowed (depth/thickness too disparate to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["Cryostat Sectioning", "Value"],
@@ -45,7 +49,7 @@ export function computeBlockSectionCount(input: {
     ],
   };
 
-  return { ok: true, totalSections, slidesNeeded, depthCoveredUm, tableData };
+  return finiteOk({ ok: true, totalSections, slidesNeeded, depthCoveredUm, tableData });
 }
 
 export interface SlideAbResult {
@@ -65,13 +69,16 @@ export function computeSlideAntibodyVolume(input: {
   const volPerSlideUl = input?.volPerSlideUl ?? 150;
   const dilutionDenom = input?.dilutionDenom;
   const overagePct = input?.overagePct ?? 15;
-  if (!Number.isFinite(slides) || slides < 1 || !Number.isFinite(volPerSlideUl) || volPerSlideUl <= 0 ||
+  if (!Number.isInteger(slides) || slides < 1 || !Number.isFinite(volPerSlideUl) || volPerSlideUl <= 0 ||
       !Number.isFinite(dilutionDenom) || dilutionDenom <= 1 || !Number.isFinite(overagePct) || overagePct < 0 || overagePct > 100) {
     return { ok: false, error: "Require slides >= 1, volume > 0 µL, dilution 1:N with N > 1, overage 0–100%." };
   }
   const totalWorkingVolUl = slides * volPerSlideUl * (1 + overagePct / 100);
   const antibodyStockUl = totalWorkingVolUl / dilutionDenom;
   const diluentBufferUl = totalWorkingVolUl - antibodyStockUl;
+  if (![totalWorkingVolUl, antibodyStockUl, diluentBufferUl].every(Number.isFinite)) {
+    return { ok: false, error: "Antibody volumes overflowed (inputs too large to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["IF/IHC Slide Antibody Prep", "Value"],
@@ -82,7 +89,7 @@ export function computeSlideAntibodyVolume(input: {
     ],
   };
 
-  return { ok: true, totalWorkingVolUl, antibodyStockUl, diluentBufferUl, tableData };
+  return finiteOk({ ok: true, totalWorkingVolUl, antibodyStockUl, diluentBufferUl, tableData });
 }
 
 export interface WashBatchResult {
@@ -110,6 +117,9 @@ export function computeBufferWashBatch(input: {
   }
   const jarsNeeded = Math.ceil(slides / jarCapacitySlides);
   const totalWashMl = jarVolMl * washesPerStep * steps * jarsNeeded;
+  if (!Number.isFinite(totalWashMl)) {
+    return { ok: false, error: "Wash volume overflowed (inputs too large to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["Wash Buffer Batch Prep", "Value"],
@@ -119,5 +129,5 @@ export function computeBufferWashBatch(input: {
     ],
   };
 
-  return { ok: true, totalWashMl, jarsNeeded, tableData };
+  return finiteOk({ ok: true, totalWashMl, jarsNeeded, tableData });
 }

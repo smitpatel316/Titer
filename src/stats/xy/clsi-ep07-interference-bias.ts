@@ -1,6 +1,7 @@
 // CLSI EP07 paired-difference interferent bias vs allowable d_max (Roadmap S2-281).
 import type { TableData } from "../../store/types";
 import { centralTQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -44,7 +45,7 @@ export function parseEp07PairsText(raw: string): Result<{ pairs: Ep07Pair[] }> {
     }
     pairs.push({ test, control });
   }
-  return { ok: true, pairs };
+  return finiteOk({ ok: true, pairs });
 }
 
 export function computeClsiEp07InterferenceBias(input: {
@@ -82,6 +83,10 @@ export function computeClsiEp07InterferenceBias(input: {
   const ciHigh = meanDiff + tCrit * seDiff;
   const pointPass = Math.abs(meanDiff) <= dMax;
   const ciPass = ciLow >= -dMax && ciHigh <= dMax;
+  if (![meanDiff, sdDiff, seDiff, tCrit, ciLow, ciHigh].every(Number.isFinite)) {
+    return { ok: false, error: "Bias/CI overflowed or alpha is too extreme to represent." };
+  }
+  const ciPctLabel = parseFloat(((1 - alpha) * 100).toPrecision(6)).toString();
 
   const tableData: TableData = {
     columns: ["CLSI EP07 Metric", "Value", "Verdict"],
@@ -89,9 +94,9 @@ export function computeClsiEp07InterferenceBias(input: {
       ["Pairs (n)", `${n}`, `α = ${alpha} (two-sided)`],
       ["Mean Bias (Test − Control)", meanDiff.toFixed(4), pointPass ? `PASS (|bias| ≤ ${dMax})` : `FAIL (|bias| > ${dMax})`],
       ["SD / SE of Differences", `${sdDiff.toFixed(4)} / ${seDiff.toFixed(4)}`, `df = ${n - 1}`],
-      [`${((1 - alpha) * 100).toFixed(0)}% CI for Bias`, `[${ciLow.toFixed(4)}, ${ciHigh.toFixed(4)}]`, ciPass ? "STRICT PASS (CI within ±d_max)" : "CI EXCEEDS ±d_max"],
+      [`${ciPctLabel}% CI for Bias`, `[${ciLow.toFixed(4)}, ${ciHigh.toFixed(4)}]`, ciPass ? "STRICT PASS (CI within ±d_max)" : "CI EXCEEDS ±d_max"],
     ],
   };
 
-  return { ok: true, n, meanDiff, sdDiff, seDiff, ciLow, ciHigh, dMax, alpha, pointPass, ciPass, tableData };
+  return finiteOk({ ok: true, n, meanDiff, sdDiff, seDiff, ciLow, ciHigh, dMax, alpha, pointPass, ciPass, tableData });
 }

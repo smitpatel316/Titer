@@ -1,5 +1,6 @@
 // Pettitt nonparametric single change-point rank test (Roadmap S2-289).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -19,7 +20,7 @@ export function parsePettittSeriesText(raw: string): Result<{ values: number[] }
     }
     values.push(n);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 export interface PettittResult {
@@ -83,9 +84,9 @@ export function computePettittChangePointRank(input: {
       ["Series Length (n)", `${n}`, "Nonparametric U_t scan"],
       ["K_T = max|U_t|", `${kT}`, `Signed U(t*) = ${uAtStar}`],
       ["Change-Point Index t*", `${tStar} (1-based)`, `Between obs ${tStar} and ${tStar + 1}`],
-      ["Asymptotic p-value", pValue.toFixed(5), shiftDirection],
+      ["Asymptotic p-value", pValue < 0.00001 ? "<0.00001" : pValue.toFixed(5), shiftDirection],
     ],
   };
 
-  return { ok: true, n, kT, uAtStar, tStar, pValue, shiftDirection, tableData };
+  return finiteOk({ ok: true, n, kT, uAtStar, tStar, pValue, shiftDirection, tableData });
 }

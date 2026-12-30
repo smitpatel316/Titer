@@ -1,6 +1,7 @@
 // All-pairs nonparametric Steel-Dwass multiple comparisons (Roadmap S2-292).
 import type { TableData } from "../../store/types";
-import { normalCdf } from "../distributions";
+import { regularizedIncompleteGammaQ } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -45,7 +46,7 @@ export function parseSteelDwassGroupsText(raw: string): Result<{ groups: number[
     }
     groups.push(vals);
   }
-  return { ok: true, groups };
+  return finiteOk({ ok: true, groups });
 }
 
 export function computeSteelDwassAllPairs(input: {
@@ -96,7 +97,8 @@ export function computeSteelDwassAllPairs(input: {
       const expectedW = (na * (N + 1)) / 2;
       const zStat = (wStat - expectedW) / Math.sqrt(varW);
       const qStat = Math.SQRT2 * Math.abs(zStat);
-      const pRaw = Math.min(1, 2 * (1 - normalCdf(Math.abs(zStat))));
+      // Upper-tail form: 2*(1-Phi(|z|)) cancels to exact 0 for |z| >~ 8.3.
+      const pRaw = Math.min(1, regularizedIncompleteGammaQ(0.5, (zStat * zStat) / 2));
       rawPairs.push({ i: a + 1, j: b + 1, wStat, zStat, qStat, pRaw, pAdj: pRaw });
     }
   }
@@ -117,9 +119,9 @@ export function computeSteelDwassAllPairs(input: {
     rows: rawPairs.map((p) => [
       `G${p.i} vs G${p.j}`,
       `Z=${p.zStat.toFixed(3)} / q=${p.qStat.toFixed(3)}`,
-      `${p.pRaw.toFixed(4)} / ${p.pAdj.toFixed(4)}`,
+      `${p.pRaw < 0.0001 ? "<0.0001" : p.pRaw.toFixed(4)} / ${p.pAdj < 0.0001 ? "<0.0001" : p.pAdj.toFixed(4)}`,
     ]),
   };
 
-  return { ok: true, kGroups, nComparisons: m, pairs: rawPairs, tableData };
+  return finiteOk({ ok: true, kGroups, nComparisons: m, pairs: rawPairs, tableData });
 }

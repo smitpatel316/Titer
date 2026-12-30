@@ -1,5 +1,6 @@
 // mTOR inhibitor (sirolimus / everolimus) TDM & dosing helper (Roadmap D4-255).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -41,7 +42,7 @@ export function computeMtorStartDose(input: {
       [`Loading Dose (${loadingMultiplier}×)`, `${loadingDoseMg.toFixed(2)} mg`],
     ],
   };
-  return { ok: true, maintenanceMgDay, loadingDoseMg, tableData };
+  return finiteOk({ ok: true, maintenanceMgDay, loadingDoseMg, tableData });
 }
 
 export interface MtorTroughAdjustResult {
@@ -74,7 +75,7 @@ export function computeMtorTroughAdjust(input: {
       ["Measured → Target Cmin", `${measuredTroughNgMl.toFixed(1)} → ${targetTroughNgMl.toFixed(1)} ng/mL`],
     ],
   };
-  return { ok: true, newDoseMg, ratio, tableData };
+  return finiteOk({ ok: true, newDoseMg, ratio, tableData });
 }
 
 export interface MtorSteadyStateResult {
@@ -105,5 +106,5 @@ export function computeMtorSteadyStateWashout(input: {
       [`Washout to ${pctRemaining}% remaining`, `${daysToTargetPct.toFixed(1)} days`],
     ],
   };
-  return { ok: true, timeToSsDays, daysToTargetPct, tableData };
+  return finiteOk({ ok: true, timeToSsDays, daysToTargetPct, tableData });
 }

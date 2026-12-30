@@ -1,5 +1,6 @@
 // Mammalian CHO Transient Transfection PEI/DNA, Feed & qP (Roadmap D4-208).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -44,7 +45,7 @@ export function computePeiDnaComplexMix(input: {
       [`PEI (${ratio}:1 w/w) mass / vol`, `${peiMg.toFixed(2)} mg (${peiVolMl.toFixed(2)} mL)`],
     ],
   };
-  return { ok: true, dnaMg, peiMg, dnaVolMl, peiVolMl, tableData };
+  return finiteOk({ ok: true, dnaMg, peiMg, dnaVolMl, peiVolMl, tableData });
 }
 
 export interface ChoFeedResult {
@@ -64,11 +65,15 @@ export function computeChoFeedEnhancer(input: {
   const finalMm = input?.enhancerMmFinal ?? 3.0;
   const stockMm = input?.enhancerStockMm ?? 500;
   if ([cultureVolMl, feedPct, finalMm, stockMm].some((v) => !Number.isFinite(v)) ||
-      cultureVolMl <= 0 || feedPct < 0 || finalMm < 0 || stockMm <= 0) {
-    return { ok: false, error: "Require positive volume/stock and non-negative feed/enhancer levels." };
+      cultureVolMl <= 0 || feedPct < 0 || feedPct > 100 || finalMm < 0 || stockMm <= 0 || finalMm >= stockMm) {
+    return { ok: false, error: "Require positive volume/stock, feed in [0, 100]%, and enhancer final < stock." };
   }
   const feedVolMl = cultureVolMl * (feedPct / 100);
-  const enhancerVolUl = ((cultureVolMl * finalMm) / stockMm) * 1000;
+  // Exact dilution (added volume dilutes itself): V = base*F/(S-F).
+  const enhancerVolUl = finalMm === 0 ? 0 : ((cultureVolMl * finalMm) / (stockMm - finalMm)) * 1000;
+  if (!Number.isFinite(feedVolMl) || !Number.isFinite(enhancerVolUl)) {
+    return { ok: false, error: "CHO feed/enhancer volumes overflowed to a non-finite value; rescale the inputs." };
+  }
   const tableData: TableData = {
     columns: ["CHO Feed & Enhancer", "Volume"],
     rows: [
@@ -76,7 +81,7 @@ export function computeChoFeedEnhancer(input: {
       [`Enhancer (e.g. VPA, ${finalMm} mM)`, `${enhancerVolUl.toFixed(0)} µL`],
     ],
   };
-  return { ok: true, feedVolMl, enhancerVolUl, tableData };
+  return finiteOk({ ok: true, feedVolMl, enhancerVolUl, tableData });
 }
 
 export interface SpecificQpResult {
@@ -94,6 +99,7 @@ export function computeTiterSpecificQp(input: {
   }
   // (mg/L = ug/mL = 1e6 pg/mL) / (1e6 cells*day/mL) = pg/cell/day
   const qpPgCellDay = titerMgL / ivcdMillionCellsDayMl;
+  if (!Number.isFinite(qpPgCellDay)) return { ok: false, error: "q_P overflowed to a non-finite value; rescale the inputs." };
   const tableData: TableData = {
     columns: ["CHO Productivity (q_P)", "Value"],
     rows: [
@@ -101,5 +107,5 @@ export function computeTiterSpecificQp(input: {
       ["Specific productivity q_P", `${qpPgCellDay.toFixed(2)} pg/cell/day`],
     ],
   };
-  return { ok: true, qpPgCellDay, tableData };
+  return finiteOk({ ok: true, qpPgCellDay, tableData });
 }

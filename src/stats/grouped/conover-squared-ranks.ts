@@ -1,6 +1,7 @@
 // Conover squared-ranks k-sample nonparametric variance homogeneity test (Roadmap S2-286).
 import type { TableData } from "../../store/types";
 import { regularizedIncompleteGammaQ } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -28,7 +29,7 @@ export function parseConoverGroupsText(raw: string): Result<{ groups: number[][]
     }
     groups.push(vals);
   }
-  return { ok: true, groups };
+  return finiteOk({ ok: true, groups });
 }
 
 export interface ConoverResult {
@@ -55,9 +56,17 @@ export function computeConoverSquaredRanks(input: {
     if (!Array.isArray(arr) || arr.length < 3 || arr.some((v) => !Number.isFinite(v))) {
       return { ok: false, error: `Group ${g + 1}: require at least 3 finite numbers.` };
     }
-    const mean = arr.reduce((s, v) => s + v, 0) / arr.length;
     sizes.push(arr.length);
-    for (const v of arr) {
+  }
+  // Common scale for all groups (ranks of |deviations| are invariant
+  // to it): unscaled group means overflow to Inf/NaN at 1e308 scale,
+  // fabricating an arbitrary statistic from NaN deviations.
+  const scale = groups.reduce((m, arr) => arr.reduce((mm, v) => Math.max(mm, Math.abs(v)), m), 0);
+  for (let g = 0; g < groups.length; g++) {
+    const arr = groups[g];
+    const scaled = scale > 0 ? arr.map((v) => v / scale) : arr;
+    const mean = scaled.reduce((s, v) => s + v, 0) / scaled.length;
+    for (const v of scaled) {
       pooled.push({ u: Math.abs(v - mean), g });
     }
   }
@@ -70,7 +79,9 @@ export function computeConoverSquaredRanks(input: {
   let i = 0;
   while (i < N) {
     let j = i;
-    while (j + 1 < N && pooled[j + 1].u === pooled[i].u) j++;
+    // Relative tie tolerance: the common-scale division breaks exact
+    // ties in floating point (equal-spread groups must stay tied).
+    while (j + 1 < N && pooled[j + 1].u - pooled[i].u <= 1e-12 * Math.max(1, pooled[i].u)) j++;
     const mid = (i + 1 + j + 1) / 2;
     const sq = mid * mid;
     for (let m = i; m <= j; m++) r2[m] = sq;
@@ -104,9 +115,9 @@ export function computeConoverSquaredRanks(input: {
     rows: [
       ["Groups (k) / Total N", `${kGroups} / ${N}`, `df = ${df}`],
       ["Statistic T (χ²)", statT.toFixed(4), "Mean-centered |x − μ_i|"],
-      ["Asymptotic p-value", pValue.toFixed(5), homogeneous ? "Equal variances (α=0.05)" : "Unequal variances"],
+      ["Asymptotic p-value", pValue === 0 ? "<1e-300" : pValue < 0.00001 ? pValue.toExponential(2) : pValue.toFixed(5), homogeneous ? "Equal variances (α=0.05)" : "Unequal variances"],
     ],
   };
 
-  return { ok: true, kGroups, nTotal: N, statT, df, pValue, homogeneous, tableData };
+  return finiteOk({ ok: true, kGroups, nTotal: N, statT, df, pValue, homogeneous, tableData });
 }

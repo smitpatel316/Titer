@@ -1,5 +1,6 @@
 // Medicinal Chemistry Ligand Efficiency Metrics (LE, BEI, SEI, LLE, LELP, FQ) (Roadmap D4-209).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -24,12 +25,13 @@ export function computeLeBeSeiMetrics(input: {
   tpsaA2: number;
 }): Result<LeBeSeiResult> {
   const { pIc50, heavyAtoms, mwDa, tpsaA2 } = input ?? {};
-  if ([pIc50, heavyAtoms, mwDa, tpsaA2].some((v) => !Number.isFinite(v) || v <= 0)) {
+  if ([pIc50, heavyAtoms, mwDa, tpsaA2].some((v) => !Number.isFinite(v) || v <= 0) || !Number.isInteger(heavyAtoms)) {
     return { ok: false, error: "pIC50, heavy atoms, MW, and TPSA must all be positive." };
   }
   const le = (1.37 * pIc50) / heavyAtoms;
   const bei = pIc50 / (mwDa / 1000);
   const sei = pIc50 / (tpsaA2 / 100);
+  if (![le, bei, sei].every(Number.isFinite)) return { ok: false, error: "Efficiency metrics overflowed to a non-finite value; rescale the inputs." };
   const tableData: TableData = {
     columns: ["Efficiency Metric", "Value"],
     rows: [
@@ -38,7 +40,7 @@ export function computeLeBeSeiMetrics(input: {
       ["SEI (pIC50 / (TPSA/100))", sei.toFixed(2)],
     ],
   };
-  return { ok: true, le, bei, sei, tableData };
+  return finiteOk({ ok: true, le, bei, sei, tableData });
 }
 
 export interface LleLelpResult {
@@ -53,7 +55,7 @@ export function computeLleLipeLelp(input: {
   heavyAtoms: number;
 }): Result<LleLelpResult> {
   const { pIc50, clogP, heavyAtoms } = input ?? {};
-  if (!Number.isFinite(pIc50) || !Number.isFinite(clogP) || !Number.isFinite(heavyAtoms) || pIc50 <= 0 || heavyAtoms <= 0) {
+  if (!Number.isFinite(pIc50) || !Number.isFinite(clogP) || !Number.isFinite(heavyAtoms) || pIc50 <= 0 || heavyAtoms <= 0 || !Number.isInteger(heavyAtoms)) {
     return { ok: false, error: "Require pIC50 > 0, heavy atoms > 0, and finite cLogP." };
   }
   const le = (1.37 * pIc50) / heavyAtoms;
@@ -66,7 +68,7 @@ export function computeLleLipeLelp(input: {
       ["LELP (cLogP / LE)", lelp.toFixed(2)],
     ],
   };
-  return { ok: true, lle, lelp, tableData };
+  return finiteOk({ ok: true, lle, lelp, tableData });
 }
 
 export interface FitQualityResult {
@@ -81,7 +83,7 @@ export function computeFitQualityFq(input: {
   heavyAtoms: number;
 }): Result<FitQualityResult> {
   const { pIc50, heavyAtoms } = input ?? {};
-  if (!Number.isFinite(pIc50) || !Number.isFinite(heavyAtoms) || pIc50 <= 0 || heavyAtoms < 1) {
+  if (!Number.isFinite(pIc50) || !Number.isFinite(heavyAtoms) || pIc50 <= 0 || heavyAtoms < 1 || !Number.isInteger(heavyAtoms)) {
     return { ok: false, error: "Require pIC50 > 0 and heavy atoms >= 1." };
   }
   const le = (1.37 * pIc50) / heavyAtoms;
@@ -95,7 +97,8 @@ export function computeFitQualityFq(input: {
       ["LE", le.toFixed(3)],
       ["LE_scale", leScale.toFixed(3)],
       ["FQ (LE / LE_scale)", fq.toFixed(2)],
+      ...(heavyAtoms < 10 ? [["Warning", `HA=${heavyAtoms} < 10: LE_scale evaluated at HA=10 (Reynolds fit floor); FQ is approximate`]] : []),
     ],
   };
-  return { ok: true, le, leScale, fq, tableData };
+  return finiteOk({ ok: true, le, leScale, fq, tableData });
 }

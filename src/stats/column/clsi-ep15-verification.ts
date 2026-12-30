@@ -1,5 +1,6 @@
 // CLSI EP15-A3 Precision Upper Verification Limits (UVL) (Roadmap S2-275).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -41,11 +42,17 @@ export function computeClsiEp15Verification(input: {
       sRObs < 0 || sRClaim <= 0 || sWlObs < 0 || sWlClaim <= 0 || dfR < 2 || dfWl < 2) {
     return { ok: false, error: "Require claimed SD/CV > 0, observed >= 0, and df >= 2." };
   }
+  if ([sRObs, sRClaim, sWlObs, sWlClaim].some((v) => v > 1e15)) {
+    return { ok: false, error: "SD/CV magnitudes over 1e15 are not representable verification limits; rescale units." };
+  }
   const uvlR = sRClaim * Math.sqrt(chi2QuantileApprox(0.975, dfR) / dfR);
   const uvlWl = sWlClaim * Math.sqrt(chi2QuantileApprox(0.975, dfWl) / dfWl);
   const rPass = sRObs <= uvlR;
   const wlPass = sWlObs <= uvlWl;
   const overallPass = rPass && wlPass;
+  if (!Number.isFinite(uvlR) || !Number.isFinite(uvlWl)) {
+    return { ok: false, error: "UVL overflowed to a non-finite value; rescale the claimed SD/CV." };
+  }
 
   const tableData: TableData = {
     columns: ["Component", "Obs / Claim", "UVL / Verdict"],
@@ -56,5 +63,5 @@ export function computeClsiEp15Verification(input: {
     ],
   };
 
-  return { ok: true, uvlR, uvlWl, rPass, wlPass, overallPass, tableData };
+  return finiteOk({ ok: true, uvlR, uvlWl, rPass, wlPass, overallPass, tableData });
 }

@@ -42,9 +42,9 @@ export function FrapRecoveryDiffusionDialog({ open, onClose, onCreateTable }: { 
           <div role="alert" data-testid="frap-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div>
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="frap-output">
-            {tab === "diffusion" && r0.ok && <span>D={r0.diffusionUm2S.toFixed(3)} um2/s</span>}
-            {tab === "mobile-fraction" && r1.ok && <span>Mobile={r1.mobilePct.toFixed(0)}%</span>}
-            {tab === "recovery-curve" && r2.ok && <span>F={r2.fluorescence.toFixed(1)}</span>}
+            {tab === "diffusion" && r0.ok && <span>D={r0.diffusionUm2S.toPrecision(4)} um2/s</span>}
+            {tab === "mobile-fraction" && r1.ok && <span>Mobile={r1.mobilePct.toPrecision(4)}%</span>}
+            {tab === "recovery-curve" && r2.ok && <span>F={r2.fluorescence.toPrecision(4)}</span>}
           </div>
         )}
       </div>

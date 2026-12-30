@@ -1,6 +1,7 @@
 // Noether (1987) distribution-free Mann-Whitney sample size (Roadmap S2-301).
 import type { TableData } from "../../store/types";
 import { normalQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -63,10 +64,10 @@ export function computePowerWilcoxonNoether(input: {
     rows: [
       ["Group 1 / Group 2 (n₁ / n₂)", `${n1} / ${n2}`, `ratio = ${ratio}`],
       ["Total Sample Size (N)", String(nTotal), `unrounded = ${rawTotal.toFixed(1)}`],
-      ["Target P(X > Y)", p.toFixed(3), `|P − 0.5| = ${Math.abs(delta).toFixed(3)}`],
-      ["Design", `${twoSided ? "two-sided" : "one-sided"} α=${alpha}`, `power = ${(power * 100).toFixed(0)}%`],
+      ["Target P(X > Y)", p.toFixed(4), `|P − 0.5| = ${Math.abs(delta).toFixed(4)}`],
+      ["Design", `${twoSided ? "two-sided" : "one-sided"} α=${alpha}`, `power = ${(power * 100).toFixed(1)}%`],
     ],
   };
 
-  return { ok: true, n1, n2, nTotal, rawTotal, pSuperiority: p, tableData };
+  return finiteOk({ ok: true, n1, n2, nTotal, rawTotal, pSuperiority: p, tableData });
 }

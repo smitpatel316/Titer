@@ -42,7 +42,12 @@ export function computeTabletTensileStrength(input: {
   if (!Number.isFinite(force) || force < 0 || ![diameter, thickness].every((v) => Number.isFinite(v) && v > 0)) {
     return { ok: false, error: "Crushing force must be non-negative; diameter and thickness positive." };
   }
-  const tensileMpa = ((force / diameter) / thickness / Math.PI) * 2;
+  // Try both division orders: force/diameter overflows when diameter
+  // is tiny even if thickness is huge enough to cancel it (and vice
+  // versa), while the true strength stays representable.
+  const tensilePrimary = ((force / diameter) / thickness / Math.PI) * 2;
+  const tensileMpa = Number.isFinite(tensilePrimary) ? tensilePrimary
+    : ((force / thickness) / diameter / Math.PI) * 2;
   if (!Number.isFinite(tensileMpa)) return { ok: false, error: NOT_FINITE };
   return { ok: true, tensileMpa, tableData: {
     columns: ["Tablet tensile strength", "Value"],

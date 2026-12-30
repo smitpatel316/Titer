@@ -1,5 +1,6 @@
 // Valproate free fraction, albumin-adjusted effective level & loading dose (Roadmap D4-245).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -40,7 +41,7 @@ export function computeValproateFreeFraction(input: {
     ],
   };
 
-  return { ok: true, freeFractionPct, clinicalStatus, tableData };
+  return finiteOk({ ok: true, freeFractionPct, clinicalStatus, tableData });
 }
 
 export interface ValpAlbResult {
@@ -69,7 +70,7 @@ export function computeValproateAlbuminAdjust(input: {
     ],
   };
 
-  return { ok: true, adjustedTotalMcgMl, estimatedAlphaPct, tableData };
+  return finiteOk({ ok: true, adjustedTotalMcgMl, estimatedAlphaPct, tableData });
 }
 
 export interface ValpLoadResult {
@@ -105,5 +106,5 @@ export function computeValproateLoadingDose(input: {
     ],
   };
 
-  return { ok: true, vdL, loadingDoseMg, tableData };
+  return finiteOk({ ok: true, vdL, loadingDoseMg, tableData });
 }

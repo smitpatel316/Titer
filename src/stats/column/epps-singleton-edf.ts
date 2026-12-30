@@ -1,6 +1,7 @@
 // Epps-Singleton (1986) empirical characteristic function two-sample test (Roadmap S2-299).
 import type { TableData } from "../../store/types";
 import { centralChiSquareCdf } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -17,7 +18,7 @@ function parseList(line: string, label: string): Result<{ values: number[] }> {
     }
     values.push(n);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 export function parseEsGroupsText(raw: string): Result<{ x: number[]; y: number[] }> {
@@ -32,7 +33,7 @@ export function parseEsGroupsText(raw: string): Result<{ x: number[]; y: number[
   if (!rx.ok) return rx;
   const ry = parseList(lines[1], "Group Y");
   if (!ry.ok) return ry;
-  return { ok: true, x: rx.values, y: ry.values };
+  return finiteOk({ ok: true, x: rx.values, y: ry.values });
 }
 
 function invert4x4(m: number[][]): number[][] | null {
@@ -93,19 +94,32 @@ export function computeEppsSingletonEdf(input: {
   const m = x.length;
   const n = y.length;
   const N = m + n;
-  const pooled = [...x, ...y].sort((a, b) => a - b);
+  const pooled = [...x, ...y].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const quantile = (p: number) => {
     const pos = p * (N - 1);
     const lo = Math.floor(pos);
     const hi = Math.ceil(pos);
-    return pooled[lo] + (pos - lo) * (pooled[hi] - pooled[lo]);
+    const frac = pos - lo;
+    return pooled[lo] * (1 - frac) + pooled[hi] * frac;
   };
-  const semiIqr = (quantile(0.75) - quantile(0.25)) / 2;
-  if (!Number.isFinite(semiIqr) || semiIqr <= 1e-12) {
+  const q25 = quantile(0.25);
+  const q75 = quantile(0.75);
+  const median = quantile(0.5);
+  // Centre and scale before evaluating cos/sin: the statistic is location-
+  // and scale-invariant, and raw t*v loses all precision (or overflows)
+  // for large-offset / extreme-scale data. The semi-IQR is formed from
+  // centred quartiles so opposite-signed extremes cannot overflow it.
+  const semiIqr = ((q75 - median) - (q25 - median)) / 2;
+  if (!Number.isFinite(semiIqr) || semiIqr <= 0) {
     return { ok: false, error: "Pooled interquartile range is zero; cannot scale characteristic function." };
   }
-  const t1 = 0.4 / semiIqr;
-  const t2 = 0.8 / semiIqr;
+  const t1 = 0.4;
+  const t2 = 0.8;
+  const zx = x.map((v) => (v - median) / semiIqr);
+  const zy = y.map((v) => (v - median) / semiIqr);
+  if (zx.some((v) => !Number.isFinite(v)) || zy.some((v) => !Number.isFinite(v))) {
+    return { ok: false, error: "Observations are too extreme to scale for the characteristic function." };
+  }
 
   const gStats = (arr: number[]) => {
     const gs = arr.map((v) => [Math.cos(t1 * v), Math.sin(t1 * v), Math.cos(t2 * v), Math.sin(t2 * v)]);
@@ -129,12 +143,11 @@ export function computeEppsSingletonEdf(input: {
     return { mean, cov };
   };
 
-  const gx = gStats(x);
-  const gy = gStats(y);
+  const gx = gStats(zx);
+  const gy = gStats(zy);
   const diff = [0, 1, 2, 3].map((k) => gx.mean[k] - gy.mean[k]);
-  const weight = 1 / m + 1 / n;
   const covPooled = [0, 1, 2, 3].map((i) =>
-    [0, 1, 2, 3].map((j) => ((gx.cov[i][j] * m + gy.cov[i][j] * n) / N) * weight),
+    [0, 1, 2, 3].map((j) => N * (gx.cov[i][j] / m + gy.cov[i][j] / n)),
   );
   const covInv = invert4x4(covPooled);
   if (!covInv) {
@@ -146,9 +159,12 @@ export function computeEppsSingletonEdf(input: {
       w2Raw += diff[i] * covInv[i][j] * diff[j];
     }
   }
-  w2Raw = Math.max(0, w2Raw);
+  w2Raw = Math.max(0, N * w2Raw);
+  if (!Number.isFinite(w2Raw)) {
+    return { ok: false, error: "Empirical characteristic covariance matrix is ill-conditioned." };
+  }
   const correctionFactor =
-    N < 50 ? 1 / (1 + Math.pow(N, -0.45) + 10.1 * (Math.pow(m, -1.7) + Math.pow(n, -1.7))) : 1;
+    m < 25 && n < 25 ? 1 / (1 + Math.pow(N, -0.45) + 10.1 * (Math.pow(m, -1.7) + Math.pow(n, -1.7))) : 1;
   const w2 = w2Raw * correctionFactor;
   const pValue = Math.max(0, Math.min(1, 1 - centralChiSquareCdf(w2, 4)));
 
@@ -161,5 +177,5 @@ export function computeEppsSingletonEdf(input: {
     ],
   };
 
-  return { ok: true, m, n, w2Raw, correctionFactor, w2, pValue, tableData };
+  return finiteOk({ ok: true, m, n, w2Raw, correctionFactor, w2, pValue, tableData });
 }

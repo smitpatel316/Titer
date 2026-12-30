@@ -1,5 +1,6 @@
 // Prevalence- and Bias-Adjusted Kappa (PABAK), PI, BI & Raw Cohen's Kappa (Roadmap S2-269).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -32,6 +33,7 @@ export function computeKappasPrevalencePabak(input: { a: number; b: number; c: n
     return { ok: false, error: "All 2x2 cell counts (a, b, c, d) must be non-negative integers." };
   }
   const n = a + b + c + d;
+  if (!Number.isFinite(n)) return { ok: false, error: "Cell counts overflow the total N; rescale the counts." };
   if (n < 2) return { ok: false, error: "Total count N must be at least 2." };
 
   const observedAgree = (a + d) / n;
@@ -59,11 +61,12 @@ export function computeKappasPrevalencePabak(input: { a: number; b: number; c: n
       ["PABAK (2·P_o − 1)", pabak.toFixed(4), `P_e=${expectedAgree.toFixed(4)}`],
       ["Prevalence Index (PI)", prevalenceIndex.toFixed(4), "|a − d| / N"],
       ["Bias Index (BI)", biasIndex.toFixed(4), "|b − c| / N"],
+      ...(expectedAgree >= 1 ? [["Warning", "Single-category table (P_e = 1): Cohen's κ is undefined (0/0); κ = 1 shown by convention only"]] : []),
     ],
   };
 
-  return {
+  return finiteOk({
     ok: true, n, observedAgree, expectedAgree, kappa, kappaSe,
     kappaCiLo, kappaCiHi, pabak, prevalenceIndex, biasIndex, tableData,
-  };
+  });
 }

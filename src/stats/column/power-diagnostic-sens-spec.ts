@@ -1,6 +1,7 @@
 // Buderer (1996) diagnostic study sample size for sensitivity & specificity (Roadmap S2-291).
 import type { TableData } from "../../store/types";
 import { normalQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -52,6 +53,9 @@ export function computePowerDiagnosticSensSpec(input: {
   const nTotalSens = Math.ceil(nDiseased / prevalence);
   const nNonDiseased = Math.ceil((z * z * spec * (1 - spec)) / (halfWidth * halfWidth));
   const nTotalSpec = Math.ceil(nNonDiseased / (1 - prevalence));
+  if (![z, nDiseased, nTotalSens, nNonDiseased, nTotalSpec].every(Number.isFinite)) {
+    return { ok: false, error: "Sample size is not finite (alpha/half-width/prevalence too extreme)." };
+  }
   const nRequired = Math.max(nTotalSens, nTotalSpec);
   const limitingMetric = nTotalSens >= nTotalSpec ? "Sensitivity" : "Specificity";
 
@@ -66,5 +70,5 @@ export function computePowerDiagnosticSensSpec(input: {
     ],
   };
 
-  return { ok: true, nDiseased, nTotalSens, nNonDiseased, nTotalSpec, nRequired, limitingMetric, tableData };
+  return finiteOk({ ok: true, nDiseased, nTotalSens, nNonDiseased, nTotalSpec, nRequired, limitingMetric, tableData });
 }

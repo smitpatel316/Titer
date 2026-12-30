@@ -1,5 +1,6 @@
 // Baumgartner-Weiss-Schindler (1998) two-sample EDF rank test (Roadmap S2-298).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -16,7 +17,7 @@ function parseList(line: string, label: string): Result<{ values: number[] }> {
     }
     values.push(n);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 export function parseBwsGroupsText(raw: string): Result<{ x: number[]; y: number[] }> {
@@ -31,7 +32,7 @@ export function parseBwsGroupsText(raw: string): Result<{ x: number[]; y: number
   if (!rx.ok) return rx;
   const ry = parseList(lines[1], "Group Y");
   if (!ry.ok) return ry;
-  return { ok: true, x: rx.values, y: ry.values };
+  return finiteOk({ ok: true, x: rx.values, y: ry.values });
 }
 
 function halfFactorialRatio(j: number): number {
@@ -99,7 +100,14 @@ export function computeBaumgartnerWeissSchindler(input: {
   const pooled = [
     ...x.map((v) => ({ v, g: 0 })),
     ...y.map((v) => ({ v, g: 1 })),
-  ].sort((a, b) => a.v - b.v);
+  ].sort((a, b) => (a.v < b.v ? -1 : a.v > b.v ? 1 : 0));
+  // BWS assumes continuous data: with mid-ranks, tied values (worst case:
+  // two identical constant groups) inflate B and fabricate significance.
+  for (let i = 1; i < N; i++) {
+    if (pooled[i].v === pooled[i - 1].v) {
+      return { ok: false, error: "BWS test requires continuous data without tied values; tied observations invalidate the asymptotic p-value." };
+    }
+  }
 
   const rx: number[] = [];
   const hy: number[] = [];
@@ -145,5 +153,5 @@ export function computeBaumgartnerWeissSchindler(input: {
     ],
   };
 
-  return { ok: true, m, n, bX, bY, bStat, pValue, tableData };
+  return finiteOk({ ok: true, m, n, bX, bY, bStat, pValue, tableData });
 }

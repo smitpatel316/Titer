@@ -42,9 +42,9 @@ export function ResidualSolventPdeLimitDialog({ open, onClose, onCreateTable }: 
           <div role="alert" data-testid="solventpde-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div>
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="solventpde-output">
-            {tab === "option1-limit" && r0.ok && <span>Limit={r0.limitPpm.toFixed(0)} ppm</span>}
-            {tab === "dose-limit" && r1.ok && <span>Limit={r1.limitPpm.toFixed(0)} ppm</span>}
-            {tab === "exposure" && r2.ok && <span>{r2.pctPde.toFixed(0)}% of PDE</span>}
+            {tab === "option1-limit" && r0.ok && <span>Limit={r0.limitPpm.toPrecision(4)} ppm</span>}
+            {tab === "dose-limit" && r1.ok && <span>Limit={r1.limitPpm.toPrecision(4)} ppm</span>}
+            {tab === "exposure" && r2.ok && <span>{r2.pctPde.toPrecision(4)}% of PDE</span>}
           </div>
         )}
       </div>

@@ -1,6 +1,7 @@
 // CLSI EP35 serum-vs-plasma sample matrix equivalence % bias CI (Roadmap S2-296).
 import type { TableData } from "../../store/types";
 import { centralTQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -42,7 +43,7 @@ export function parseEp35PairsText(raw: string): Result<{ pairs: Ep35Pair[] }> {
     }
     pairs.push({ alternate, reference });
   }
-  return { ok: true, pairs };
+  return finiteOk({ ok: true, pairs });
 }
 
 export function computeClsiEp35SampleMatrixEq(input: {
@@ -65,10 +66,14 @@ export function computeClsiEp35SampleMatrixEq(input: {
   const pctDiffs: number[] = [];
   for (let i = 0; i < pairs.length; i++) {
     const p = pairs[i];
-    if (!p || !Number.isFinite(p.alternate) || !Number.isFinite(p.reference) || p.reference <= 0) {
-      return { ok: false, error: `Pair ${i + 1}: reference value must be > 0 and alternate must be finite.` };
+    if (!p || !Number.isFinite(p.alternate) || p.alternate < 0 || !Number.isFinite(p.reference) || p.reference <= 0) {
+      return { ok: false, error: `Pair ${i + 1}: reference value must be > 0 and alternate must be finite and >= 0.` };
     }
-    pctDiffs.push(((p.alternate - p.reference) / p.reference) * 100);
+    const pctDiff = ((p.alternate - p.reference) / p.reference) * 100;
+    if (!Number.isFinite(pctDiff)) {
+      return { ok: false, error: `Pair ${i + 1}: % difference is not finite (overflow).` };
+    }
+    pctDiffs.push(pctDiff);
   }
   const n = pctDiffs.length;
   const meanBiasPct = pctDiffs.reduce((s, v) => s + v, 0) / n;
@@ -78,6 +83,9 @@ export function computeClsiEp35SampleMatrixEq(input: {
   const tCrit = centralTQuantile(1 - alpha / 2, n - 1);
   const ciLowPct = meanBiasPct - tCrit * seBias;
   const ciHighPct = meanBiasPct + tCrit * seBias;
+  if (![meanBiasPct, sdBiasPct, ciLowPct, ciHighPct].every(Number.isFinite)) {
+    return { ok: false, error: "Bias CI is not finite (overflow or alpha too small)." };
+  }
   const pointPass = Math.abs(meanBiasPct) <= allowablePct;
   const ciPass = ciLowPct >= -allowablePct && ciHighPct <= allowablePct;
 
@@ -91,5 +99,5 @@ export function computeClsiEp35SampleMatrixEq(input: {
     ],
   };
 
-  return { ok: true, n, meanBiasPct, sdBiasPct, ciLowPct, ciHighPct, allowablePct, pointPass, ciPass, tableData };
+  return finiteOk({ ok: true, n, meanBiasPct, sdBiasPct, ciLowPct, ciHighPct, allowablePct, pointPass, ciPass, tableData });
 }

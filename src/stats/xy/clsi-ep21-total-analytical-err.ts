@@ -1,5 +1,6 @@
 // CLSI EP21 nonparametric total analytical error (TAE) bounds vs TE_a (Roadmap S2-288).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -40,14 +41,16 @@ export function parseEp21DiffsText(raw: string): Result<{ pairs: Ep21Pair[] }> {
     }
     pairs.push({ candidate, comparative });
   }
-  return { ok: true, pairs };
+  return finiteOk({ ok: true, pairs });
 }
 
 function quantileLinear(sorted: number[], p: number): number {
   const h = (sorted.length - 1) * p;
   const lo = Math.floor(h);
   const hi = Math.ceil(h);
-  return sorted[lo] + (sorted[hi] - sorted[lo]) * (h - lo);
+  const f = h - lo;
+  // Weighted form: (hi-lo) overflows for opposite-sign extremes.
+  return sorted[lo] * (1 - f) + sorted[hi] * f;
 }
 
 export function computeClsiEp21TotalAnalyticalErr(input: {
@@ -74,17 +77,23 @@ export function computeClsiEp21TotalAnalyticalErr(input: {
       return { ok: false, error: `Pair ${i + 1}: values must be finite.` };
     }
     if (mode === "percent") {
-      if (Math.abs(p.comparative) < 1e-12) {
+      if (p.comparative === 0) {
         return { ok: false, error: `Pair ${i + 1}: comparative value cannot be zero in percent mode.` };
       }
       diffs.push(((p.candidate - p.comparative) / p.comparative) * 100);
     } else {
       diffs.push(p.candidate - p.comparative);
     }
+    if (!Number.isFinite(diffs[diffs.length - 1])) {
+      return { ok: false, error: `Pair ${i + 1}: difference is not finite (overflow).` };
+    }
   }
   const sorted = [...diffs].sort((a, b) => a - b);
   const taeLow = quantileLinear(sorted, 0.025);
   const taeHigh = quantileLinear(sorted, 0.975);
+  if (!Number.isFinite(taeLow) || !Number.isFinite(taeHigh)) {
+    return { ok: false, error: "TAE interval is not finite (overflow)." };
+  }
   const within = diffs.filter((d) => Math.abs(d) <= teaLimit).length;
   const withinPct = (within / diffs.length) * 100;
   const passed = taeLow >= -teaLimit && taeHigh <= teaLimit;
@@ -100,5 +109,5 @@ export function computeClsiEp21TotalAnalyticalErr(input: {
     ],
   };
 
-  return { ok: true, n: diffs.length, mode, taeLow, taeHigh, withinPct, teaLimit, passed, tableData };
+  return finiteOk({ ok: true, n: diffs.length, mode, taeLow, taeHigh, withinPct, teaLimit, passed, tableData });
 }

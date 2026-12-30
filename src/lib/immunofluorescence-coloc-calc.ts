@@ -1,5 +1,6 @@
 // Confocal immunofluorescence Airy pinhole, Nyquist sampling & Manders overlap (Roadmap D4-230).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -40,7 +41,7 @@ export function computeAiryPinholeUm(input: {
     ],
   };
 
-  return { ok: true, airyDiameterObjectNm, pinholeBackProjectedUm, tableData };
+  return finiteOk({ ok: true, airyDiameterObjectNm, pinholeBackProjectedUm, tableData });
 }
 
 export interface NyquistPixelResult {
@@ -71,7 +72,7 @@ export function computeNyquistPixelNm(input: {
     ],
   };
 
-  return { ok: true, rayleighLimitNm, nyquistPixelNm, tableData };
+  return finiteOk({ ok: true, rayleighLimitNm, nyquistPixelNm, tableData });
 }
 
 export interface MandersOverlapResult {
@@ -102,5 +103,5 @@ export function computeMandersOverlap(input: {
     ],
   };
 
-  return { ok: true, m1, m2, tableData };
+  return finiteOk({ ok: true, m1, m2, tableData });
 }

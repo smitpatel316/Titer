@@ -1,5 +1,6 @@
 // Phenytoin Sheiner-Tozer hypoalbuminemia, Winter-Tozer renal & free fraction PK (Roadmap D4-233).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -39,7 +40,7 @@ export function computeSheinerTozerCorrected(input: {
     ],
   };
 
-  return { ok: true, correctedTotalMcgMl, divisor, tableData };
+  return finiteOk({ ok: true, correctedTotalMcgMl, divisor, tableData });
 }
 
 export interface WinterTozerRenalResult {
@@ -69,7 +70,7 @@ export function computeWinterTozerRenal(input: {
     ],
   };
 
-  return { ok: true, correctedTotalMcgMl, divisor, tableData };
+  return finiteOk({ ok: true, correctedTotalMcgMl, divisor, tableData });
 }
 
 export interface PhenytoinFreeResult {
@@ -97,5 +98,5 @@ export function computePhenytoinFreeFraction(input: {
     ],
   };
 
-  return { ok: true, freeFractionPct, therapeuticStatus, tableData };
+  return finiteOk({ ok: true, freeFractionPct, therapeuticStatus, tableData });
 }

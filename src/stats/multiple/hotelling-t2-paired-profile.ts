@@ -1,5 +1,6 @@
 // Paired Multivariate Profile Analysis via Hotelling's T^2 (Roadmap S2-273).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -27,7 +28,7 @@ export function parseProfileMatrixText(raw: string): Result<{ matrix: number[][]
     matrix.push(vals);
   }
   if (matrix.length <= cols) return { ok: false, error: `Need n > p (${matrix.length} rows vs ${cols} cols).` };
-  return { ok: true, matrix };
+  return finiteOk({ ok: true, matrix });
 }
 
 function logGamma(z: number): number {
@@ -65,13 +66,17 @@ function betai(x: number, a: number, b: number): number {
 
 function invertMatrix(mat: number[][]): number[][] | null {
   const m = mat.length;
+  // Relative singularity threshold: an absolute 1e-14 pivot falsely
+  // rejects well-conditioned covariances of small-unit variables.
+  const scale = Math.max(...mat.flat().map((v) => Math.abs(v)));
+  if (!(scale > 0) || !Number.isFinite(scale)) return null;
   const aug = mat.map((row, i) => [...row, ...Array.from({ length: m }, (_, j) => (i === j ? 1 : 0))]);
   for (let col = 0; col < m; col++) {
     let pivotRow = col;
     for (let r = col + 1; r < m; r++) {
       if (Math.abs(aug[r][col]) > Math.abs(aug[pivotRow][col])) pivotRow = r;
     }
-    if (Math.abs(aug[pivotRow][col]) < 1e-14) return null;
+    if (Math.abs(aug[pivotRow][col]) < 1e-12 * scale) return null;
     if (pivotRow !== col) [aug[col], aug[pivotRow]] = [aug[pivotRow], aug[col]];
     const piv = aug[col][col];
     for (let j = 0; j < 2 * m; j++) aug[col][j] /= piv;
@@ -130,16 +135,20 @@ export function computeHotellingT2PairedProfile(input: { matrix: number[][] }): 
   }
   const flatDf1 = q;
   const flatDf2 = n - q;
-  const flatF = (flatDf2 / ((n - 1) * flatDf1)) * Math.max(0, flatT2);
+  flatT2 = Math.max(0, flatT2); // clamp float dust; T² is a quadratic form
+  const flatF = (flatDf2 / ((n - 1) * flatDf1)) * flatT2;
   const flatP = flatF > 0 ? Math.min(1, Math.max(0, betai(flatDf2 / (flatDf2 + flatDf1 * flatF), flatDf2 / 2, flatDf1 / 2))) : 1;
 
   // Zero-level test on subject row sums
   const sums = mat.map((r) => r.reduce((s, v) => s + v, 0));
   const meanSum = sums.reduce((s, v) => s + v, 0) / n;
   const varSum = sums.reduce((s, v) => s + (v - meanSum) * (v - meanSum), 0) / (n - 1);
-  if (varSum <= 1e-24) return { ok: false, error: "Row sums have zero variance." };
+  if (!(varSum > 0) || !Number.isFinite(varSum)) return { ok: false, error: "Row sums have zero variance or overflow." };
   const levelF = (n * meanSum * meanSum) / varSum;
   const levelP = levelF > 0 ? Math.min(1, Math.max(0, betai((n - 1) / (n - 1 + levelF), (n - 1) / 2, 0.5))) : 1;
+  if (![flatT2, flatF, flatP, levelF, levelP].every(Number.isFinite)) {
+    return { ok: false, error: "Hotelling profile statistics overflowed to a non-finite value; rescale the variables." };
+  }
 
   const tableData: TableData = {
     columns: ["Hypothesis", "Statistic", "F / p-value"],
@@ -149,5 +158,5 @@ export function computeHotellingT2PairedProfile(input: { matrix: number[][] }): 
     ],
   };
 
-  return { ok: true, n, p, flatT2, flatF, flatDf1, flatDf2, flatP, levelF, levelP, tableData };
+  return finiteOk({ ok: true, n, p, flatT2, flatF, flatDf1, flatDf2, flatP, levelF, levelP, tableData });
 }

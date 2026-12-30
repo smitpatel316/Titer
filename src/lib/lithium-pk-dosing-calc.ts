@@ -1,5 +1,6 @@
 // Lithium renal clearance (Zermatten/Jelliffe), maintenance dose & Css PK (Roadmap D4-237).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -35,7 +36,7 @@ export function computeLithiumZermattenCl(input: {
     ],
   };
 
-  return { ok: true, lithiumClLDay, lithiumClMlMin, tableData };
+  return finiteOk({ ok: true, lithiumClLDay, lithiumClMlMin, tableData });
 }
 
 export interface LithiumDoseResult {
@@ -62,6 +63,9 @@ export function computeLithiumMaintenanceDose(input: {
   // 300 mg Li2CO3 = 8.12 mEq Li+
   const dailyMeq = (targetCssMeqL * lithiumClLDay) / F;
   const dailyLi2co3Mg = dailyMeq * (300 / 8.12);
+  if (!Number.isFinite(dailyMeq) || !Number.isFinite(dailyLi2co3Mg)) {
+    return { ok: false, error: "Inputs are too extreme to represent the maintenance dose (overflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["Lithium Carbonate Maintenance", "Value"],
@@ -71,7 +75,7 @@ export function computeLithiumMaintenanceDose(input: {
     ],
   };
 
-  return { ok: true, dailyLi2co3Mg, dailyMeq, tableData };
+  return finiteOk({ ok: true, dailyLi2co3Mg, dailyMeq, tableData });
 }
 
 export interface LithiumCssResult {
@@ -97,6 +101,9 @@ export function computeLithiumSteadyStateCss(input: {
   }
   const dailyMeq = dailyLi2co3Mg * (8.12 / 300);
   const predictedCssMeqL = (F * dailyMeq) / lithiumClLDay;
+  if (!Number.isFinite(dailyMeq) || !Number.isFinite(predictedCssMeqL)) {
+    return { ok: false, error: "Inputs are too extreme to represent predicted Css (overflow)." };
+  }
   const therapeuticTier =
     predictedCssMeqL < 0.6
       ? "Subtherapeutic (<0.6 mEq/L)"
@@ -114,5 +121,5 @@ export function computeLithiumSteadyStateCss(input: {
     ],
   };
 
-  return { ok: true, predictedCssMeqL, therapeuticTier, tableData };
+  return finiteOk({ ok: true, predictedCssMeqL, therapeuticTier, tableData });
 }

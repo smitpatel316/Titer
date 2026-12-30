@@ -1,5 +1,6 @@
 // Hemodialysis Drug Extraction Clearance, Fraction Removed & Supplemental Dose (Roadmap D4-211).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -28,6 +29,7 @@ export function computeDialysisExtractionCl(input: {
   }
   const extractionRatio = (cArterial - cVenous) / cArterial;
   const clHdMlMin = bloodFlowMlMin * extractionRatio;
+  if (!Number.isFinite(clHdMlMin)) return { ok: false, error: "Dialysis clearance overflowed to a non-finite value; rescale the inputs." };
   const tableData: TableData = {
     columns: ["Dialyzer Extraction", "Value"],
     rows: [
@@ -35,7 +37,7 @@ export function computeDialysisExtractionCl(input: {
       ["Dialysis clearance CL_HD", `${clHdMlMin.toFixed(1)} mL/min (${(clHdMlMin * 0.06).toFixed(2)} L/h)`],
     ],
   };
-  return { ok: true, extractionRatio, clHdMlMin, tableData };
+  return finiteOk({ ok: true, extractionRatio, clHdMlMin, tableData });
 }
 
 export interface FractionRemovedResult {
@@ -57,6 +59,9 @@ export function computeFractionRemovedHd(input: {
   const clTot = clHdLh + clNonDialysisLh;
   const frac = (clHdLh / clTot) * (1 - Math.exp(-(clTot / vdL) * durationH));
   const fractionRemovedPct = frac * 100;
+  if (!Number.isFinite(clTot) || !Number.isFinite(fractionRemovedPct)) {
+    return { ok: false, error: "Fraction removed overflowed to a non-finite value; rescale the clearances." };
+  }
   const tableData: TableData = {
     columns: ["Hemodialysis Removal", "Value"],
     rows: [
@@ -64,7 +69,7 @@ export function computeFractionRemovedHd(input: {
       ["Fraction removed by HD", `${fractionRemovedPct.toFixed(1)}%`],
     ],
   };
-  return { ok: true, fractionRemovedPct, tableData };
+  return finiteOk({ ok: true, fractionRemovedPct, tableData });
 }
 
 export interface PostHdSupplementResult {
@@ -89,5 +94,5 @@ export function computePostHdSupplement(input: {
       ["Supplemental dose post-HD", `${supplementDoseMg.toFixed(1)} mg`],
     ],
   };
-  return { ok: true, supplementDoseMg, tableData };
+  return finiteOk({ ok: true, supplementDoseMg, tableData });
 }

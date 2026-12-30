@@ -1,5 +1,6 @@
 // Extended-interval aminoglycoside Hartford PK dosing & two-point fit (Roadmap D4-231).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -28,6 +29,9 @@ export function computeHartfordDoseInterval(input: {
     return { ok: false, error: "Weight, CrCl, and mg/kg dose must be > 0." };
   }
   const doseMg = weightKg * mgPerKg;
+  if (!Number.isFinite(doseMg)) {
+    return { ok: false, error: "Hartford dose is not finite (overflow)." };
+  }
   const intervalHr = crclMlMin >= 60 ? 24 : crclMlMin >= 40 ? 36 : crclMlMin >= 20 ? 48 : 0;
   if (intervalHr === 0) {
     return { ok: false, error: "CrCl < 20 mL/min is excluded from Hartford extended-interval nomogram; use conventional dosing." };
@@ -41,7 +45,7 @@ export function computeHartfordDoseInterval(input: {
     ],
   };
 
-  return { ok: true, doseMg, intervalHr, tableData };
+  return finiteOk({ ok: true, doseMg, intervalHr, tableData });
 }
 
 export interface AgKeVdResult {
@@ -57,18 +61,27 @@ export function computeAminoglycosideKeVd(input: {
   deltaTHr: number;
   doseMg: number;
   tInfHr?: number;
+  t1PostInfHr?: number;
 }): Result<AgKeVdResult> {
   const c1MgL = input?.c1MgL;
   const c2MgL = input?.c2MgL;
   const deltaTHr = input?.deltaTHr;
   const doseMg = input?.doseMg;
   const tInfHr = input?.tInfHr ?? 0.5;
-  if ([c1MgL, c2MgL, deltaTHr, doseMg, tInfHr].some((v) => !Number.isFinite(v) || v <= 0) || c2MgL >= c1MgL) {
+  const t1PostInfHr = input?.t1PostInfHr ?? 0;
+  if ([c1MgL, c2MgL, deltaTHr, doseMg, tInfHr].some((v) => !Number.isFinite(v) || v <= 0) ||
+      !Number.isFinite(t1PostInfHr) || t1PostInfHr < 0 || c2MgL >= c1MgL) {
     return { ok: false, error: "Require positive inputs and C₁ > C₂." };
   }
   const kePerHr = Math.log(c1MgL / c2MgL) / deltaTHr;
   const halfLifeHr = Math.LN2 / kePerHr;
-  const vdL = ((doseMg / tInfHr) * (1 - Math.exp(-kePerHr * tInfHr))) / (kePerHr * c1MgL);
+  // C1 is the end-of-infusion peak only when t1PostInfHr = 0; a later
+  // sample must be extrapolated back or Vd is overestimated by e^(ke*t1).
+  const cPeakExtrapolated = c1MgL * Math.exp(kePerHr * t1PostInfHr);
+  const vdL = ((doseMg / tInfHr) * (1 - Math.exp(-kePerHr * tInfHr))) / (kePerHr * cPeakExtrapolated);
+  if (![kePerHr, halfLifeHr, vdL].every(Number.isFinite)) {
+    return { ok: false, error: "Two-point fit is not finite (overflow/underflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["Aminoglycoside Two-Point Fit", "Value"],
@@ -78,7 +91,7 @@ export function computeAminoglycosideKeVd(input: {
     ],
   };
 
-  return { ok: true, kePerHr, halfLifeHr, vdL, tableData };
+  return finiteOk({ ok: true, kePerHr, halfLifeHr, vdL, tableData });
 }
 
 export interface PeakTroughResult {
@@ -104,6 +117,9 @@ export function computePeakTroughPredict(input: {
   }
   const cPeakMgL = ((doseMg / tInfHr) * (1 - Math.exp(-kePerHr * tInfHr))) / (kePerHr * vdL * (1 - Math.exp(-kePerHr * tauHr)));
   const cTroughMgL = cPeakMgL * Math.exp(-kePerHr * (tauHr - tInfHr));
+  if (!Number.isFinite(cPeakMgL) || !Number.isFinite(cTroughMgL)) {
+    return { ok: false, error: "Peak/trough prediction is not finite (overflow/underflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["Steady-State Peak / Trough", "Value"],
@@ -113,5 +129,5 @@ export function computePeakTroughPredict(input: {
     ],
   };
 
-  return { ok: true, cPeakMgL, cTroughMgL, tableData };
+  return finiteOk({ ok: true, cPeakMgL, cTroughMgL, tableData });
 }

@@ -1,5 +1,6 @@
 // Kendall's Coefficient of Concordance W with Tie Correction (Roadmap S2-270).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -27,7 +28,7 @@ export function parseRaterMatrixText(raw: string): Result<{ matrix: number[][] }
     if (vals.some((v) => !Number.isFinite(v))) return { ok: false, error: `Row ${i + 1} contains non-numeric values.` };
     matrix.push(vals);
   }
-  return { ok: true, matrix };
+  return finiteOk({ ok: true, matrix });
 }
 
 function logGamma(z: number): number {
@@ -95,9 +96,11 @@ export function computeKendallWConcordance(input: { matrix: number[][] }): Resul
   const rowSums = new Array<number>(nItems).fill(0);
   let totalTieTerm = 0;
 
+  const rankCols: number[][] = [];
   for (let j = 0; j < kRaters; j++) {
     const col = mat.map((r) => r[j]);
     const { ranks, tieSum } = rankColumnWithTies(col);
+    rankCols.push(ranks);
     totalTieTerm += tieSum;
     for (let i = 0; i < nItems; i++) rowSums[i] += ranks[i];
   }
@@ -111,7 +114,22 @@ export function computeKendallWConcordance(input: { matrix: number[][] }): Resul
   const df = nItems - 1;
   const chiSq = kRaters * df * w;
   const pValue = Math.min(1, Math.max(0, 1 - gammaP(df / 2, chiSq / 2)));
-  const meanSpearman = (kRaters * w - 1) / (kRaters - 1);
+  // Actual mean pairwise Spearman (Pearson on rank columns). The identity
+  // (kW-1)/(k-1) only holds when every rater has the same tie pattern;
+  // with a constant rater it fabricates a value for undefined pairs.
+  let spearSum = 0; let spearPairs = 0;
+  for (let aIdx = 0; aIdx < kRaters; aIdx++) {
+    for (let bIdx = aIdx + 1; bIdx < kRaters; bIdx++) {
+      const ra = rankCols[aIdx]; const rb = rankCols[bIdx];
+      const ma = ra.reduce((s, v) => s + v, 0) / nItems;
+      const mb = rb.reduce((s, v) => s + v, 0) / nItems;
+      let cov = 0; let va = 0; let vb = 0;
+      for (let i = 0; i < nItems; i++) { cov += (ra[i] - ma) * (rb[i] - mb); va += (ra[i] - ma) ** 2; vb += (rb[i] - mb) ** 2; }
+      if (va > 0 && vb > 0) { spearSum += cov / Math.sqrt(va * vb); spearPairs++; }
+    }
+  }
+  if (spearPairs === 0) return { ok: false, error: "Mean pairwise Spearman undefined: fewer than 2 raters vary." };
+  const meanSpearman = spearSum / spearPairs;
 
   const tableData: TableData = {
     columns: ["Metric", "Value", "Detail"],
@@ -119,9 +137,9 @@ export function computeKendallWConcordance(input: { matrix: number[][] }): Resul
       ["Items / Raters", `${nItems} / ${kRaters}`, `df=${df}`],
       ["Kendall's W (tie-adj.)", w.toFixed(4), `S=${s.toFixed(2)}`],
       ["Friedman χ²", chiSq.toFixed(3), `p=${pValue.toFixed(4)}`],
-      ["Mean pairwise Spearman r̄_s", meanSpearman.toFixed(4), "(kW − 1)/(k − 1)"],
+      ["Mean pairwise Spearman r̄_s", meanSpearman.toFixed(4), `mean of ${spearPairs} defined pair(s)`],
     ],
   };
 
-  return { ok: true, nItems, kRaters, w, chiSq, df, pValue, meanSpearman, tableData };
+  return finiteOk({ ok: true, nItems, kRaters, w, chiSq, df, pValue, meanSpearman, tableData });
 }

@@ -1,5 +1,6 @@
 // CLSI EP23-A / Parvin E(Nuf) QC risk planner (Roadmap S2-308).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -68,5 +69,5 @@ export function computeClsiEp23QcPlanRisk(input: {
     ],
   };
 
-  return { ok: true, sigma, deltaSeCrit, expectedNuf, riskTier, tableData };
+  return finiteOk({ ok: true, sigma, deltaSeCrit, expectedNuf, riskTier, tableData });
 }

@@ -13,7 +13,7 @@ function isoFromLimits(v: number, limits: [number, number][], sizeLabel: string,
   if (!nonNeg(v)) return { ok: false, error: "Particle concentration must be non-negative (per m3)." };
   for (let i = 0; i < limits.length; i++) {
     const [cls, limit] = limits[i];
-    // Sweep192: the table starts at ISO 3 (0.5 um) / ISO 5 (5 um), so a
+    // Sweep192: the table starts at ISO 2 (0.5 um) / ISO 5 (5 um), so a
     // count under the first limit may be a cleaner class than tabulated.
     const label = i === 0 ? `ISO ${cls} or cleaner` : `ISO ${cls}`;
     if (v <= limit) return { ok: true, isoClass: cls, band: label, tableData: {
@@ -30,7 +30,7 @@ function isoFromLimits(v: number, limits: [number, number][], sizeLabel: string,
 }
 export function computeIsoClass05(input: { particlesPerM3: number }): Result<IsoResult> {
   return isoFromLimits(input?.particlesPerM3,
-    [[3, 35], [4, 352], [5, 3520], [6, 35200], [7, 352000], [8, 3520000], [9, 35200000]],
+    [[2, 4], [3, 35], [4, 352], [5, 3520], [6, 35200], [7, 352000], [8, 3520000], [9, 35200000]],
     ">=0.5 um", "Cleanroom ISO class (0.5 um)");
 }
 export function computeIsoClass5(input: { particlesPerM3: number }): Result<IsoResult> {

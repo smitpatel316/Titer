@@ -1,5 +1,6 @@
 // CLSI EP27 / Consensus glucose error grid & ISO 15197:2013 accuracy (Roadmap S2-306).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -31,7 +32,7 @@ export function parseEp27PairsText(raw: string): Result<{ pairs: Ep27Pair[] }> {
     }
     pairs.push({ ref, test });
   }
-  return { ok: true, pairs };
+  return finiteOk({ ok: true, pairs });
 }
 
 function classifyZone(ref: number, test: number): ErrorGridZone {
@@ -87,5 +88,5 @@ export function computeClsiEp27ErrorGrid(input: {
     ],
   };
 
-  return { ok: true, n, counts, pctA, pctAB, isoPassCount, isoPassPct, tableData };
+  return finiteOk({ ok: true, n, counts, pctA, pctAB, isoPassCount, isoPassPct, tableData });
 }

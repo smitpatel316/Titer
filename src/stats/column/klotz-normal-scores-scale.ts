@@ -1,6 +1,7 @@
 // Klotz (1962) two-sample normal-scores test for scale/dispersion (Roadmap S2-317).
 import type { TableData } from "../../store/types";
 import { normalCdf, normalQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -25,13 +26,13 @@ export function parseKlotzTwoSampleText(raw: string): Result<{ groupX: number[];
       }
       vals.push(n);
     }
-    return { ok: true, vals };
+    return finiteOk({ ok: true, vals });
   };
   const px = parseLine(lines[0], "Group X");
   if (!px.ok) return px;
   const py = parseLine(lines[1], "Group Y");
   if (!py.ok) return py;
-  return { ok: true, groupX: px.vals, groupY: py.vals };
+  return finiteOk({ ok: true, groupX: px.vals, groupY: py.vals });
 }
 
 function sampleVariance(vals: number[]): number {
@@ -120,5 +121,5 @@ export function computeKlotzNormalScoresScale(input: {
     ],
   };
 
-  return { ok: true, m, n, kStat, expectedK, varianceK, zScore, pValue, varRatio, tableData };
+  return finiteOk({ ok: true, m, n, kStat, expectedK, varianceK, zScore, pValue, varRatio, tableData });
 }

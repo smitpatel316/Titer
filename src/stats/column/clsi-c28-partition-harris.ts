@@ -1,5 +1,6 @@
 // CLSI C28-A3 / Harris-Boyd (1990) reference-interval partitioning test (Roadmap S2-312).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -16,7 +17,7 @@ function parseList(line: string, label: string): Result<{ values: number[] }> {
     }
     values.push(n);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 export function parseHarrisBoydGroupsText(raw: string): Result<{ x: number[]; y: number[] }> {
@@ -31,7 +32,7 @@ export function parseHarrisBoydGroupsText(raw: string): Result<{ x: number[]; y:
   if (!rx.ok) return rx;
   const ry = parseList(lines[1], "Subgroup 2");
   if (!ry.ok) return ry;
-  return { ok: true, x: rx.values, y: ry.values };
+  return finiteOk({ ok: true, x: rx.values, y: ry.values });
 }
 
 export interface HarrisBoydResult {
@@ -86,5 +87,5 @@ export function computeClsiC28PartitionHarris(input: {
     ],
   };
 
-  return { ok: true, n1, n2, zStat, zStar, zStarStrong, sdRatio, recommendPartition, tableData };
+  return finiteOk({ ok: true, n1, n2, zStat, zStar, zStarStrong, sdRatio, recommendPartition, tableData });
 }

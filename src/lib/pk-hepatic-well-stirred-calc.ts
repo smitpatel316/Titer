@@ -1,5 +1,6 @@
 // Hepatic Clearance Well-Stirred, Parallel-Tube & First-Pass Models (Roadmap D4-213).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -28,6 +29,9 @@ export function computeWellStirredClh(input: {
   const fuCl = fuBlood * clIntMlMinKg;
   const clHepatic = (qhMlMinKg * fuCl) / (qhMlMinKg + fuCl);
   const extractionRatio = clHepatic / qhMlMinKg;
+  if (!Number.isFinite(clHepatic) || !Number.isFinite(extractionRatio)) {
+    return { ok: false, error: "Well-stirred CL_H overflowed to a non-finite value; rescale the inputs." };
+  }
   const tableData: TableData = {
     columns: ["Well-Stirred Hepatic Model", "Value"],
     rows: [
@@ -35,7 +39,7 @@ export function computeWellStirredClh(input: {
       ["Extraction ratio E_H", extractionRatio.toFixed(3)],
     ],
   };
-  return { ok: true, clHepatic, extractionRatio, tableData };
+  return finiteOk({ ok: true, clHepatic, extractionRatio, tableData });
 }
 
 export function computeParallelTubeClh(input: {
@@ -56,7 +60,7 @@ export function computeParallelTubeClh(input: {
       ["Extraction ratio E_H", extractionRatio.toFixed(3)],
     ],
   };
-  return { ok: true, clHepatic, extractionRatio, tableData };
+  return finiteOk({ ok: true, clHepatic, extractionRatio, tableData });
 }
 
 export interface FirstPassResult {
@@ -85,5 +89,5 @@ export function computeFirstPassFhFg(input: {
       ["Predicted F = f_a · F_G · F_H", `${fMaxPct.toFixed(1)}%`],
     ],
   };
-  return { ok: true, fh, fMaxPct, tableData };
+  return finiteOk({ ok: true, fh, fMaxPct, tableData });
 }

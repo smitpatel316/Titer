@@ -1,5 +1,6 @@
 // Saturable Michaelis-Menten nonlinear steady-state PK (Roadmap D4-227).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -35,6 +36,9 @@ export function computeNonlinearCss(input: {
   }
   const cssMgL = (kmMgL * effectiveR0) / (vmaxMgDay - effectiveR0);
   const saturationRatio = effectiveR0 / vmaxMgDay;
+  if (!Number.isFinite(cssMgL)) {
+    return { ok: false, error: "Steady-state C_ss is not finite (overflow near V_max)." };
+  }
 
   const tableData: TableData = {
     columns: ["Michaelis-Menten Steady-State C_ss", "Value"],
@@ -44,7 +48,7 @@ export function computeNonlinearCss(input: {
     ],
   };
 
-  return { ok: true, cssMgL, saturationRatio, tableData };
+  return finiteOk({ ok: true, cssMgL, saturationRatio, tableData });
 }
 
 export interface TargetCssDoseResult {
@@ -68,6 +72,9 @@ export function computeDoseForTargetCss(input: {
   }
   const doseRateMgDay = (vmaxMgDay * targetCssMgL) / (fBio * (kmMgL + targetCssMgL));
   const apparentClearanceLDay = vmaxMgDay / (kmMgL + targetCssMgL);
+  if (!Number.isFinite(doseRateMgDay) || !Number.isFinite(apparentClearanceLDay)) {
+    return { ok: false, error: "Dose rate for target C_ss is not finite (overflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["Dose Rate for Target C_ss", "Value"],
@@ -77,7 +84,7 @@ export function computeDoseForTargetCss(input: {
     ],
   };
 
-  return { ok: true, doseRateMgDay, apparentClearanceLDay, tableData };
+  return finiteOk({ ok: true, doseRateMgDay, apparentClearanceLDay, tableData });
 }
 
 export interface VmaxKmTwoDoseResult {
@@ -96,13 +103,15 @@ export function computeVmaxKmTwoDose(input: {
   if ([r1MgDay, css1MgL, r2MgDay, css2MgL].some((v) => !Number.isFinite(v) || v <= 0)) {
     return { ok: false, error: "Both dose rates and steady-state concentrations must be > 0." };
   }
-  if (Math.abs(css1MgL - css2MgL) < 1e-9 || Math.abs(r1MgDay - r2MgDay) < 1e-9) {
+  // Relative distinctness: absolute thresholds reject valid small-scale pairs.
+  const relDiff = (a: number, b: number) => Math.abs(a - b) / Math.max(a, b);
+  if (relDiff(css1MgL, css2MgL) < 1e-12 || relDiff(r1MgDay, r2MgDay) < 1e-12) {
     return { ok: false, error: "The two dose-concentration pairs must be distinct." };
   }
   // R = Vmax - Km * (R / Css) -> linear in x = R/Css, y = R
   const x1 = r1MgDay / css1MgL;
   const x2 = r2MgDay / css2MgL;
-  if (Math.abs(x1 - x2) < 1e-12) {
+  if (!Number.isFinite(x1) || !Number.isFinite(x2) || relDiff(x1, x2) < 1e-12) {
     return { ok: false, error: "Pairs have identical R/C_ss ratio (linear kinetics, cannot estimate K_m)." };
   }
   const slope = (r2MgDay - r1MgDay) / (x2 - x1);
@@ -120,5 +129,5 @@ export function computeVmaxKmTwoDose(input: {
     ],
   };
 
-  return { ok: true, vmaxMgDay, kmMgL, tableData };
+  return finiteOk({ ok: true, vmaxMgDay, kmMgL, tableData });
 }

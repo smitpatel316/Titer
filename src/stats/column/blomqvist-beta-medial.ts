@@ -1,6 +1,7 @@
 // Blomqvist's medial correlation coefficient beta (Roadmap S2-322).
 import type { TableData } from "../../store/types";
 import { normalCdf } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -27,7 +28,7 @@ export function parseBlomqvistPairsText(raw: string): Result<{ x: number[]; y: n
     x.push(a);
     y.push(b);
   }
-  return { ok: true, x, y };
+  return finiteOk({ ok: true, x, y });
 }
 
 function median(vals: number[]): number {
@@ -89,5 +90,5 @@ export function computeBlomqvistBetaMedial(input: {
     ],
   };
 
-  return { ok: true, nTotal: x.length, nEff, concordant, discordant, beta, se, zScore, pValue, tableData };
+  return finiteOk({ ok: true, nTotal: x.length, nEff, concordant, discordant, beta, se, zScore, pValue, tableData });
 }

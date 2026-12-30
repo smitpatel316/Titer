@@ -1,5 +1,6 @@
 // Cucconi two-sample joint location-and-scale rank test (Roadmap S2-284).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -16,7 +17,7 @@ function parseList(line: string, label: string): Result<{ values: number[] }> {
     }
     values.push(n);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 export function parseCucconiGroupsText(raw: string): Result<{ x: number[]; y: number[] }> {
@@ -31,7 +32,7 @@ export function parseCucconiGroupsText(raw: string): Result<{ x: number[]; y: nu
   if (!rx.ok) return rx;
   const ry = parseList(lines[1], "Group Y");
   if (!ry.ok) return ry;
-  return { ok: true, x: rx.values, y: ry.values };
+  return finiteOk({ ok: true, x: rx.values, y: ry.values });
 }
 
 export interface CucconiResult {
@@ -90,11 +91,39 @@ export function computeCucconiLocationScale(input: {
     }
   }
 
-  const mu = (n * (N + 1) * (2 * N + 1)) / 6;
-  const sigma = Math.sqrt((m * n * (N + 1) * (2 * N + 1) * (8 * N + 11)) / 180);
-  const uStat = (sumS2 - mu) / sigma;
-  const vStat = (sumCompS2 - mu) / sigma;
-  const rho = (2 * (N * N - 4)) / ((2 * N + 1) * (8 * N + 11)) - 1;
+  // Exact permutation moments of the squared-midrank scores under
+  // random assignment of n of the N scores to group Y. The textbook
+  // no-tie mu/sigma/rho are wrong under ties (midranks shrink the
+  // score variance); these reduce to them when there are no ties.
+  let meanA = 0;
+  let meanB = 0;
+  for (let k = 0; k < N; k++) {
+    meanA += ranks[k] * ranks[k];
+    const cs = N + 1 - ranks[k];
+    meanB += cs * cs;
+  }
+  meanA /= N;
+  meanB /= N;
+  let ssA = 0;
+  let ssB = 0;
+  let ssAB = 0;
+  for (let k = 0; k < N; k++) {
+    const da = ranks[k] * ranks[k] - meanA;
+    const cs = N + 1 - ranks[k];
+    const db = cs * cs - meanB;
+    ssA += da * da;
+    ssB += db * db;
+    ssAB += da * db;
+  }
+  const sampleFactor = (n * (N - n)) / (N * (N - 1));
+  const varA = sampleFactor * ssA;
+  const varB = sampleFactor * ssB;
+  if (!(varA > 0) || !(varB > 0)) {
+    return { ok: false, error: "Squared-rank score variance is zero (degenerate ties)." };
+  }
+  const uStat = (sumS2 - n * meanA) / Math.sqrt(varA);
+  const vStat = (sumCompS2 - n * meanB) / Math.sqrt(varB);
+  const rho = (sampleFactor * ssAB) / Math.sqrt(varA * varB);
   const denom = 2 * (1 - rho * rho);
   if (denom <= 1e-12) {
     return { ok: false, error: "Degenerate Cucconi correlation denominator." };
@@ -108,9 +137,9 @@ export function computeCucconiLocationScale(input: {
       ["Group Sizes (m / n)", `${m} / ${n}`, `N = ${N}`],
       ["U / V Standardized Scores", `${uStat.toFixed(4)} / ${vStat.toFixed(4)}`, `ρ = ${rho.toFixed(4)}`],
       ["Cucconi C Statistic", cucconiC.toFixed(4), "Joint location & scale"],
-      ["Asymptotic p-value (Exp(1))", pValue.toFixed(5), pValue < 0.05 ? "Reject H₀ (α=0.05)" : "Retain H₀"],
+      ["Asymptotic p-value (Exp(1))", pValue === 0 ? "<1e-300" : pValue < 0.00001 ? pValue.toExponential(2) : pValue.toFixed(5), pValue < 0.05 ? "Reject H₀ (α=0.05)" : "Retain H₀"],
     ],
   };
 
-  return { ok: true, m, n, uStat, vStat, rho, cucconiC, pValue, tableData };
+  return finiteOk({ ok: true, m, n, uStat, vStat, rho, cucconiC, pValue, tableData });
 }

@@ -16,6 +16,7 @@ export function computeInsulinCorrectionFactor(input: { tddUnits: number }): Res
   const tdd = tddOf(input);
   if (tdd === null) return { ok: false, error: "Total daily dose must be in (0, 1000] units." };
   const value = 1800 / tdd;
+  if (!Number.isFinite(value) || value <= 0) return { ok: false, error: "Total daily dose is too small to produce a finite positive estimate." };
   return { ok: true, value, tableData: {
     columns: ["Insulin correction factor (1800 rule)", "Value"],
     rows: [["mg/dL drop per unit", value.toPrecision(4)],
@@ -25,6 +26,7 @@ export function computeInsulinCarbRatio(input: { tddUnits: number }): Result<Ins
   const tdd = tddOf(input);
   if (tdd === null) return { ok: false, error: "Total daily dose must be in (0, 1000] units." };
   const value = 500 / tdd;
+  if (!Number.isFinite(value) || value <= 0) return { ok: false, error: "Total daily dose is too small to produce a finite positive estimate." };
   return { ok: true, value, tableData: {
     columns: ["Insulin carb ratio (500 rule)", "Value"],
     rows: [["Grams carbohydrate per unit", value.toPrecision(4)],
@@ -34,6 +36,7 @@ export function computeInsulinBasalShare(input: { tddUnits: number }): Result<In
   const tdd = tddOf(input);
   if (tdd === null) return { ok: false, error: "Total daily dose must be in (0, 1000] units." };
   const value = 0.5 * tdd;
+  if (!Number.isFinite(value) || value <= 0) return { ok: false, error: "Total daily dose is too small to produce a finite positive estimate." };
   return { ok: true, value, tableData: {
     columns: ["Insulin basal share of TDD", "Value"],
     rows: [["Basal units/day (50% of TDD)", value.toPrecision(4)],

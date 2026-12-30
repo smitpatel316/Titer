@@ -1,5 +1,6 @@
 // DNase I footprinting specific activity, dilution & protection % (Roadmap D4-254).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -34,7 +35,7 @@ export function computeFootprintingSpecificActivity(input: {
       ["Specific Activity (CPM/pmol)", cpmPerPmol.toExponential(2)],
     ],
   };
-  return { ok: true, cpmPerFmol, cpmPerPmol, tableData };
+  return finiteOk({ ok: true, cpmPerFmol, cpmPerPmol, tableData });
 }
 
 export interface FootprintingDilutionResult {
@@ -67,7 +68,7 @@ export function computeDnaseTitrationDilution(input: {
       ["Required Dilution Factor", `${dilutionFactor.toFixed(1)}×`],
     ],
   };
-  return { ok: true, dilutionFactor, workingUnitsPerUl, tableData };
+  return finiteOk({ ok: true, dilutionFactor, workingUnitsPerUl, tableData });
 }
 
 export interface FootprintProtectionResult {
@@ -97,5 +98,5 @@ export function computeFootprintProtection(input: {
       ["Fractional Occupancy (θ)", fractionalOccupancy.toFixed(3)],
     ],
   };
-  return { ok: true, protectionPct, fractionalOccupancy, tableData };
+  return finiteOk({ ok: true, protectionPct, fractionalOccupancy, tableData });
 }

@@ -1,5 +1,6 @@
 // Voriconazole CYP2C19-informed TDM, trough adjustment & hepatic scaling (Roadmap D4-257).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -40,7 +41,7 @@ export function computeVoriStartDose(input: {
       ["Maintenance Dose (q12h)", `${maintenanceDoseMg.toFixed(0)} mg`],
     ],
   };
-  return { ok: true, loadingDoseMg, maintenanceDoseMg, tableData };
+  return finiteOk({ ok: true, loadingDoseMg, maintenanceDoseMg, tableData });
 }
 
 export interface VoriTroughResult {
@@ -73,7 +74,7 @@ export function computeVoriTroughAdjust(input: {
       ["Suggested Proportional Dose", `${newDoseMg.toFixed(0)} mg q12h`],
     ],
   };
-  return { ok: true, newDoseMg, inRange, tableData };
+  return finiteOk({ ok: true, newDoseMg, inRange, tableData });
 }
 
 export interface VoriHepaticResult {
@@ -101,5 +102,5 @@ export function computeVoriHepaticChildPugh(input: {
       ["Loading Dose", "Standard (unchanged)"],
     ],
   };
-  return { ok: true, reducedMaintMg, tableData };
+  return finiteOk({ ok: true, reducedMaintMg, tableData });
 }

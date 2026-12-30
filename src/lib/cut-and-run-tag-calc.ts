@@ -1,5 +1,6 @@
 // CUT&RUN / CUT&Tag reaction mix, spike-in scaling & library nM (Roadmap D4-258).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -46,7 +47,7 @@ export function computeCutRunReactionMix(input: {
       ["pAG-MNase / pAG-Tn5 Total", `${totalEnzymeUl.toFixed(1)} µL`],
     ],
   };
-  return { ok: true, effectiveSamples, totalBeadsUl, totalEnzymeUl, tableData };
+  return finiteOk({ ok: true, effectiveSamples, totalBeadsUl, totalEnzymeUl, tableData });
 }
 
 export interface CutRunSpikeResult {
@@ -79,7 +80,7 @@ export function computeCutRunSpikeInScale(input: {
       ["Scale Factor (C / spike reads)", scaleFactor.toFixed(4)],
     ],
   };
-  return { ok: true, scaleFactor, spikePct, tableData };
+  return finiteOk({ ok: true, scaleFactor, spikePct, tableData });
 }
 
 export interface CutRunLibResult {
@@ -112,5 +113,5 @@ export function computeCutRunLibraryNm(input: {
       [`Volume for ${targetFmoles} fmol`, `${volUlForTarget.toFixed(2)} µL`],
     ],
   };
-  return { ok: true, molarityNm, volUlForTarget, tableData };
+  return finiteOk({ ok: true, molarityNm, volUlForTarget, tableData });
 }

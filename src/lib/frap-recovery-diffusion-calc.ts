@@ -22,7 +22,7 @@ export function computeFrapDiffusion(input: { halfTimeS: number; bleachRadiusUm?
     return { ok: false, error: "Half-time and bleach radius must be positive." };
   }
   // Soumpasis: D = 0.224 * r^2 / t_half for a circular bleach spot.
-  const diffusionUm2S = (0.224 * bleachRadiusUm * bleachRadiusUm) / halfTimeS;
+  const diffusionUm2S = 0.224 * (bleachRadiusUm / halfTimeS) * bleachRadiusUm;
   if (!finite([diffusionUm2S])) return { ok: false, error: NOT_FINITE };
   return { ok: true, diffusionUm2S, tableData: {
     columns: ["FRAP diffusion coefficient", "Value"],
@@ -48,7 +48,7 @@ export function computeFrapMobileFraction(input: { fInfinity: number; fPre?: num
   return { ok: true, mobilePct, tableData: {
     columns: ["FRAP mobile fraction", "Value"],
     rows: [["Mobile fraction", `${mobilePct.toPrecision(4)}%`],
-           ["Immobile fraction", `${(100 - mobilePct).toFixed(1)}%`],
+           ["Immobile fraction", `${(100 - mobilePct).toPrecision(4)}%`],
            ["Assumptions", `F_pre=${fPre}, F_post=${fPost} (same units as plateau)`]],
   } };
 }

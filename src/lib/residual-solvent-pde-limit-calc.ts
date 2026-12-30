@@ -36,7 +36,8 @@ export function computeSolventDoseLimit(input: { dailyDoseG: number; pdeMgDay?: 
   if ([dailyDoseG, pdeMgDay].some((v) => !Number.isFinite(v) || v <= 0)) {
     return { ok: false, error: "Daily dose and PDE must be positive." };
   }
-  const limitPpm = (1000 * pdeMgDay) / dailyDoseG;
+  const limitPpm = Number.isFinite(1000 * pdeMgDay)
+    ? (1000 * pdeMgDay) / dailyDoseG : (pdeMgDay / dailyDoseG) * 1000;
   if (!finite([limitPpm])) return { ok: false, error: NOT_FINITE };
   return { ok: true, limitPpm, tableData: {
     columns: ["Residual solvent dose-based limit", "Value"],
@@ -57,7 +58,7 @@ export function computeSolventExposure(input: { measuredPpm: number; dailyDoseG?
   if ([dailyDoseG, pdeMgDay].some((v) => !Number.isFinite(v) || v <= 0)) {
     return { ok: false, error: "Daily dose and PDE must be positive." };
   }
-  const exposureMgDay = (measuredPpm * dailyDoseG) / 1000;
+  const exposureMgDay = (measuredPpm / 1000) * dailyDoseG;
   const pctPde = (exposureMgDay / pdeMgDay) * 100;
   if (!finite([exposureMgDay, pctPde])) return { ok: false, error: NOT_FINITE };
   return { ok: true, exposureMgDay, pctPde, tableData: {

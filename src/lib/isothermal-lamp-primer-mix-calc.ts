@@ -1,5 +1,6 @@
 // Isothermal LAMP 6-primer mastermix, Bst reaction setup & colorimetric LOD (Roadmap D4-240).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -41,6 +42,9 @@ export function computeLampPrimerMastermix(input: {
   const loopUl = 0.1 * ratio * scale; // each of LF & LB
   const totalVol = volPerRxn * scale;
   const waterUl = totalVol - 2 * (fipBipUl + f3B3Ul + loopUl);
+  if (![fipBipUl, f3B3Ul, loopUl, waterUl].every(Number.isFinite)) {
+    return { ok: false, error: "Inputs are too extreme to represent the primer mix (overflow)." };
+  }
   if (waterUl < 0) {
     return { ok: false, error: "Primer stock volumes exceed total primer mix volume." };
   }
@@ -55,7 +59,7 @@ export function computeLampPrimerMastermix(input: {
     ],
   };
 
-  return { ok: true, fipBipUl, f3B3Ul, loopUl, waterUl, tableData };
+  return finiteOk({ ok: true, fipBipUl, f3B3Ul, loopUl, waterUl, tableData });
 }
 
 export interface LampBstResult {
@@ -89,6 +93,9 @@ export function computeLampBstReactionSetup(input: {
   const primer10xUl = (rxnVolUl / 10) * scale;
   const waterUl = (rxnVolUl - rxnVolUl / 2 - rxnVolUl / 10 - templateUl) * scale;
   const totalUl = rxnVolUl * scale;
+  if (![mastermix2xUl, primer10xUl, waterUl, totalUl].every(Number.isFinite)) {
+    return { ok: false, error: "Inputs are too extreme to represent the reaction setup (overflow)." };
+  }
 
   const tableData: TableData = {
     columns: [`LAMP Bst Setup (${nReactions} rxn + ${overagePct}%)`, "Volume (µL)"],
@@ -100,7 +107,7 @@ export function computeLampBstReactionSetup(input: {
     ],
   };
 
-  return { ok: true, mastermix2xUl, primer10xUl, waterUl, totalUl, tableData };
+  return finiteOk({ ok: true, mastermix2xUl, primer10xUl, waterUl, totalUl, tableData });
 }
 
 export interface LampLodResult {
@@ -126,6 +133,9 @@ export function computeLampColorimetricLod(input: {
   }
   const neededConc = target / templateUl;
   const stockDilutionFactor = stock / neededConc;
+  if (!Number.isFinite(neededConc) || !Number.isFinite(stockDilutionFactor)) {
+    return { ok: false, error: "Inputs are too extreme to represent the LOD dilution (overflow)." };
+  }
   if (stockDilutionFactor < 1) {
     return { ok: false, error: "Stock concentration is lower than required LOD target copies/µL." };
   }
@@ -138,5 +148,5 @@ export function computeLampColorimetricLod(input: {
     ],
   };
 
-  return { ok: true, copiesPerReaction: target, stockDilutionFactor, tableData };
+  return finiteOk({ ok: true, copiesPerReaction: target, stockDilutionFactor, tableData });
 }

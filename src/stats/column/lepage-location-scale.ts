@@ -1,5 +1,6 @@
 // Lepage two-sample joint location-and-scale nonparametric test (Roadmap S2-282).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -16,7 +17,7 @@ function parseList(line: string, label: string): Result<{ values: number[] }> {
     }
     values.push(n);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 export function parseTwoGroupText(raw: string): Result<{ x: number[]; y: number[] }> {
@@ -31,7 +32,7 @@ export function parseTwoGroupText(raw: string): Result<{ x: number[]; y: number[
   if (!rx.ok) return rx;
   const ry = parseList(lines[1], "Group Y");
   if (!ry.ok) return ry;
-  return { ok: true, x: rx.values, y: ry.values };
+  return finiteOk({ ok: true, x: rx.values, y: ry.values });
 }
 
 export interface LepageResult {
@@ -117,9 +118,9 @@ export function computeLepageLocationScale(input: { x: number[]; y: number[] }):
       ["Wilcoxon Location Z_W", zWilcoxon.toFixed(4), "Shift in location"],
       ["Ansari-Bradley Scale Z_AB", zAnsari.toFixed(4), "Shift in dispersion"],
       ["Lepage D = Z_W² + Z_AB²", lepageD.toFixed(4), "χ²(df = 2)"],
-      ["Asymptotic p-value", pValue.toFixed(5), pValue < 0.05 ? "Reject H₀ (α=0.05)" : "Retain H₀"],
+      ["Asymptotic p-value", pValue === 0 ? "<1e-300" : pValue < 0.00001 ? pValue.toExponential(2) : pValue.toFixed(5), pValue < 0.05 ? "Reject H₀ (α=0.05)" : "Retain H₀"],
     ],
   };
 
-  return { ok: true, n1, n2, zWilcoxon, zAnsari, lepageD, pValue, tableData };
+  return finiteOk({ ok: true, n1, n2, zWilcoxon, zAnsari, lepageD, pValue, tableData });
 }

@@ -1,6 +1,7 @@
 // Hanley-McNeil (1982) single-classifier AUC sample size vs null AUC0 (Roadmap S2-297).
 import type { TableData } from "../../store/types";
 import { normalQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -99,11 +100,11 @@ export function computePowerAucHanleyMcneil(input: {
     columns: ["Hanley-McNeil AUC Sample Size", "Value", "Note"],
     rows: [
       ["Positive / Negative Cases", `${nPos} / ${nNeg}`, `ratio = ${ratio}`],
-      ["Total Sample Size (N)", String(nTotal), `${twoSided ? "two-sided" : "one-sided"} α=${alpha}, power=${(power * 100).toFixed(0)}%`],
-      ["Null AUC₀ / Expected AUC₁", `${auc0.toFixed(3)} / ${auc1.toFixed(3)}`, `Δ = ${delta.toFixed(3)}`],
-      ["SE(AUC₀) / SE(AUC₁)", `${seNull.toFixed(4)} / ${seAlt.toFixed(4)}`, `min Δ = ${achievedDiff.toFixed(4)}`],
+      ["Total Sample Size (N)", String(nTotal), `${twoSided ? "two-sided" : "one-sided"} α=${alpha}, power=${(power * 100).toFixed(1)}%`],
+      ["Null AUC₀ / Expected AUC₁", `${auc0.toFixed(4)} / ${auc1.toFixed(4)}`, `Δ = ${delta.toFixed(4)}`],
+      ["SE(AUC₀) / SE(AUC₁)", `${seNull.toFixed(6)} / ${seAlt.toFixed(6)}`, `min Δ = ${achievedDiff.toFixed(6)}`],
     ],
   };
 
-  return { ok: true, nPos, nNeg, nTotal, seNull, seAlt, achievedDiff, tableData };
+  return finiteOk({ ok: true, nPos, nNeg, nTotal, seNull, seAlt, achievedDiff, tableData });
 }

@@ -1,6 +1,7 @@
 // CLSI EP14-A3 reference material commutability via OLS prediction interval (Roadmap S2-300).
 import type { TableData } from "../../store/types";
 import { centralTQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -30,7 +31,7 @@ export function parseEp14PairsText(raw: string): Result<{ pairs: Ep14Pair[] }> {
     }
     pairs.push({ x, y });
   }
-  return { ok: true, pairs };
+  return finiteOk({ ok: true, pairs });
 }
 
 export interface ClsiEp14Result {
@@ -85,36 +86,53 @@ export function computeClsiEp14Commutability(input: {
   const y0 = logTransform ? Math.log(input.yRm) : input.yRm;
 
   const n = tx.length;
-  const xBar = tx.reduce((s, v) => s + v, 0) / n;
-  const yBar = ty.reduce((s, v) => s + v, 0) / n;
+  // Fit in max-abs-scaled coordinates: unscaled sums of squares overflow
+  // (NaN slope/verdict) at 1e200 scale and the old absolute sxx threshold
+  // rejected valid small-scale (e.g. ng/L) data.
+  const xScale = Math.max(...tx.map((v) => Math.abs(v)), Math.abs(x0)) || 1;
+  const yScale = Math.max(...ty.map((v) => Math.abs(v)), Math.abs(y0)) || 1;
+  const xs = tx.map((v) => v / xScale);
+  const ys = ty.map((v) => v / yScale);
+  const x0s = x0 / xScale;
+  const y0s = y0 / yScale;
+  const xBarS = xs.reduce((s, v) => s + v, 0) / n;
+  const yBarS = ys.reduce((s, v) => s + v, 0) / n;
   let sxx = 0;
   let sxy = 0;
   for (let i = 0; i < n; i++) {
-    const dx = tx[i] - xBar;
+    const dx = xs[i] - xBarS;
     sxx += dx * dx;
-    sxy += dx * (ty[i] - yBar);
+    sxy += dx * (ys[i] - yBarS);
   }
-  if (sxx <= 1e-12) {
+  if (!(sxx > 0)) {
     return { ok: false, error: "Method X values have zero variance; cannot fit OLS." };
   }
-  const slope = sxy / sxx;
+  const slopeS = sxy / sxx;
+  const slope = slopeS * (yScale / xScale);
+  const xBar = xBarS * xScale;
+  const yBar = yBarS * yScale;
   const intercept = yBar - slope * xBar;
   let sse = 0;
   for (let i = 0; i < n; i++) {
-    const err = ty[i] - (intercept + slope * tx[i]);
+    const err = ys[i] - (yBarS + slopeS * (xs[i] - xBarS));
     sse += err * err;
   }
-  const syx = Math.sqrt(sse / (n - 2));
+  const syxS = Math.sqrt(sse / (n - 2));
+  const syx = syxS * yScale;
   const tCrit = centralTQuantile(1 - alpha / 2, n - 2);
-  const yHat = intercept + slope * x0;
-  const halfWidth = tCrit * syx * Math.sqrt(1 + 1 / n + ((x0 - xBar) * (x0 - xBar)) / sxx);
-  const loT = yHat - halfWidth;
-  const hiT = yHat + halfWidth;
+  const yHatS = yBarS + slopeS * (x0s - xBarS);
+  const halfWidthS = tCrit * syxS * Math.sqrt(1 + 1 / n + ((x0s - xBarS) * (x0s - xBarS)) / sxx);
+  const yHat = yHatS * yScale;
+  const loT = (yHatS - halfWidthS) * yScale;
+  const hiT = (yHatS + halfWidthS) * yScale;
+  if (![slope, intercept, syx, yHat, loT, hiT].every(Number.isFinite)) {
+    return { ok: false, error: "Values are too extreme to represent the OLS fit (overflow)." };
+  }
 
   const yPredicted = logTransform ? Math.exp(yHat) : yHat;
   const piLow = logTransform ? Math.exp(loT) : loT;
   const piHigh = logTransform ? Math.exp(hiT) : hiT;
-  const commutable = y0 >= loT && y0 <= hiT;
+  const commutable = y0s >= yHatS - halfWidthS && y0s <= yHatS + halfWidthS;
 
   const tableData: TableData = {
     columns: ["CLSI EP14 Commutability", "Value", "Verdict"],
@@ -122,9 +140,9 @@ export function computeClsiEp14Commutability(input: {
       ["Clinical Pairs (n)", String(n), logTransform ? "Log-OLS" : "Linear OLS"],
       ["Slope / Intercept", `${slope.toFixed(4)} / ${intercept.toFixed(4)}`, `Sy|x = ${syx.toFixed(4)}`],
       ["Predicted y at xRM", yPredicted.toFixed(4), `Observed yRM = ${input.yRm}`],
-      [`${((1 - alpha) * 100).toFixed(0)}% Prediction Interval`, `[${piLow.toFixed(4)}, ${piHigh.toFixed(4)}]`, commutable ? "COMMUTABLE" : "NON-COMMUTABLE"],
+      [`${((1 - alpha) * 100).toFixed(1)}% Prediction Interval`, `[${piLow.toFixed(4)}, ${piHigh.toFixed(4)}]`, commutable ? "COMMUTABLE" : "NON-COMMUTABLE"],
     ],
   };
 
-  return { ok: true, n, slope, intercept, syx, yPredicted, piLow, piHigh, commutable, logTransform, tableData };
+  return finiteOk({ ok: true, n, slope, intercept, syx, yPredicted, piLow, piHigh, commutable, logTransform, tableData });
 }

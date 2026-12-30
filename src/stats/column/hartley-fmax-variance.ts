@@ -1,6 +1,7 @@
 // Hartley's F_max variance-ratio homogeneity test (Roadmap S2-309).
 import type { TableData } from "../../store/types";
 import { centralFCdf } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -28,7 +29,7 @@ export function parseHartleyGroupsText(raw: string): Result<{ groups: number[][]
     }
     groups.push(vals);
   }
-  return { ok: true, groups };
+  return finiteOk({ ok: true, groups });
 }
 
 export interface HartleyFmaxResult {
@@ -90,5 +91,5 @@ export function computeHartleyFmaxVariance(input: {
     ],
   };
 
-  return { ok: true, k, maxVar, minVar, fMax, dfMax, dfMin, pValueUpper, tableData };
+  return finiteOk({ ok: true, k, maxVar, minVar, fMax, dfMax, dfMin, pValueUpper, tableData });
 }

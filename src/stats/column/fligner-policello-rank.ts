@@ -1,6 +1,7 @@
 // Fligner-Policello nonparametric two-sample test without equal-shape assumption (Roadmap S2-295).
 import type { TableData } from "../../store/types";
-import { normalCdf } from "../distributions";
+import { regularizedIncompleteGammaQ } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -17,7 +18,7 @@ function parseList(line: string, label: string): Result<{ values: number[] }> {
     }
     values.push(n);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 export function parseFpGroupsText(raw: string): Result<{ x: number[]; y: number[] }> {
@@ -32,7 +33,7 @@ export function parseFpGroupsText(raw: string): Result<{ x: number[]; y: number[
   if (!rx.ok) return rx;
   const ry = parseList(lines[1], "Group Y");
   if (!ry.ok) return ry;
-  return { ok: true, x: rx.values, y: ry.values };
+  return finiteOk({ ok: true, x: rx.values, y: ry.values });
 }
 
 export interface FlignerPolicelloResult {
@@ -84,7 +85,8 @@ export function computeFlignerPolicelloRank(input: {
     return { ok: false, error: "Fligner-Policello denominator is zero (degenerate placements)." };
   }
   const uFp = (sumP - sumQ) / denom;
-  const pValue = Math.min(1, 2 * (1 - normalCdf(Math.abs(uFp))));
+  // Upper-tail form: 2*(1-Phi(|u|)) cancels to exact 0 for |u| >~ 8.3.
+  const pValue = Math.min(1, regularizedIncompleteGammaQ(0.5, (uFp * uFp) / 2));
   const stochasticSuperiority = sumP / (m * n);
 
   const tableData: TableData = {
@@ -92,9 +94,9 @@ export function computeFlignerPolicelloRank(input: {
     rows: [
       ["Group Sizes (m / n)", `${m} / ${n}`, "Shape-free null"],
       ["U_FP Statistic", uFp.toFixed(4), `P(X>Y) = ${stochasticSuperiority.toFixed(3)}`],
-      ["Two-sided p-value", pValue.toFixed(5), pValue < 0.05 ? "Reject H₀ (α=0.05)" : "Retain H₀"],
+      ["Two-sided p-value", pValue < 0.00001 ? "<0.00001" : pValue.toFixed(5), pValue < 0.05 ? "Reject H₀ (α=0.05)" : "Retain H₀"],
     ],
   };
 
-  return { ok: true, m, n, uFp, pValue, stochasticSuperiority, tableData };
+  return finiteOk({ ok: true, m, n, uFp, pValue, stochasticSuperiority, tableData });
 }

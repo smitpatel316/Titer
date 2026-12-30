@@ -1,5 +1,6 @@
 // Digoxin Jelliffe/Koup Vd loading, renal maintenance & steady-state Css PK (Roadmap D4-235).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -38,6 +39,9 @@ export function computeDigoxinLoadingDose(input: {
   }
   const vdL = 3.8 * ibwKg + 3.1 * crclMlMin;
   const totalLoadMcg = (targetNgMl * vdL) / F;
+  if (!Number.isFinite(vdL) || !Number.isFinite(totalLoadMcg)) {
+    return { ok: false, error: "Inputs are too extreme to represent the loading dose (overflow)." };
+  }
   const firstDoseMcg = totalLoadMcg * 0.5;
   const followDoseMcg = totalLoadMcg * 0.25;
 
@@ -50,7 +54,7 @@ export function computeDigoxinLoadingDose(input: {
     ],
   };
 
-  return { ok: true, vdL, totalLoadMcg, firstDoseMcg, followDoseMcg, tableData };
+  return finiteOk({ ok: true, vdL, totalLoadMcg, firstDoseMcg, followDoseMcg, tableData });
 }
 
 export interface DigoxinMaintenanceResult {
@@ -79,8 +83,11 @@ export function computeDigoxinClearanceMaintenance(input: {
   ) {
     return { ok: false, error: "Require IBW > 0 kg, CrCl >= 0, target Css in (0, 5] ng/mL, F in (0, 1]." };
   }
-  const clearanceMlMin = (hasChf ? 0.33 : 0.8) * ibwKg + 0.9 * crclMlMin;
+  const clearanceMlMin = hasChf ? 0.33 * ibwKg + 0.9 * crclMlMin : 0.8 * ibwKg + crclMlMin;
   const dailyDoseMcg = (targetCssNgMl * clearanceMlMin * 1440) / (F * 1000);
+  if (!Number.isFinite(clearanceMlMin) || !Number.isFinite(dailyDoseMcg)) {
+    return { ok: false, error: "Inputs are too extreme to represent the maintenance dose (overflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["Digoxin Maintenance Dose", "Value"],
@@ -90,7 +97,7 @@ export function computeDigoxinClearanceMaintenance(input: {
     ],
   };
 
-  return { ok: true, clearanceMlMin, dailyDoseMcg, tableData };
+  return finiteOk({ ok: true, clearanceMlMin, dailyDoseMcg, tableData });
 }
 
 export interface DigoxinCssResult {
@@ -115,6 +122,9 @@ export function computeDigoxinCssPredict(input: {
     return { ok: false, error: "Require daily dose > 0 mcg, clearance > 0 mL/min, F in (0, 1]." };
   }
   const predictedCssNgMl = (F * dailyDoseMcg * 1000) / (clearanceMlMin * 1440);
+  if (!Number.isFinite(predictedCssNgMl)) {
+    return { ok: false, error: "Inputs are too extreme to represent predicted Css (overflow)." };
+  }
   const rangeStatus =
     predictedCssNgMl < 0.5
       ? "Subtherapeutic (<0.5 ng/mL)"
@@ -132,5 +142,5 @@ export function computeDigoxinCssPredict(input: {
     ],
   };
 
-  return { ok: true, predictedCssNgMl, rangeStatus, tableData };
+  return finiteOk({ ok: true, predictedCssNgMl, rangeStatus, tableData });
 }

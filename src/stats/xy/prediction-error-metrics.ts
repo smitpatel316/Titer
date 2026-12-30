@@ -60,7 +60,7 @@ export function computePredictionErrorMetrics(input: { pairs: ObsPred[] }): Resu
     rows: [["Pairs", String(n)],
       ["RMSE", rmse.toPrecision(5)], ["MAE", mae.toPrecision(5)],
       ["Bias (mean predicted - observed)", bias.toPrecision(5)],
-      ["R2 (vs mean observed)", r2 === null ? "n/a (observed constant)" : r2.toPrecision(4)],
+      ["R2 (vs mean observed)", r2 === null ? "n/a (constant observed or overflow)" : r2.toPrecision(4)],
       ["MAPE %", mapePct === null ? "n/a (zero observed or overflow)" : mapePct.toPrecision(4)],
       ["Note", "Positive bias = systematic over-prediction"]],
   } };

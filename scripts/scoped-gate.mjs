@@ -125,6 +125,7 @@ const legs = new Map([
   ["sweep191", [npm, "run", "test:sweep191"]],
   ["sweep192", [npm, "run", "test:sweep192"]],
   ["sweep193", [npm, "run", "test:sweep193"]],
+  ["sweep194", [npm, "run", "test:sweep194"]],
   ["mantel-matrix-test", [npm, "run", "test:mantel-matrix-test"]],
   ["empirical-bayes-shrinkage", [npm, "run", "test:empirical-bayes-shrinkage"]],
   ["transfection-ddct-calc", [npm, "run", "test:transfection-ddct-calc"]],

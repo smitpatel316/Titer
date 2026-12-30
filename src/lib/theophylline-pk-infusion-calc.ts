@@ -1,5 +1,6 @@
 // Theophylline loading dose, IV infusion rate & aminophylline salt conversion (Roadmap D4-239).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -35,6 +36,9 @@ export function computeTheophyllineLoadingDose(input: {
   const vdL = 0.5 * weightKg;
   const theophyllineLoadMg = (targetMgL - currentMgL) * vdL;
   const aminophyllineLoadMg = theophyllineLoadMg / 0.8;
+  if (![vdL, theophyllineLoadMg, aminophyllineLoadMg].every(Number.isFinite)) {
+    return { ok: false, error: "Weight is too extreme to represent the loading dose (overflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["Theophylline Loading Dose", "Value"],
@@ -45,7 +49,7 @@ export function computeTheophyllineLoadingDose(input: {
     ],
   };
 
-  return { ok: true, vdL, theophyllineLoadMg, aminophyllineLoadMg, tableData };
+  return finiteOk({ ok: true, vdL, theophyllineLoadMg, aminophyllineLoadMg, tableData });
 }
 
 export interface TheoInfusionResult {
@@ -73,6 +77,9 @@ export function computeTheophyllineInfusionRate(input: {
   const clearanceLHr = (smoker ? 0.064 : 0.04) * weightKg;
   const theophyllineMgHr = targetCssMgL * clearanceLHr;
   const aminophyllineMgHr = theophyllineMgHr / 0.8;
+  if (![clearanceLHr, theophyllineMgHr, aminophyllineMgHr].every(Number.isFinite)) {
+    return { ok: false, error: "Weight is too extreme to represent the infusion rate (overflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["Theophylline IV Infusion", "Value"],
@@ -83,7 +90,7 @@ export function computeTheophyllineInfusionRate(input: {
     ],
   };
 
-  return { ok: true, clearanceLHr, theophyllineMgHr, aminophyllineMgHr, tableData };
+  return finiteOk({ ok: true, clearanceLHr, theophyllineMgHr, aminophyllineMgHr, tableData });
 }
 
 export interface AminoConvResult {
@@ -100,6 +107,9 @@ export function computeAminophyllineSaltConv(input: {
     return { ok: false, error: "Require aminophylline mass >= 0 mg." };
   }
   const theophyllineMg = aminophyllineMg * 0.8;
+  if (!Number.isFinite(theophyllineMg)) {
+    return { ok: false, error: "Mass is too extreme to represent the conversion (overflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["Aminophylline Salt Conversion", "Value"],
@@ -109,5 +119,5 @@ export function computeAminophyllineSaltConv(input: {
     ],
   };
 
-  return { ok: true, theophyllineMg, aminophyllineMg, tableData };
+  return finiteOk({ ok: true, theophyllineMg, aminophyllineMg, tableData });
 }

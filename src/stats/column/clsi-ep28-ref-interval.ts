@@ -1,5 +1,6 @@
 // CLSI EP28-A3c reference interval verification & Reed-Dixon outlier screen (Roadmap S2-278).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -34,7 +35,7 @@ export function parseRefSampleText(raw: string): Result<{ values: number[] }> {
     }
     values.push(num);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 function quantileLinear(sorted: number[], p: number): number {
@@ -65,27 +66,32 @@ export function computeClsiEp28RefInterval(input: {
   const n = sorted.length;
   const outsideCount = sorted.filter((v) => v < refLow || v > refHigh).length;
   const outsidePct = (outsideCount / n) * 100;
-  const p2_5 = quantileLinear(sorted, 0.025);
-  const p97_5 = quantileLinear(sorted, 0.975);
-  const range = sorted[n - 1] - sorted[0];
-  const reedLowRatio = range > 0 ? (sorted[1] - sorted[0]) / range : 0;
-  const reedHighRatio = range > 0 ? (sorted[n - 1] - sorted[n - 2]) / range : 0;
+  // Scale before quantile/Reed arithmetic so extreme-magnitude values
+  // (e.g. +/-1e308) cannot overflow the range or interpolation gap.
+  const scale = Math.max(Math.abs(sorted[0]), Math.abs(sorted[n - 1]));
+  const scaled = scale > 0 ? sorted.map((v) => v / scale) : sorted;
+  const p2_5 = quantileLinear(scaled, 0.025) * scale;
+  const p97_5 = quantileLinear(scaled, 0.975) * scale;
+  const range = scaled[n - 1] - scaled[0];
+  const reedLowRatio = range > 0 ? (scaled[1] - scaled[0]) / range : 0;
+  const reedHighRatio = range > 0 ? (scaled[n - 1] - scaled[n - 2]) / range : 0;
   const outlierFlag = reedLowRatio > 1 / 3 || reedHighRatio > 1 / 3;
-  // CLSI EP28-A3c: for n=20, <= 2 outside passes (<= 10%); apply <= 2 for n<=20, <= 10% for n>20
-  const verified = n <= 20 ? outsideCount <= 2 : outsidePct <= 10;
+  // CLSI EP28-A3c verification uses 20 reference individuals (<= 2 outside
+  // passes); fewer than 20 cannot verify, however few fall outside.
+  const verified = n === 20 ? outsideCount <= 2 : n > 20 ? outsidePct <= 10 : false;
 
   const tableData: TableData = {
     columns: ["EP28-A3c Metric", "Value", "Note"],
     rows: [
       ["Claimed Interval", `[${refLow}, ${refHigh}]`, `n = ${n}`],
-      ["Outside Claimed Limits", `${outsideCount} (${outsidePct.toFixed(1)}%)`, n <= 20 ? "Pass if ≤ 2" : "Pass if ≤ 10%"],
+      ["Outside Claimed Limits", `${outsideCount} (${outsidePct.toFixed(1)}%)`, n < 20 ? "n < 20: cannot verify" : n === 20 ? "Pass if ≤ 2" : "Pass if ≤ 10%"],
       ["Empirical 2.5th / 97.5th", `${p2_5.toFixed(3)} / ${p97_5.toFixed(3)}`, "Linear quantile"],
       ["Reed-Dixon Ratio (Low / High)", `${reedLowRatio.toFixed(3)} / ${reedHighRatio.toFixed(3)}`, outlierFlag ? "FLAG (> 0.333)" : "OK (≤ 0.333)"],
       ["Verification Verdict", verified ? "VERIFIED" : "NOT VERIFIED", "CLSI EP28-A3c"],
     ],
   };
 
-  return {
+  return finiteOk({
     ok: true,
     n,
     refLow,
@@ -99,5 +105,5 @@ export function computeClsiEp28RefInterval(input: {
     outlierFlag,
     verified,
     tableData,
-  };
+  });
 }

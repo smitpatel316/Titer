@@ -1,6 +1,7 @@
 // Cantor/Donner binary two-rater Cohen's kappa sample size (Roadmap S2-303).
 import type { TableData } from "../../store/types";
 import { normalQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -73,12 +74,12 @@ export function computePowerKappaDonner(input: {
   const tableData: TableData = {
     columns: ["Kappa Power (Cantor/Donner)", "Value", "Note"],
     rows: [
-      ["Required Subjects (N)", String(nRequired), `${twoSided ? "two-sided" : "one-sided"} α=${alpha}, power=${(power * 100).toFixed(0)}%`],
-      ["Null κ₀ / Alt κ₁", `${kappa0.toFixed(2)} / ${kappa1.toFixed(2)}`, `π = ${prevalence.toFixed(2)}`],
+      ["Required Subjects (N)", String(nRequired), `${twoSided ? "two-sided" : "one-sided"} α=${alpha}, power=${(power * 100).toFixed(1)}%`],
+      ["Null κ₀ / Alt κ₁", `${kappa0.toFixed(3)} / ${kappa1.toFixed(3)}`, `π = ${prevalence.toFixed(3)}`],
       ["Variance Factors Q(κ₀) / Q(κ₁)", `${qNull.toFixed(4)} / ${qAlt.toFixed(4)}`, "Symmetric binary"],
-      ["SE(κ₀) / SE(κ₁) at N", `${seNull.toFixed(4)} / ${seAlt.toFixed(4)}`, `Δκ = ${delta.toFixed(2)}`],
+      ["SE(κ₀) / SE(κ₁) at N", `${seNull.toFixed(4)} / ${seAlt.toFixed(4)}`, `Δκ = ${delta.toFixed(3)}`],
     ],
   };
 
-  return { ok: true, nRequired, qNull, qAlt, seNull, seAlt, tableData };
+  return finiteOk({ ok: true, nRequired, qNull, qAlt, seNull, seAlt, tableData });
 }

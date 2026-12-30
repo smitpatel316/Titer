@@ -1,5 +1,6 @@
 // Chromatin sonication cycle energy, input scaling & shearing yield (Roadmap D4-224).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -44,7 +45,7 @@ export function computeSonicationCycles(input: {
     ],
   };
 
-  return { ok: true, totalOnSec, totalElapsedSec, totalEnergyJ, tableData };
+  return finiteOk({ ok: true, totalOnSec, totalElapsedSec, totalEnergyJ, tableData });
 }
 
 export interface ChromatinScaleResult {
@@ -78,7 +79,7 @@ export function computeChromatinInputScale(input: {
     ],
   };
 
-  return { ok: true, cellsNeeded, lysisVolUl, tableData };
+  return finiteOk({ ok: true, cellsNeeded, lysisVolUl, tableData });
 }
 
 export interface ShearingYieldResult {
@@ -113,5 +114,5 @@ export function computeShearingYieldCheck(input: {
     ],
   };
 
-  return { ok: true, totalRecoveredUg, recoveryPct, sizePass, tableData };
+  return finiteOk({ ok: true, totalRecoveredUg, recoveryPct, sizePass, tableData });
 }

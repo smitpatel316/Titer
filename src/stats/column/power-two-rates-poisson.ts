@@ -1,6 +1,7 @@
 // Two-rate Poisson person-time sample size & power via sqrt variance stabilization (Roadmap S2-280).
 import type { TableData } from "../../store/types";
 import { normalCdf, normalQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -45,7 +46,7 @@ export function computePowerTwoRatesPoisson(input: {
   if (!Number.isFinite(lambda1) || !Number.isFinite(lambda2) || lambda1 <= 0 || lambda2 <= 0) {
     return { ok: false, error: "Poisson incidence rates λ₁ and λ₂ must be finite and > 0." };
   }
-  if (Math.abs(lambda1 - lambda2) < 1e-12) {
+  if (lambda1 === lambda2) {
     return { ok: false, error: "Rates λ₁ and λ₂ must differ to compute a finite sample size." };
   }
   if (!Number.isFinite(allocationRatio) || allocationRatio <= 0) {
@@ -72,8 +73,13 @@ export function computePowerTwoRatesPoisson(input: {
   const expectedEvents2 = lambda2 * t2Required;
   const t1ForPower = t1Given ?? t1Required;
   const ncp = diffSqrt * Math.sqrt((4 * t1ForPower) / factor);
-  const achievedPower = normalCdf(ncp - zAlpha);
+  // Two-sided achieved power: both tails (tends to alpha as T1 -> 0,
+  // not alpha/2 as the single-tail form gave for small given T1).
+  const achievedPower = Math.min(1, normalCdf(ncp - zAlpha) + normalCdf(-ncp - zAlpha));
   const rateRatio = lambda2 / lambda1;
+  if (![zAlpha, zBeta, t1Required, t2Required, totalPersonTime, expectedEvents1, expectedEvents2, achievedPower, rateRatio].every(Number.isFinite)) {
+    return { ok: false, error: "Sample size/power overflowed or alpha/power is too extreme to represent." };
+  }
 
   const tableData: TableData = {
     columns: ["Poisson Rate Power", "Value", "Note"],
@@ -86,7 +92,7 @@ export function computePowerTwoRatesPoisson(input: {
     ],
   };
 
-  return {
+  return finiteOk({
     ok: true,
     lambda1,
     lambda2,
@@ -101,5 +107,5 @@ export function computePowerTwoRatesPoisson(input: {
     expectedEvents2,
     achievedPower,
     tableData,
-  };
+  });
 }

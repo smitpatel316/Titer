@@ -1,6 +1,7 @@
 // CLSI EP37 / IFCC difference-in-bias commutability evaluation (Roadmap S2-310).
 import type { TableData } from "../../store/types";
 import { centralTQuantile } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -30,7 +31,7 @@ export function parseEp37PairsText(raw: string): Result<{ pairs: Ep37Pair[] }> {
     }
     pairs.push({ x, y });
   }
-  return { ok: true, pairs };
+  return finiteOk({ ok: true, pairs });
 }
 
 export type Ep37Verdict = "COMMUTABLE" | "NON-COMMUTABLE" | "INCONCLUSIVE";
@@ -114,5 +115,5 @@ export function computeClsiEp37CommutableRm(input: {
     ],
   };
 
-  return { ok: true, n, biasCs, sdCs, biasRm, diffInBias, expandedU, ciLow, ciHigh, maxAllowableC, verdict, tableData };
+  return finiteOk({ ok: true, n, biasCs, sdCs, biasRm, diffInBias, expandedU, ciLow, ciHigh, maxAllowableC, verdict, tableData });
 }
