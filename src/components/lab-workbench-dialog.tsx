@@ -474,6 +474,10 @@ import { TerryHoeffdingScoresPanel } from "./terry-hoeffding-scores-panel";
 import { ClsiEp18RiskControlPanel } from "./clsi-ep18-risk-control-panel";
 import { MerfishSeqfishPanelDialog } from "./merfish-seqfish-panel-dialog";
 import { PosaconazoleItraconazolePkDialog } from "./posaconazole-itraconazole-pk-dialog";
+import { BowmanShentonNormalityPanel } from "./bowman-shenton-normality-panel";
+import { TaroneWareLogrankPanel } from "./tarone-ware-logrank-panel";
+import { RiboseqCodonPeriodicityDialog } from "./riboseq-codon-periodicity-dialog";
+import { CefepimePkpdFtMicDialog } from "./cefepime-pkpd-ft-mic-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1122,6 +1126,10 @@ export function LabWorkbenchDialog({
         return <TerryHoeffdingScoresPanel onCreateTable={createTable("Terry-Hoeffding")} />;
       case "clsi-ep18-risk-control":
         return <ClsiEp18RiskControlPanel onCreateTable={createTable("CLSI EP18 Risk")} />;
+      case "bowman-shenton-normality":
+        return <BowmanShentonNormalityPanel onCreateTable={createTable("Bowman-Shenton")} />;
+      case "tarone-ware-logrank":
+        return <TaroneWareLogrankPanel onCreateTable={createTable("Tarone-Ware")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2812,6 +2820,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "posaconazole-itraconazole-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Azole TDM")}
+      />
+      <RiboseqCodonPeriodicityDialog
+        open={openDialogId === "riboseq-codon-periodicity"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Ribo-seq QC")}
+      />
+      <CefepimePkpdFtMicDialog
+        open={openDialogId === "cefepime-pkpd-ft-mic"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cefepime PK/PD")}
       />
     </>
   );
