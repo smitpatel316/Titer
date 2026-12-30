@@ -92,13 +92,13 @@ export function CarbamazepineAutoinductionPkDialog({
         </div>
         {tab === "cbz-initial-vs-induced-cl" && (
           <label className="flex flex-col gap-1 text-secondary">
-            <span>Weight (kg)</span>
+            <span>Weight (kg; monotherapy autoinduced CL)</span>
             <input data-testid="cbz-wt" value={wt} onChange={(e) => setWt(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
           </label>
         )}
         {tab === "cbz-maintenance-dose" && (
           <label className="flex flex-col gap-1 text-secondary">
-            <span>Target Css (mg/L)</span>
+            <span>Target Css (mg/L; induced CL from Weight, F=0.8)</span>
             <input value={target} onChange={(e) => setTarget(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
           </label>
         )}

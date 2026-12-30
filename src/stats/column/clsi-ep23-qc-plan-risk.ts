@@ -41,8 +41,8 @@ export function computeClsiEp23QcPlanRisk(input: {
   if (!Number.isFinite(cvPct) || cvPct <= 0) {
     return { ok: false, error: "Imprecision CV (%) must be finite and > 0." };
   }
-  if (!Number.isFinite(patientsPerQcRun) || patientsPerQcRun < 1) {
-    return { ok: false, error: "Patients per QC run must be >= 1." };
+  if (!Number.isFinite(patientsPerQcRun) || patientsPerQcRun < 1 || !Number.isInteger(patientsPerQcRun)) {
+    return { ok: false, error: "Patients per QC run must be an integer >= 1." };
   }
   if (!Number.isFinite(ped) || ped <= 0 || ped > 1) {
     return { ok: false, error: "Error detection probability Ped must lie in (0, 1]." };
@@ -52,12 +52,15 @@ export function computeClsiEp23QcPlanRisk(input: {
   const deltaSeCrit = sigma - 1.65;
   // Standard Parvin run-length approximation for expected unreliable final results prior to detection
   const expectedNuf = (patientsPerQcRun * (1 - ped)) / ped;
+  // A non-positive critical systematic error means bias already eats
+  // the whole TEa budget: that is high risk however good Ped looks
+  // (Ped=1 previously reported "Low Risk" at negative sigma).
   const riskTier =
-    expectedNuf <= 1
-      ? "Low Risk (≤1)"
-      : expectedNuf <= 5
-        ? "Moderate Risk (1–5)"
-        : "High Risk (>5)";
+    deltaSeCrit <= 0 || expectedNuf > 5
+      ? "High Risk"
+      : expectedNuf <= 1
+        ? "Low Risk (≤1)"
+        : "Moderate Risk (1–5)";
 
   const tableData: TableData = {
     columns: ["CLSI EP23 QC Risk Metric", "Value", "Note"],

@@ -70,7 +70,9 @@ export function computeHartleyFmaxVariance(input: {
   }
   const maxVar = vars[maxIdx];
   const minVar = vars[minIdx];
-  if (minVar <= 1e-18) {
+  // Exact-zero only: F_max is scale-invariant, an absolute 1e-18 pivot
+  // falsely rejects small-unit data (variances ~1e-20).
+  if (!(minVar > 0)) {
     return { ok: false, error: "Minimum group variance is zero; Hartley F_max is undefined." };
   }
   const k = groups.length;
@@ -78,14 +80,26 @@ export function computeHartleyFmaxVariance(input: {
   const dfMax = dfs[maxIdx];
   const dfMin = dfs[minIdx];
   const nPairs = (k * (k - 1)) / 2;
-  const pPair = Math.min(1, 2 * (1 - centralFCdf(fMax, dfMax, dfMin)));
-  const pValueUpper = Math.min(1, Math.max(0, nPairs * pPair));
+  // Bonferroni bound over every pair, both tails with that pair's dfs.
+  // The old 2*(1-F(fMax; dfMax, dfMin)) is not an upper bound when dfs
+  // differ (at fMax=1 it reports p<1 for identical variances) and made
+  // p depend on which tied extreme group came first.
+  let pSum = 0;
+  for (let a = 0; a < k; a++) {
+    for (let b = a + 1; b < k; b++) {
+      pSum += (1 - centralFCdf(fMax, dfs[a], dfs[b])) +
+        (1 - centralFCdf(fMax, dfs[b], dfs[a]));
+    }
+  }
+  const pValueUpper = Math.min(1, Math.max(0, pSum));
+  const balanced = dfs.every((d) => d === dfs[0]);
+  const fmt = (v: number) => String(Number(v.toPrecision(4)));
 
   const tableData: TableData = {
     columns: ["Hartley F_max Metric", "Value", "Note"],
     rows: [
-      ["Groups (k) / Pairs", `${k} / ${nPairs}`, `df = (${dfMax}, ${dfMin})`],
-      ["Max / Min Variance", `${maxVar.toFixed(4)} / ${minVar.toFixed(4)}`, `G${maxIdx + 1} vs G${minIdx + 1}`],
+      ["Groups (k) / Pairs", `${k} / ${nPairs}`, balanced ? `df = (${dfMax}, ${dfMin})` : "Unequal n: pairwise-F bound"],
+      ["Max / Min Variance", `${fmt(maxVar)} / ${fmt(minVar)}`, `G${maxIdx + 1} vs G${minIdx + 1}`],
       ["F_max Statistic", fMax.toFixed(3), "max(s²) / min(s²)"],
       ["Bonferroni p (upper bound)", pValueUpper < 1e-6 ? "< 0.000001" : pValueUpper.toFixed(6), pValueUpper < 0.05 ? "Heteroscedastic" : "Homogeneous"],
     ],

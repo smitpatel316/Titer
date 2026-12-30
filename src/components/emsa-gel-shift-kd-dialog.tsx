@@ -105,13 +105,13 @@ export function EmsaGelShiftKdDialog({
         )}
         {tab === "emsa-apparent-kd-hill" && (
           <label className="flex flex-col gap-1 text-secondary">
-            <span>Protein Conc. (nM)</span>
+            <span>Protein Conc. (nM; uses Fraction Bound, Hill n=1)</span>
             <input value={prot} onChange={(e) => setProt(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
           </label>
         )}
         {tab === "emsa-poly-didc-mix" && (
           <label className="flex flex-col gap-1 text-secondary">
-            <span>Number of Lanes</span>
+            <span>Number of Lanes (1 µg poly(dI-dC)/lane, 1 mg/mL stock, 20 µL rxn)</span>
             <input value={lanes} onChange={(e) => setLanes(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
           </label>
         )}

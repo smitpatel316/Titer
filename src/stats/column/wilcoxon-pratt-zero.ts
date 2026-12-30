@@ -43,6 +43,7 @@ export interface WilcoxonPrattResult {
   varianceT: number;
   zStat: number;
   pValue: number;
+  exactP: boolean;
   tableData: TableData;
 }
 
@@ -75,6 +76,7 @@ export function computeWilcoxonPrattZero(input: {
   let tPlus = 0;
   let tMinus = 0;
   let tieCorr = 0;
+  const nonzeroRanks: number[] = [];
   let idx = 0;
   while (idx < n) {
     let end = idx + 1;
@@ -87,6 +89,7 @@ export function computeWilcoxonPrattZero(input: {
     for (let k = idx; k < end; k++) {
       if (items[k].d > 0) tPlus += midRank;
       else if (items[k].d < 0) tMinus += midRank;
+      if (items[k].d !== 0) nonzeroRanks.push(midRank);
     }
     idx = end;
   }
@@ -99,7 +102,46 @@ export function computeWilcoxonPrattZero(input: {
   const diffE = tPlus - expectedT;
   const cc = Math.abs(diffE) > 0.5 ? Math.sign(diffE) * 0.5 : 0;
   const zStat = (diffE - cc) / Math.sqrt(varianceT);
-  const pValue = Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(zStat)))));
+  // Exact conditional p (signs random given the observed ranks) whenever
+  // feasible: the normal approximation flips alpha on small effective n
+  // (demo data: approx p=0.039 vs exact 0.0625; one nonzero pair among
+  // zeros: approx p~0.42 vs exact 1). Midranks are multiples of 0.5, so
+  // scale by 2 and enumerate (m<=20) or DP over subset sums (m<=34).
+  let pValue = Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(zStat)))));
+  let exactP = false;
+  const m = nonzeroRanks.length;
+  const scaled = nonzeroRanks.map((r) => Math.round(r * 2));
+  const sumScaled = scaled.reduce((s, v) => s + v, 0);
+  const devScaled = Math.abs(Math.round(tPlus * 2) - sumScaled / 2);
+  if (m <= 20) {
+    let extreme = 0;
+    const total = 2 ** m;
+    for (let mask = 0; mask < total; mask++) {
+      let s = 0;
+      for (let i = 0; i < m; i++) if (mask & (1 << i)) s += scaled[i];
+      if (Math.abs(s - sumScaled / 2) >= devScaled - 1e-9) extreme++;
+    }
+    pValue = extreme / total;
+    exactP = true;
+  } else if (m <= 34 && sumScaled <= 250000) {
+    let counts = new Array<number>(sumScaled + 1).fill(0);
+    counts[0] = 1;
+    let reached = 0;
+    for (const r of scaled) {
+      const next = counts.slice();
+      for (let s = 0; s <= reached; s++) {
+        if (counts[s] > 0) next[s + r] += counts[s];
+      }
+      counts = next;
+      reached += r;
+    }
+    let extreme = 0;
+    for (let s = 0; s <= sumScaled; s++) {
+      if (Math.abs(s - sumScaled / 2) >= devScaled - 1e-9) extreme += counts[s];
+    }
+    pValue = extreme / 2 ** m;
+    exactP = true;
+  }
 
   const tableData: TableData = {
     columns: ["Wilcoxon-Pratt Metric", "Value", "Note"],
@@ -107,9 +149,9 @@ export function computeWilcoxonPrattZero(input: {
       ["Pairs (n) / Zeros (n₀)", `${n} / ${nZeros}`, "Zeros retained in ranking"],
       ["T⁺ / T⁻", `${tPlus.toFixed(1)} / ${tMinus.toFixed(1)}`, `E[T⁺] = ${expectedT.toFixed(2)}`],
       ["z (continuity-corrected)", zStat.toFixed(4), `Var(T⁺) = ${varianceT.toFixed(2)}`],
-      ["Two-sided p-value", pValue < 1e-6 ? "< 0.000001" : pValue.toFixed(6), pValue < 0.05 ? "Reject H₀ (α=0.05)" : "Retain H₀"],
+      [`Two-sided p-value (${exactP ? "exact" : "normal approx."})`, pValue < 1e-6 ? "< 0.000001" : pValue.toFixed(6), pValue < 0.05 ? "Reject H₀ (α=0.05)" : "Retain H₀"],
     ],
   };
 
-  return finiteOk({ ok: true, n, nZeros, tPlus, tMinus, expectedT, varianceT, zStat, pValue, tableData });
+  return finiteOk({ ok: true, n, nZeros, tPlus, tMinus, expectedT, varianceT, zStat, pValue, exactP, tableData });
 }

@@ -39,8 +39,8 @@ export function computeFormalinFixationTime(input: {
   const tableData: TableData = {
     columns: ["10% NBF Formalin Fixation", "Value"],
     rows: [
-      ["Minimum Penetration Time", `${minFixationHr.toFixed(1)} hr`],
-      ["Recommended 10:1 Fixative Volume", `${recommendedFixativeMl.toFixed(1)} mL`],
+      ["Minimum Penetration Time", `${String(Number(minFixationHr.toPrecision(4)))} hr`],
+      ["Recommended 10:1 Fixative Volume", `${String(Number(recommendedFixativeMl.toPrecision(4)))} mL`],
     ],
   };
 
@@ -67,8 +67,8 @@ export function computeEthanolDehydrationSeries(input: {
   const tableData: TableData = {
     columns: [`${targetPct}% Ethanol Dilution (${totalVolMl} mL)`, "Volume (mL)"],
     rows: [
-      ["100% Absolute Ethanol", ethanol100Ml.toFixed(1)],
-      ["Deionized Water", waterMl.toFixed(1)],
+      ["100% Absolute Ethanol", String(Number(ethanol100Ml.toPrecision(4)))],
+      ["Deionized Water", String(Number(waterMl.toPrecision(4)))],
     ],
   };
 
@@ -97,6 +97,9 @@ export function computeParaffinBlockTrimYield(input: {
     return { ok: false, error: "Require depth > 0 mm, thickness > 0 µm, integer sections/slide >= 1." };
   }
   const totalSections = Math.floor((tissueDepthMm * 1000) / sectionThicknessUm);
+  if (totalSections < 1) {
+    return { ok: false, error: "Tissue depth is thinner than one section; no sections can be cut." };
+  }
   const slidesNeeded = Math.ceil(totalSections / sectionsPerSlide);
 
   const tableData: TableData = {

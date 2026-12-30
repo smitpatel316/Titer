@@ -37,8 +37,8 @@ export function computeCbzInitialVsInducedCl(input: {
   const tableData: TableData = {
     columns: ["Carbamazepine Autoinduction", "Clearance (L/hr)", "Half-Life (hr)"],
     rows: [
-      ["Initial (naive)", initialClLHr.toFixed(2), initialHalfLifeHr.toFixed(1)],
-      [`Autoinduced (${coInducer ? "polytherapy" : "monotherapy"})`, inducedClLHr.toFixed(2), inducedHalfLifeHr.toFixed(1)],
+      ["Initial (naive)", String(Number(initialClLHr.toPrecision(4))), String(Number(initialHalfLifeHr.toPrecision(4)))],
+      [`Autoinduced (${coInducer ? "polytherapy" : "monotherapy"})`, String(Number(inducedClLHr.toPrecision(4))), String(Number(inducedHalfLifeHr.toPrecision(4)))],
     ],
   };
 
@@ -71,7 +71,7 @@ export function computeCbzMaintenanceDose(input: {
     columns: ["Carbamazepine Maintenance Dose", "Value"],
     rows: [
       ["Target Css", `${targetCssMgL.toFixed(1)} mg/L`],
-      [`Estimated Total Daily Dose (F=${F})`, `${dailyDoseMg.toFixed(0)} mg/day`],
+      [`Estimated Total Daily Dose (F=${F})`, `${String(Number(dailyDoseMg.toPrecision(4)))} mg/day${dailyDoseMg > 1600 ? " (caution: above usual 1600 mg/day maximum)" : ""}`],
     ],
   };
 
@@ -110,7 +110,7 @@ export function computeCbzSteadyStateCss(input: {
   const tableData: TableData = {
     columns: ["Carbamazepine Steady-State Css", "Value"],
     rows: [
-      ["Predicted Css", `${predictedCssMgL.toFixed(2)} mg/L`],
+      ["Predicted Css", `${String(Number(predictedCssMgL.toPrecision(4)))} mg/L`],
       ["Clinical Status", rangeStatus],
     ],
   };
