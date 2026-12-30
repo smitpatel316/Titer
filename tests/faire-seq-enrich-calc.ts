@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeFaireEnrichRatio, computeFairePcMix, computeFaireXlinkQc } from "../src/lib/faire-seq-enrich-calc";
+const m = computeFairePcMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 2640) < 1e-9);
+const r = computeFaireEnrichRatio({ openSignal: 12, inputSignal: 2 });
+assert.equal(r.ok, true); assert.ok(Math.abs(r.ratio - 6) < 1e-9);
+const q = computeFaireXlinkQc({ minCrosslink: 5 });
+assert.equal(q.ok, true); assert.ok(q.status.startsWith("PASS"));
+assert.equal(computeFaireXlinkQc({ minCrosslink: 90 }).ok, false);
+console.log("ok   faire-seq-enrich-calc tests passed");

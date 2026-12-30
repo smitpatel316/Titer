@@ -818,6 +818,10 @@ import { computeSokalSneath } from "../stats/column/sokal-sneath-sim";
 import { computePhiBinary } from "../stats/column/phi-binary-corr";
 import { computeCntTagMix, computeCntFripPct, computeCntSpikeScale } from "./cutntag-peak-qc-calc";
 import { computePyzWeightDose, computePyzRenalGate, computePyzAltUricGate } from "./pyz-tb-pk-dosing-calc";
+import { computeBubSim } from "../stats/column/baroni-urbani-buser";
+import { computeHamannSim } from "../stats/column/hamann-sim-calc";
+import { computeFairePcMix, computeFaireEnrichRatio, computeFaireXlinkQc } from "./faire-seq-enrich-calc";
+import { computeRbtCypDose, computeRbtCbcGate, computeRbtPeakTdm } from "./rifabutin-tb-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2716,6 +2720,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "phi-binary-corr": { a: 10, b: 2, c: 2, d: 6 },
   "cutntag-peak-qc": { mode: "cnt-tag-mix", nSamples: 4 },
   "pyz-tb-pk-dosing": { mode: "pyz-weight-dose", weightKg: 60 },
+  "baroni-urbani-buser": { a: 10, b: 2, c: 2, d: 6 },
+  "hamann-sim-calc": { a: 10, b: 2, c: 2, d: 6 },
+  "faire-seq-enrich-calc": { mode: "faire-pc-mix", nSamples: 4 },
+  "rifabutin-tb-pk-dosing": { mode: "rbt-cyp-dose", cypMode: "none" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5429,6 +5437,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "pyz-renal-gate") return computePyzRenalGate(input as never);
         if (mode === "pyz-alt-uric-gate") return computePyzAltUricGate(input as never);
         return computePyzWeightDose(input as never);
+      }
+      case "baroni-urbani-buser": return computeBubSim(input as never);
+      case "hamann-sim-calc": return computeHamannSim(input as never);
+      case "faire-seq-enrich-calc": {
+        const mode = modeOf(input, ["faire-pc-mix", "faire-enrich-ratio", "faire-xlink-qc"], "faire-pc-mix");
+        if (mode === "faire-enrich-ratio") return computeFaireEnrichRatio(input as never);
+        if (mode === "faire-xlink-qc") return computeFaireXlinkQc(input as never);
+        return computeFairePcMix(input as never);
+      }
+      case "rifabutin-tb-pk-dosing": {
+        const mode = modeOf(input, ["rbt-cyp-dose", "rbt-cbc-gate", "rbt-peak-tdm"], "rbt-cyp-dose");
+        if (mode === "rbt-cbc-gate") return computeRbtCbcGate(input as never);
+        if (mode === "rbt-peak-tdm") return computeRbtPeakTdm(input as never);
+        return computeRbtCypDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

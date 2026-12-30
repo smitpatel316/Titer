@@ -6322,6 +6322,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Pyrazinamide 25 mg/kg TB dosing, CrCl TIW adjustment, and ALT/uric acid gate.",
     keywords: ["pyrazinamide", "pyz", "tb", "crcl", "alt", "pk"],
   },
+  {
+    id: "baroni-urbani-buser",
+    title: "Baroni-Urbani & Buser",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Baroni-Urbani & Buser binary similarity (a+sqrt(ad))/(a+b+c+sqrt(ad)).",
+    keywords: ["baroni-urbani", "buser", "binary", "similarity", "distance"],
+  },
+  {
+    id: "hamann-sim-calc",
+    title: "Hamann Matching Coefficient",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Hamann matching coefficient ((a+d)-(b+c))/(a+b+c+d) from 2x2 counts.",
+    keywords: ["hamann", "matching", "binary", "similarity", "2x2"],
+  },
+  {
+    id: "faire-seq-enrich-calc",
+    title: "FAIRE-seq Enrichment QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "FAIRE-seq phenol-chloroform mix, open/input enrichment, and crosslinking QC.",
+    keywords: ["faire-seq", "chromatin", "phenol-chloroform", "enrichment", "qc"],
+  },
+  {
+    id: "rifabutin-tb-pk-dosing",
+    title: "Rifabutin TB PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Rifabutin CYP3A4-adjusted dosing, ANC/platelet check, and peak TDM (0.45-0.9 µg/mL).",
+    keywords: ["rifabutin", "cyp3a4", "tb", "tdm", "cbc", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
