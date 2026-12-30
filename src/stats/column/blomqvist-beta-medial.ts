@@ -34,7 +34,9 @@ export function parseBlomqvistPairsText(raw: string): Result<{ x: number[]; y: n
 function median(vals: number[]): number {
   const s = [...vals].sort((a, b) => a - b);
   const m = Math.floor(s.length / 2);
-  return s.length % 2 === 1 ? s[m] : (s[m - 1] + s[m]) / 2;
+  // a/2 + b/2: (a + b) / 2 overflows to Infinity for large
+  // same-sign middles, which then rendered into the table (sweep195).
+  return s.length % 2 === 1 ? s[m] : s[m - 1] / 2 + s[m] / 2;
 }
 
 export interface BlomqvistResult {
@@ -68,7 +70,10 @@ export function computeBlomqvistBetaMedial(input: {
     const dx = x[i] - mx;
     const dy = y[i] - my;
     if (dx === 0 || dy === 0) continue;
-    if (dx * dy > 0) concordant++;
+    // Compare signs, never dx * dy: the product underflows to 0 at
+    // tiny scales (1e-200 * 1e-200), counting concordant pairs as
+    // discordant and flipping beta to -1 (sweep195).
+    if ((dx > 0) === (dy > 0)) concordant++;
     else discordant++;
   }
   const nEff = concordant + discordant;
@@ -76,8 +81,11 @@ export function computeBlomqvistBetaMedial(input: {
     return { ok: false, error: "At least 4 non-tied off-median pairs are required." };
   }
   const beta = (concordant - discordant) / nEff;
-  const se = Math.sqrt(Math.max(0, 1 - beta * beta) / nEff);
-  const zScore = beta * Math.sqrt(nEff);
+  // Null standard error, consistent with z = beta / se: the old
+  // sqrt((1-beta^2)/n) read SE = 0 at |beta| = 1 next to a finite
+  // z, an inconsistent pair (sweep195).
+  const se = 1 / Math.sqrt(nEff);
+  const zScore = beta / se;
   const pValue = Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(zScore)))));
 
   const tableData: TableData = {
@@ -85,7 +93,7 @@ export function computeBlomqvistBetaMedial(input: {
     rows: [
       ["Pairs (total / effective)", `${x.length} / ${nEff}`, "Median ties excluded"],
       ["Concordant / Discordant", `${concordant} / ${discordant}`, `med(X)=${mx.toFixed(2)}, med(Y)=${my.toFixed(2)}`],
-      ["Blomqvist β / SE", `${beta.toFixed(4)} / ${se.toFixed(4)}`, "(n₁ - n₂) / n_eff"],
+      ["Blomqvist β / SE (H₀)", `${beta.toFixed(4)} / ${se.toFixed(4)}`, "(n₁ - n₂) / n_eff"],
       ["z-score / Two-sided p", `${zScore.toFixed(4)} / ${pValue < 1e-6 ? "< 0.000001" : pValue.toFixed(6)}`, pValue < 0.05 ? "Reject H₀: β=0" : "Retain H₀"],
     ],
   };

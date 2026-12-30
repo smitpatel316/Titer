@@ -1,6 +1,7 @@
 // Doornik-Hansen (2008) small-sample omnibus normality test (Roadmap S2-323).
 import type { TableData } from "../../store/types";
 import { centralChiSquareCdf } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -17,7 +18,7 @@ export function parseDoornikSeriesText(raw: string): Result<{ values: number[] }
     }
     values.push(n);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 export interface DoornikHansenResult {
@@ -42,11 +43,22 @@ export function computeDoornikHansenNormality(input: {
     return { ok: false, error: "All observations must be finite numbers." };
   }
   const n = values.length;
-  const mean = values.reduce((s, v) => s + v, 0) / n;
+  // Sweep195: skewness/kurtosis are scale invariant, but the
+  // absolute m2 <= 1e-15 pivot rejected dispersed tiny-scale data
+  // and unscaled moments overflow to NaN at 1e200 magnitudes
+  // (returned ok:true; this Batch 155 engine also lacked the
+  // finiteOk guard its Batch 152-154 siblings received). Centre
+  // and scale before taking moments.
+  const scale = values.reduce((mx, v) => Math.max(mx, Math.abs(v)), 0);
+  if (scale === 0) {
+    return { ok: false, error: "Sample variance is zero; normality test is undefined." };
+  }
+  const scaled = values.map((v) => v / scale);
+  const mean = scaled.reduce((s, v) => s + v, 0) / n;
   let m2 = 0;
   let m3 = 0;
   let m4 = 0;
-  for (const v of values) {
+  for (const v of scaled) {
     const d = v - mean;
     const d2 = d * d;
     m2 += d2;
@@ -56,7 +68,7 @@ export function computeDoornikHansenNormality(input: {
   m2 /= n;
   m3 /= n;
   m4 /= n;
-  if (m2 <= 1e-15) {
+  if (m2 <= 0) {
     return { ok: false, error: "Sample variance is zero; normality test is undefined." };
   }
   const skewness = m3 / Math.pow(m2, 1.5);
@@ -90,9 +102,9 @@ export function computeDoornikHansenNormality(input: {
       ["Sample Size (n)", String(n), "Small-sample omnibus"],
       ["Skewness √b₁ / Kurtosis b₂", `${skewness.toFixed(4)} / ${kurtosis.toFixed(4)}`, "Normal: 0 / 3"],
       ["z₁ (skew) / z₂ (kurt)", `${z1.toFixed(4)} / ${z2.toFixed(4)}`, `E = z₁² + z₂² = ${statisticE.toFixed(4)}`],
-      ["Two-sided p-value (χ²₂)", pValue < 1e-6 ? "< 0.000001" : pValue.toFixed(6), pValue < 0.05 ? "Reject normality (α=0.05)" : "Consistent with normal"],
+      ["p-value (χ²₂ upper tail)", pValue < 1e-6 ? "< 0.000001" : pValue.toFixed(6), pValue < 0.05 ? "Reject normality (α=0.05)" : "Consistent with normal"],
     ],
   };
 
-  return { ok: true, n, skewness, kurtosis, z1, z2, statisticE, pValue, tableData };
+  return finiteOk({ ok: true, n, skewness, kurtosis, z1, z2, statisticE, pValue, tableData });
 }

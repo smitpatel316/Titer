@@ -10,8 +10,10 @@ export function parseKlotzTwoSampleText(raw: string): Result<{ groupX: number[];
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0);
-  if (lines.length < 2) {
-    return { ok: false, error: "Enter 2 lines: Group X values on line 1, Group Y values on line 2." };
+  if (lines.length !== 2) {
+    // Sweep195: lines past the second were silently dropped, so a
+    // pasted header/third group vanished without a word.
+    return { ok: false, error: "Enter exactly 2 lines: Group X values on line 1, Group Y values on line 2." };
   }
   const parseLine = (line: string, label: string): Result<{ vals: number[] }> => {
     const tokens = line.split(/[\s,;]+/).filter(Boolean);
@@ -35,9 +37,18 @@ export function parseKlotzTwoSampleText(raw: string): Result<{ groupX: number[];
   return finiteOk({ ok: true, groupX: px.vals, groupY: py.vals });
 }
 
-function sampleVariance(vals: number[]): number {
-  const mean = vals.reduce((s, v) => s + v, 0) / vals.length;
-  return vals.reduce((s, v) => s + (v - mean) * (v - mean), 0) / (vals.length - 1);
+// Variance ratio computed on max-scaled values so it is scale
+// invariant: the old absolute vy > 1e-15 pivot reported varRatio
+// null / "Var(Y) = 0" for perfectly dispersed tiny-scale data
+// (sweep195), and unscaled squares overflow at 1e308 magnitudes.
+function scaledVariance(vals: number[]): { scale: number; variance: number } {
+  const scale = vals.reduce((mx, v) => Math.max(mx, Math.abs(v)), 0);
+  if (scale === 0) return { scale, variance: 0 };
+  const scaled = vals.map((v) => v / scale);
+  const mean = scaled.reduce((s, v) => s + v, 0) / scaled.length;
+  const variance =
+    scaled.reduce((s, v) => s + (v - mean) * (v - mean), 0) / (scaled.length - 1);
+  return { scale, variance };
 }
 
 export interface KlotzResult {
@@ -107,9 +118,12 @@ export function computeKlotzNormalScoresScale(input: {
   }
   const zScore = (kStat - expectedK) / Math.sqrt(varianceK);
   const pValue = Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(zScore)))));
-  const vx = sampleVariance(groupX);
-  const vy = sampleVariance(groupY);
-  const varRatio = vy > 1e-15 ? vx / vy : null;
+  const vx = scaledVariance(groupX);
+  const vy = scaledVariance(groupY);
+  const varRatio =
+    vy.variance > 0
+      ? (vx.scale / vy.scale) ** 2 * (vx.variance / vy.variance)
+      : null;
 
   const tableData: TableData = {
     columns: ["Klotz Scale Metric", "Value", "Note"],

@@ -1,7 +1,16 @@
 // Linezolid PK/TDM dosing, trough adjustment & AUC24/MIC target check (Roadmap D4-261).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Display helper: a small nonzero value must not render as zero
+// (sweep195 display-zeroing bundle); fall back to 3 significant
+// figures when fixed decimals would erase it.
+function fmt(v: number, digits: number): string {
+  if (v !== 0 && Math.abs(v) < 0.5 * 10 ** -digits) return v.toPrecision(3);
+  return v.toFixed(digits);
+}
+
 
 export function parseStrictFinite(raw: string): number | null {
   const s = raw.trim();
@@ -31,16 +40,20 @@ export function computeLinezolidStartDose(input: {
   const tableData: TableData = {
     columns: ["Linezolid Starting Regimen", "Value"],
     rows: [
-      ["Weight / Cap Rule", `${weightKg} kg (${rawDose.toFixed(0)} mg uncapped)`],
-      ["Suggested Dose", `${doseMg.toFixed(0)} mg ${interval}`],
+      ["Weight / Cap Rule", `${weightKg} kg (${fmt(rawDose, 0)} mg uncapped)`],
+      ["Suggested Dose", `${fmt(doseMg, 0)} mg ${interval}`],
+      // Sweep195: interval is a weight proxy (39.9 kg -> q8h,
+      // 40 kg -> q12h); labelled regimens are age-based.
+      ["Note", "Interval chosen by weight proxy; confirm the age-based labelled regimen (pediatric q8h vs adult q12h)."],
     ],
   };
-  return { ok: true, doseMg, interval, tableData };
+  return finiteOk({ ok: true, doseMg, interval, tableData });
 }
 
 export interface LinezolidTroughResult {
   newDailyMg: number;
   inBand: boolean;
+  warning: string | null;
   tableData: TableData;
 }
 
@@ -61,14 +74,22 @@ export function computeLinezolidTroughAdjust(input: {
   }
   const inBand = measuredTroughMgL >= 2 && measuredTroughMgL <= 8;
   const newDailyMg = currentDailyMg * (targetTroughMgL / measuredTroughMgL);
+  // Sweep195: uncapped proportional adjustment suggested e.g.
+  // 4800 mg/day (4x the 1200 mg/day labelled maximum) with no
+  // warning; Batch 155 engine also lacked finiteOk.
+  const warning =
+    newDailyMg > 1200
+      ? "Proportional dose exceeds the 1200 mg/day labelled maximum; do not exceed it without specialist review (myelosuppression/neuropathy risk). Verify trough timing and adherence."
+      : null;
   const tableData: TableData = {
     columns: ["Linezolid Trough TDM (2–8 mg/L)", "Value"],
     rows: [
       ["Measured Cmin", `${measuredTroughMgL.toFixed(2)} mg/L (${inBand ? "In band" : "Out of band"})`],
-      ["Proportional Daily Dose", `${newDailyMg.toFixed(0)} mg/day`],
+      ["Proportional Daily Dose", `${fmt(newDailyMg, 0)} mg/day`],
+      ...(warning ? [["Warning", warning] as [string, string]] : []),
     ],
   };
-  return { ok: true, newDailyMg, inBand, tableData };
+  return finiteOk({ ok: true, newDailyMg, inBand, warning, tableData });
 }
 
 export interface LinezolidAucMicResult {
@@ -101,5 +122,5 @@ export function computeLinezolidAucMic(input: {
       [`Target (>= ${targetRatio})`, meetsTarget ? "ATTAINED" : "BELOW TARGET"],
     ],
   };
-  return { ok: true, aucMicRatio, meetsTarget, tableData };
+  return finiteOk({ ok: true, aucMicRatio, meetsTarget, tableData });
 }

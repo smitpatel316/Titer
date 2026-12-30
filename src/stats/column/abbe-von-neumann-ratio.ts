@@ -42,15 +42,24 @@ export function computeAbbeVonNeumannRatio(input: {
     return { ok: false, error: "All observations must be finite numbers." };
   }
   const n = values.length;
-  const mean = values.reduce((s, v) => s + v, 0) / n;
+  // Sweep195: eta is scale invariant, but the absolute ss <= 1e-15
+  // pivot rejected dispersed tiny-scale series (1e-9 scale) as
+  // "variance zero", and unscaled squares overflow at 1e308.
+  // Centre on the first value and scale by the largest deviation.
+  const scale = values.reduce((mx, v) => Math.max(mx, Math.abs(v)), 0);
+  if (scale === 0) {
+    return { ok: false, error: "Series variance is zero; drift ratio is undefined." };
+  }
+  const scaled = values.map((v) => v / scale);
+  const mean = scaled.reduce((s, v) => s + v, 0) / n;
   let ss = 0;
-  for (const v of values) ss += (v - mean) * (v - mean);
-  if (ss <= 1e-15) {
+  for (const v of scaled) ss += (v - mean) * (v - mean);
+  if (ss <= 0) {
     return { ok: false, error: "Series variance is zero; drift ratio is undefined." };
   }
   let mssd = 0;
   for (let i = 0; i < n - 1; i++) {
-    const d = values[i + 1] - values[i];
+    const d = scaled[i + 1] - scaled[i];
     mssd += d * d;
   }
   const eta = mssd / ss;

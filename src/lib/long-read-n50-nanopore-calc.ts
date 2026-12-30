@@ -1,5 +1,6 @@
 // Long-read Nanopore/PacBio N50, coverage & library pooling calculator (Roadmap D4-260).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -23,8 +24,10 @@ export function computeLongReadN50Summary(input: {
   lengthsBp: number[];
 }): Result<LongReadN50Result> {
   const lengths = input?.lengthsBp;
-  if (!Array.isArray(lengths) || lengths.length === 0 || lengths.some((v) => !Number.isFinite(v) || v <= 0)) {
-    return { ok: false, error: "Provide at least 1 positive finite read length (bp)." };
+  if (!Array.isArray(lengths) || lengths.length === 0 || lengths.some((v) => !Number.isFinite(v) || v <= 0 || !Number.isInteger(v))) {
+    // Sweep195: fractional bp lengths accepted; Batch 155 engine
+    // also lacked finiteOk (totalBases Infinity returned ok:true).
+    return { ok: false, error: "Provide at least 1 positive whole-number read length (bp)." };
   }
   const sorted = [...lengths].sort((a, b) => b - a);
   const totalBases = sorted.reduce((s, v) => s + v, 0);
@@ -55,7 +58,7 @@ export function computeLongReadN50Summary(input: {
       ["N90", `${n90Bp.toLocaleString()} bp`],
     ],
   };
-  return { ok: true, totalBases, readCount: sorted.length, n50Bp, l50Count, n90Bp, tableData };
+  return finiteOk({ ok: true, totalBases, readCount: sorted.length, n50Bp, l50Count, n90Bp, tableData });
 }
 
 export interface LongReadCovResult {
@@ -88,7 +91,7 @@ export function computeLongReadCoverage(input: {
       [`Yield for ${targetCovX}×`, `${requiredGb.toFixed(2)} Gb`],
     ],
   };
-  return { ok: true, coverageX, requiredGb, tableData };
+  return finiteOk({ ok: true, coverageX, requiredGb, tableData });
 }
 
 export interface LongReadPoolResult {
@@ -121,5 +124,5 @@ export function computeLongReadLibraryPool(input: {
       [`Volume for ${targetFmol} fmol`, `${volUlForFmol.toFixed(2)} µL`],
     ],
   };
-  return { ok: true, molarityNm, volUlForFmol, tableData };
+  return finiteOk({ ok: true, molarityNm, volUlForFmol, tableData });
 }

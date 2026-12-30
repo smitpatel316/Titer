@@ -61,6 +61,14 @@ export function computeDnaseTitrationDilution(input: {
   }
   const workingUnitsPerUl = targetUnitsPerRxn / addVolUl;
   const dilutionFactor = stockUnitsPerUl / workingUnitsPerUl;
+  if (dilutionFactor < 1) {
+    // Sweep195: a stock weaker than the working concentration cannot
+    // be diluted up; the old code reported e.g. "0.0x" as a plan.
+    return {
+      ok: false,
+      error: "Stock is weaker than the required working concentration; a dilution factor below 1 is impossible. Use a stronger stock or a larger addition volume.",
+    };
+  }
   const tableData: TableData = {
     columns: ["DNase I Titration Dilution", "Value"],
     rows: [
