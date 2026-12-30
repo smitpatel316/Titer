@@ -650,6 +650,10 @@ import { RogersTanimotoSimPanel } from "./rogers-tanimoto-sim-panel";
 import { RusselRaoSimPanel } from "./russel-rao-sim-panel";
 import { MnaseSeqNucDialog } from "./mnase-seq-nuc-dialog";
 import { MoxifloxacinTbPkDosingDialog } from "./moxifloxacin-tb-pk-dosing-dialog";
+import { SokalMichenerSimPanel } from "./sokal-michener-sim-panel";
+import { YuleQAssociationPanel } from "./yule-q-association-panel";
+import { ChipSeqPeakQcDialog } from "./chip-seq-peak-qc-dialog";
+import { LevofloxacinTbPkDosingDialog } from "./levofloxacin-tb-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1474,6 +1478,10 @@ export function LabWorkbenchDialog({
         return <RogersTanimotoSimPanel onCreateTable={createTable("Rogers-Tanimoto")} />;
       case "russel-rao-sim":
         return <RusselRaoSimPanel onCreateTable={createTable("Russell-Rao")} />;
+      case "sokal-michener-sim":
+        return <SokalMichenerSimPanel onCreateTable={createTable("Sokal-Michener")} />;
+      case "yule-q-association":
+        return <YuleQAssociationPanel onCreateTable={createTable("Yule's Q")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3604,6 +3612,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "moxifloxacin-tb-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Moxifloxacin TB PK")}
+      />
+      <ChipSeqPeakQcDialog
+        open={openDialogId === "chip-seq-peak-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ChIP-seq QC")}
+      />
+      <LevofloxacinTbPkDosingDialog
+        open={openDialogId === "levofloxacin-tb-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Levofloxacin TB PK")}
       />
     </>
   );

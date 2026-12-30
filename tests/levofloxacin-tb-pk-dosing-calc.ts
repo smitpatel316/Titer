@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeLevFaucMic, computeLevRenalGate, computeLevTbRegimen } from "../src/lib/levofloxacin-tb-pk-dosing-calc";
+const d = computeLevTbRegimen({ weightKg: 60 });
+assert.equal(d.ok, true); assert.equal(d.doseMg, 1000);
+const r = computeLevRenalGate({ crcl: 80 });
+assert.equal(r.ok, true); assert.ok(r.interval.startsWith("q24h"));
+const f = computeLevFaucMic({ fAuc24: 85, micMgL: 0.5 });
+assert.equal(f.ok, true); assert.ok(Math.abs(f.ratio - 170) < 1e-9); assert.ok(f.status.startsWith("TARGET"));
+assert.equal(computeLevFaucMic({ fAuc24: 900 }).ok, false);
+console.log("ok   levofloxacin-tb-pk-dosing-calc tests passed");

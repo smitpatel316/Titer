@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeChipFripPct, computeChipIpMix, computeChipNscRscQc } from "../src/lib/chip-seq-peak-qc-calc";
+const m = computeChipIpMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 2200) < 1e-9);
+const f = computeChipFripPct({ peakReads: 15, totalReads: 100 });
+assert.equal(f.ok, true); assert.ok(Math.abs(f.fripPct - 15) < 1e-9);
+const q = computeChipNscRscQc({ nsc: 1.3, rsc: 1.1 });
+assert.equal(q.ok, true); assert.ok(q.status.startsWith("PASS"));
+assert.equal(computeChipNscRscQc({ nsc: 100 }).ok, false);
+console.log("ok   chip-seq-peak-qc-calc tests passed");
