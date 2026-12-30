@@ -79,7 +79,9 @@ export function computeConoverSquaredRanks(input: {
   let i = 0;
   while (i < N) {
     let j = i;
-    while (j + 1 < N && pooled[j + 1].u === pooled[i].u) j++;
+    // Relative tie tolerance: the common-scale division breaks exact
+    // ties in floating point (equal-spread groups must stay tied).
+    while (j + 1 < N && pooled[j + 1].u - pooled[i].u <= 1e-12 * Math.max(1, pooled[i].u)) j++;
     const mid = (i + 1 + j + 1) / 2;
     const sq = mid * mid;
     for (let m = i; m <= j; m++) r2[m] = sq;
