@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeDhsDigestMix, computeDhsLadderQc, computeDhsSpotPct } from "../src/lib/dnase-hs-peak-qc-calc";
+const m = computeDhsDigestMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 440) < 1e-9);
+const s = computeDhsSpotPct({ hotspotReads: 42, totalReads: 100 });
+assert.equal(s.ok, true); assert.ok(Math.abs(s.spotPct - 42) < 1e-9);
+const q = computeDhsLadderQc({ peakBp: 180 });
+assert.equal(q.ok, true); assert.ok(q.status.startsWith("PASS"));
+assert.equal(computeDhsLadderQc({ peakBp: 5000 }).ok, false);
+console.log("ok   dnase-hs-peak-qc-calc tests passed");

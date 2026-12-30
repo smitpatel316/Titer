@@ -822,6 +822,10 @@ import { computeBubSim } from "../stats/column/baroni-urbani-buser";
 import { computeHamannSim } from "../stats/column/hamann-sim-calc";
 import { computeFairePcMix, computeFaireEnrichRatio, computeFaireXlinkQc } from "./faire-seq-enrich-calc";
 import { computeRbtCypDose, computeRbtCbcGate, computeRbtPeakTdm } from "./rifabutin-tb-pk-dosing-calc";
+import { computeOchiaiBinary } from "../stats/column/ochiai-binary-sim";
+import { computeJaccardBinary } from "../stats/column/jaccard-binary-dist";
+import { computeDhsDigestMix, computeDhsSpotPct, computeDhsLadderQc } from "./dnase-hs-peak-qc-calc";
+import { computeRpnRegimen, computeRpnMealCheck, computeRpnLftGate } from "./rifapentine-tb-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2724,6 +2728,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "hamann-sim-calc": { a: 10, b: 2, c: 2, d: 6 },
   "faire-seq-enrich-calc": { mode: "faire-pc-mix", nSamples: 4 },
   "rifabutin-tb-pk-dosing": { mode: "rbt-cyp-dose", cypMode: "none" },
+  "ochiai-binary-sim": { a: 9, b: 7, c: 7 },
+  "jaccard-binary-dist": { a: 10, b: 4, c: 6 },
+  "dnase-hs-peak-qc": { mode: "dhs-digest-mix", nSamples: 4 },
+  "rifapentine-tb-pk-dosing": { mode: "rpn-regimen", regimen: "3hp" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5451,6 +5459,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "rbt-cbc-gate") return computeRbtCbcGate(input as never);
         if (mode === "rbt-peak-tdm") return computeRbtPeakTdm(input as never);
         return computeRbtCypDose(input as never);
+      }
+      case "ochiai-binary-sim": return computeOchiaiBinary(input as never);
+      case "jaccard-binary-dist": return computeJaccardBinary(input as never);
+      case "dnase-hs-peak-qc": {
+        const mode = modeOf(input, ["dhs-digest-mix", "dhs-spot-pct", "dhs-ladder-qc"], "dhs-digest-mix");
+        if (mode === "dhs-spot-pct") return computeDhsSpotPct(input as never);
+        if (mode === "dhs-ladder-qc") return computeDhsLadderQc(input as never);
+        return computeDhsDigestMix(input as never);
+      }
+      case "rifapentine-tb-pk-dosing": {
+        const mode = modeOf(input, ["rpn-regimen", "rpn-meal-check", "rpn-lft-gate"], "rpn-regimen");
+        if (mode === "rpn-meal-check") return computeRpnMealCheck(input as never);
+        if (mode === "rpn-lft-gate") return computeRpnLftGate(input as never);
+        return computeRpnRegimen(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

@@ -1120,6 +1120,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/hamann-sim-calc.ts:parseHamannText": "one pasted panel table/list",
   "src/lib/faire-seq-enrich-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/rifabutin-tb-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/ochiai-binary-sim.ts:parseOchiaiBinaryText": "one pasted panel table/list",
+  "src/stats/column/jaccard-binary-dist.ts:parseJaccardBinaryText": "one pasted panel table/list",
+  "src/lib/dnase-hs-peak-qc-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/rifapentine-tb-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
