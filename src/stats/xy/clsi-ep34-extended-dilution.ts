@@ -18,6 +18,7 @@ export interface ClsiEp34Result {
   ciHighBiasPct: number;
   allowablePct: number;
   passed: boolean;
+  ciPass: boolean;
   tableData: TableData;
 }
 
@@ -70,10 +71,14 @@ export function computeClsiEp34ExtendedDilution(input: {
   const recoveries: number[] = [];
   for (let i = 0; i < points.length; i++) {
     const p = points[i];
-    if (!p || !Number.isFinite(p.observed) || !Number.isFinite(p.expected) || p.expected <= 0) {
-      return { ok: false, error: `Pair ${i + 1}: expected value must be > 0 and observed must be finite.` };
+    if (!p || !Number.isFinite(p.observed) || p.observed < 0 || !Number.isFinite(p.expected) || p.expected <= 0) {
+      return { ok: false, error: `Pair ${i + 1}: expected value must be > 0 and observed must be finite and >= 0.` };
     }
-    recoveries.push((p.observed / p.expected) * 100);
+    const recovery = (p.observed / p.expected) * 100;
+    if (!Number.isFinite(recovery)) {
+      return { ok: false, error: `Pair ${i + 1}: recovery is not finite (overflow).` };
+    }
+    recoveries.push(recovery);
   }
   const n = recoveries.length;
   const meanRecoveryPct = recoveries.reduce((s, v) => s + v, 0) / n;
@@ -84,14 +89,18 @@ export function computeClsiEp34ExtendedDilution(input: {
   const tCrit = centralTQuantile(1 - alpha / 2, n - 1);
   const ciLowBiasPct = meanBiasPct - tCrit * seBias;
   const ciHighBiasPct = meanBiasPct + tCrit * seBias;
+  if (![meanRecoveryPct, meanBiasPct, ciLowBiasPct, ciHighBiasPct].every(Number.isFinite)) {
+    return { ok: false, error: "Recovery/bias CI is not finite (overflow or alpha too small)." };
+  }
   const passed = Math.abs(meanBiasPct) <= allowablePct;
+  const ciPass = ciLowBiasPct >= -allowablePct && ciHighBiasPct <= allowablePct;
 
   const tableData: TableData = {
     columns: ["CLSI EP34 Dilution Metric", "Value", "Verdict / Note"],
     rows: [
       ["Dilution Factor / n", `${dilutionFactor}× (n=${n})`, `Allowable ±${allowablePct}%`],
       ["Mean Recovery (%)", `${meanRecoveryPct.toFixed(2)}%`, "Target = 100%"],
-      ["Mean Bias (%)", `${meanBiasPct.toFixed(2)}%`, passed ? "PASS" : "EXCEEDS LIMIT"],
+      ["Mean Bias (%)", `${meanBiasPct.toFixed(2)}%`, passed ? (ciPass ? "PASS" : "PASS (mean); CI exceeds limit") : "EXCEEDS LIMIT"],
       [`${((1 - alpha) * 100).toFixed(0)}% CI for Bias (%)`, `[${ciLowBiasPct.toFixed(2)}%, ${ciHighBiasPct.toFixed(2)}%]`, `df = ${n - 1}`],
     ],
   };
@@ -106,6 +115,7 @@ export function computeClsiEp34ExtendedDilution(input: {
     ciHighBiasPct,
     allowablePct,
     passed,
+    ciPass,
     tableData,
   };
 }

@@ -30,7 +30,7 @@ export function computeClsiEp24CutoffUtility(input: {
   tn: number;
 }): Result<Ep24CutoffResult> {
   const { tp, fp, fn, tn } = input ?? {};
-  if ([tp, fp, fn, tn].some((v) => !Number.isInteger(v) || v < 0)) {
+  if ([tp, fp, fn, tn].some((v) => !Number.isSafeInteger(v) || v < 0)) {
     return { ok: false, error: "Counts TP, FP, FN, TN must be non-negative integers." };
   }
   const diseased = tp + fn;
@@ -43,13 +43,15 @@ export function computeClsiEp24CutoffUtility(input: {
   const youdenJ = sensitivity + specificity - 1;
   const ppv = tp + fp > 0 ? tp / (tp + fp) : NaN;
   const npv = tn + fn > 0 ? tn / (tn + fn) : NaN;
-  const lrPos = 1 - specificity > 0 ? sensitivity / (1 - specificity) : Infinity;
-  const lrNeg = specificity > 0 ? (1 - sensitivity) / specificity : Infinity;
+  // Count form: LR+ is 0/0 (undefined, not Infinity) when TP=FP=0;
+  // LR- is 0/0 when FN=TN=0. Infinity only for a nonzero numerator.
+  const lrPos = fp > 0 ? tp / diseased / (fp / nonDiseased) : tp > 0 ? Infinity : NaN;
+  const lrNeg = tn > 0 ? fn / diseased / (tn / nonDiseased) : fn > 0 ? Infinity : NaN;
   const accuracy = (tp + tn) / (diseased + nonDiseased);
   const f1 = 2 * tp + fp + fn > 0 ? (2 * tp) / (2 * tp + fp + fn) : 0;
 
   const fmtPct = (v: number) => (Number.isFinite(v) ? `${(v * 100).toFixed(2)}%` : "n/a");
-  const fmtNum = (v: number) => (Number.isFinite(v) ? v.toFixed(3) : "∞");
+  const fmtNum = (v: number) => (Number.isNaN(v) ? "n/a" : Number.isFinite(v) ? v.toFixed(3) : "∞");
 
   const tableData: TableData = {
     columns: ["EP24 Cutoff Metric", "Value", "Note"],

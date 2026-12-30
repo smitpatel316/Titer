@@ -65,6 +65,9 @@ export function computeRenalClearanceAe(input: {
     return { ok: false, error: "Require Ae >= 0, AUC > 0, and GFR > 0 L/hr." };
   }
   const clRenalLHr = aeIntervalMg / aucIntervalMgHrL;
+  if (!Number.isFinite(clRenalLHr)) {
+    return { ok: false, error: "Renal clearance is not finite (overflow)." };
+  }
   const ratioToGfr = clRenalLHr / gfrLHr;
   const mechanism = ratioToGfr > 1.2 ? "Net tubular secretion" : ratioToGfr < 0.8 ? "Net reabsorption / binding" : "Filtration-dominated";
 
@@ -93,12 +96,15 @@ export function computeSigmaMinusKe(input: {
 }): Result<SigmaMinusResult> {
   const { aeInfMg, aeCumulativeTMg, timeHr } = input ?? {};
   if (!Number.isFinite(aeInfMg) || !Number.isFinite(aeCumulativeTMg) || !Number.isFinite(timeHr) ||
-      aeInfMg <= 0 || aeCumulativeTMg < 0 || aeCumulativeTMg >= aeInfMg || timeHr <= 0) {
-    return { ok: false, error: "Require 0 <= Ae(t) < Ae_∞ and time t > 0 hr." };
+      aeInfMg <= 0 || aeCumulativeTMg <= 0 || aeCumulativeTMg >= aeInfMg || timeHr <= 0) {
+    return { ok: false, error: "Require 0 < Ae(t) < Ae_∞ and time t > 0 hr (zero excretion cannot estimate k_e)." };
   }
   const remainingMg = aeInfMg - aeCumulativeTMg;
   const kePerHr = -Math.log(remainingMg / aeInfMg) / timeHr;
   const halfLifeHr = Math.LN2 / kePerHr;
+  if (!Number.isFinite(kePerHr) || !Number.isFinite(halfLifeHr)) {
+    return { ok: false, error: "Sigma-minus k_e is not finite (overflow/underflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["Sigma-Minus Urinary Rate", "Value"],

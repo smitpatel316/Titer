@@ -93,7 +93,7 @@ export function VancomycinAucSawchukDialog({
         {(tab === "sawchuk-ke-vd" || tab === "two-sample-auc24") && (
           <div className="grid grid-cols-2 gap-2">
             <label className="flex flex-col gap-1 text-secondary">
-              <span>Peak / C₁ (mg/L)</span>
+              <span>C₁ (mg/L, 1 hr post-infusion)</span>
               <input data-testid="vanco-c1" value={c1} onChange={(e) => setC1(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
             </label>
             <label className="flex flex-col gap-1 text-secondary">

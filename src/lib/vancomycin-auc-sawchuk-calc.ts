@@ -39,6 +39,12 @@ export function computeSawchukKeVd(input: {
       !Number.isFinite(t1PostInfHr) || t1PostInfHr < 0 || c2MgL >= c1MgL) {
     return { ok: false, error: "Require positive dose/times/concentrations and C₁ > C₂." };
   }
+  if (tInfHr >= tauHr) {
+    return { ok: false, error: "Infusion duration must be < dosing interval τ." };
+  }
+  if (t1PostInfHr + deltaTHr > tauHr - tInfHr) {
+    return { ok: false, error: "Second sample falls after the next dose (t₁ + Δt exceeds τ − t_inf)." };
+  }
   const kePerHr = Math.log(c1MgL / c2MgL) / deltaTHr;
   const halfLifeHr = Math.LN2 / kePerHr;
   const cPeakExtrapolated = c1MgL * Math.exp(kePerHr * t1PostInfHr);
@@ -48,6 +54,9 @@ export function computeSawchukKeVd(input: {
     return { ok: false, error: "Degenerate Sawchuk-Zaske Vd denominator." };
   }
   const vdL = ((doseMg / tInfHr) * (1 - Math.exp(-kePerHr * tInfHr))) / (kePerHr * denom);
+  if (![kePerHr, halfLifeHr, cPeakExtrapolated, cTroughExtrapolated, vdL].every(Number.isFinite)) {
+    return { ok: false, error: "Sawchuk-Zaske fit is not finite (overflow/underflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["Sawchuk-Zaske PK Fit", "Value"],
@@ -85,10 +94,16 @@ export function computeTwoSampleAuc24(input: {
   if ([cPeakMgL, cTroughMgL, kePerHr, tInfHr, tauHr].some((v) => !Number.isFinite(v) || v <= 0) || cTroughMgL >= cPeakMgL) {
     return { ok: false, error: "Require positive concentrations/rates/times and C_peak > C_trough." };
   }
+  if (tInfHr >= tauHr) {
+    return { ok: false, error: "Infusion duration must be < dosing interval τ." };
+  }
   const aucInfusion = 0.5 * (cPeakMgL + cTroughMgL) * tInfHr;
   const aucElimination = (cPeakMgL - cTroughMgL) / kePerHr;
   const aucTau = aucInfusion + aucElimination;
   const auc24 = aucTau * (24 / tauHr);
+  if (![aucInfusion, aucElimination, aucTau, auc24].every(Number.isFinite)) {
+    return { ok: false, error: "AUC estimate is not finite (overflow/underflow)." };
+  }
   const withinTarget = auc24 >= 400 && auc24 <= 600;
 
   const tableData: TableData = {
@@ -126,6 +141,9 @@ export function computeDoseForTargetAuc(input: {
   const clearanceLHr = currentDailyDoseMg / currentAuc24;
   const newTotalDailyMg = clearanceLHr * targetAuc24;
   const newDosePerIntervalMg = newTotalDailyMg * (tauHr / 24);
+  if (![clearanceLHr, newTotalDailyMg, newDosePerIntervalMg].every(Number.isFinite)) {
+    return { ok: false, error: "Target-AUC dose is not finite (overflow)." };
+  }
 
   const tableData: TableData = {
     columns: ["Target AUC₂₄ Dose Adjustment", "Value"],

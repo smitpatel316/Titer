@@ -96,7 +96,7 @@ export function AminoglycosideHartfordPkDialog({
         )}
         {tab === "aminoglycoside-ke-vd" && (
           <label className="flex flex-col gap-1 text-secondary">
-            <span>C₁ (mg/L, C₂ = 5 mg/L, Δt = 6 hr)</span>
+            <span>C₁ (mg/L at end of infusion, C₂ = 5 mg/L, Δt = 6 hr)</span>
             <input value={c1} onChange={(e) => setC1(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
           </label>
         )}

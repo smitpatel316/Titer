@@ -52,6 +52,9 @@ export function computePowerDiagnosticSensSpec(input: {
   const nTotalSens = Math.ceil(nDiseased / prevalence);
   const nNonDiseased = Math.ceil((z * z * spec * (1 - spec)) / (halfWidth * halfWidth));
   const nTotalSpec = Math.ceil(nNonDiseased / (1 - prevalence));
+  if (![z, nDiseased, nTotalSens, nNonDiseased, nTotalSpec].every(Number.isFinite)) {
+    return { ok: false, error: "Sample size is not finite (alpha/half-width/prevalence too extreme)." };
+  }
   const nRequired = Math.max(nTotalSens, nTotalSpec);
   const limitingMetric = nTotalSens >= nTotalSpec ? "Sensitivity" : "Specificity";
 
