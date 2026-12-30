@@ -5682,6 +5682,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Oritavancin Orbactiv/Kimyrsa single-dose ABSSSI regimens, D5W-only infusion check, and fAUC/MIC.",
     keywords: ["oritavancin", "orbactiv", "kimyrsa", "absssi", "d5w", "pk"],
   },
+  {
+    id: "bulla-evenness-calc",
+    title: "Bulla Evenness Index",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Bulla overlap O = sum min(p_i, 1/S) and normalized evenness E from positive abundances.",
+    keywords: ["bulla", "overlap", "evenness", "diversity", "ecology"],
+  },
+  {
+    id: "ice-incidence-est",
+    title: "ICE Incidence Estimator",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Lee & Chao incidence-based coverage estimator (ICE) with coverage C_ICE and CV^2.",
+    keywords: ["ice", "incidence", "coverage", "richness", "estimator", "qc"],
+  },
+  {
+    id: "ac4c-seq-red-calc",
+    title: "ac4C-seq Reduction Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "ac4C-seq NaCNBH3 reduction mix, C>T misincorporation rate %, and treated/mock delta QC.",
+    keywords: ["ac4c", "nacnbh3", "epitranscriptomics", "cytidine", "rna", "seq"],
+  },
+  {
+    id: "rifaximin-he-pk",
+    title: "Rifaximin HE PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Rifaximin TD, IBS-D, and hepatic encephalopathy regimens, tablet count, and fecal/MIC ratio.",
+    keywords: ["rifaximin", "he", "ibs", "fecal", "mic", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

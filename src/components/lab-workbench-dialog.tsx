@@ -578,6 +578,10 @@ import { HurlbertPieCalcPanel } from "./hurlbert-pie-calc-panel";
 import { AceRichnessEstPanel } from "./ace-richness-est-panel";
 import { MeripM6aPeakDialog } from "./merip-m6a-peak-dialog";
 import { OritavancinPkDosingDialog } from "./oritavancin-pk-dosing-dialog";
+import { BullaEvennessCalcPanel } from "./bulla-evenness-calc-panel";
+import { IceIncidenceEstPanel } from "./ice-incidence-est-panel";
+import { Ac4cSeqRedDialog } from "./ac4c-seq-red-dialog";
+import { RifaximinHePkDialog } from "./rifaximin-he-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1330,6 +1334,10 @@ export function LabWorkbenchDialog({
         return <HurlbertPieCalcPanel onCreateTable={createTable("Hurlbert PIE")} />;
       case "ace-richness-est":
         return <AceRichnessEstPanel onCreateTable={createTable("ACE Richness")} />;
+      case "bulla-evenness-calc":
+        return <BullaEvennessCalcPanel onCreateTable={createTable("Bulla Evenness")} />;
+      case "ice-incidence-est":
+        return <IceIncidenceEstPanel onCreateTable={createTable("ICE Richness")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3280,6 +3288,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "oritavancin-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Oritavancin PK")}
+      />
+      <Ac4cSeqRedDialog
+        open={openDialogId === "ac4c-seq-red-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ac4C-seq")}
+      />
+      <RifaximinHePkDialog
+        open={openDialogId === "rifaximin-he-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Rifaximin PK")}
       />
     </>
   );
