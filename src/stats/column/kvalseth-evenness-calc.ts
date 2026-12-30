@@ -26,8 +26,9 @@ export function computeKvalsethEvenness(input: { abundances: number[] }): Result
   const pos = arr.filter((v) => v > 0);
   const sObs = pos.length;
   if (sObs < 2) return { ok: false, error: "Require at least 2 strictly positive taxa." };
-  const total = pos.reduce((s, v) => s + v, 0);
-  const simpsonD = pos.reduce((s, v) => { const p = v / total; return s + p * p; }, 0);
+  const maxV = pos.reduce((m, v) => Math.max(m, v), 0);
+  const total = pos.reduce((s, v) => s + v / maxV, 0);
+  const simpsonD = pos.reduce((s, v) => { const p = (v / maxV) / total; return s + p * p; }, 0);
   const hillN2 = 1 / simpsonD;
   const eK = (hillN2 - 1) / (sObs - 1);
   return finiteOk({

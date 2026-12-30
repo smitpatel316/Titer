@@ -22,10 +22,11 @@ export function computeSchoenerOverlap(input: { groupA: number[]; groupB: number
     return { ok: false, error: "Provide two equal-length abundance vectors (length >= 2)." };
   }
   if ([...a, ...b].some((v) => !Number.isFinite(v) || v < 0)) return { ok: false, error: "All values must be finite and >= 0." };
-  const sumA = a.reduce((s, v) => s + v, 0); const sumB = b.reduce((s, v) => s + v, 0);
-  if (sumA <= 0 || sumB <= 0) return { ok: false, error: "Both vectors must have positive sum." };
+  const maxA = a.reduce((m, v) => Math.max(m, v), 0); const maxB = b.reduce((m, v) => Math.max(m, v), 0);
+  if (maxA <= 0 || maxB <= 0) return { ok: false, error: "Both vectors must have positive sum." };
+  const sumA = a.reduce((s, v) => s + v / maxA, 0); const sumB = b.reduce((s, v) => s + v / maxB, 0);
   let l1Dist = 0;
-  for (let i = 0; i < a.length; i++) l1Dist += Math.abs(a[i] / sumA - b[i] / sumB);
+  for (let i = 0; i < a.length; i++) l1Dist += Math.abs((a[i] / maxA) / sumA - (b[i] / maxB) / sumB);
   const overlapD = Math.max(0, Math.min(1, 1 - 0.5 * l1Dist));
   return finiteOk({
     ok: true, overlapD, l1Dist, nBins: a.length,

@@ -25,6 +25,13 @@ export function computeRuzickaSim(input: { groupA: number[]; groupB: number[] })
   let sumMin = 0; let sumMax = 0;
   for (let i = 0; i < a.length; i++) { sumMin += Math.min(a[i], b[i]); sumMax += Math.max(a[i], b[i]); }
   if (sumMax <= 0) return { ok: false, error: "sum(max) must be positive." };
+  let scaledNote = "";
+  if (!Number.isFinite(sumMax) || !Number.isFinite(sumMin)) {
+    const scale = Math.max(a.reduce((m, v) => Math.max(m, v), 0), b.reduce((m, v) => Math.max(m, v), 0));
+    sumMin = 0; sumMax = 0;
+    for (let i = 0; i < a.length; i++) { sumMin += Math.min(a[i], b[i]) / scale; sumMax += Math.max(a[i], b[i]) / scale; }
+    scaledNote = " (scaled by max value; raw sums overflow)";
+  }
   const similarity = sumMin / sumMax;
   const dissimilarity = 1 - similarity;
   return finiteOk({
@@ -34,7 +41,7 @@ export function computeRuzickaSim(input: { groupA: number[]; groupB: number[] })
       rows: [
         ["Ruzicka S", similarity.toFixed(4), "sum min / sum max"],
         ["Dissimilarity (1-S)", dissimilarity.toFixed(4), "Ruzicka (1958)"],
-        ["sumMin / sumMax", `${sumMin.toFixed(2)} / ${sumMax.toFixed(2)}`, `${a.length} taxa`],
+        ["sumMin / sumMax", `${sumMin.toFixed(2)} / ${sumMax.toFixed(2)}`, `${a.length} taxa${scaledNote}`],
       ],
     },
   });

@@ -30,7 +30,7 @@ export function computeForbesAssoc(input: { a: number; b: number; c: number; d: 
       columns: ["Forbes Association Metric", "Value", "Notes"],
       rows: [
         ["Forbes coefficient (F)", forbesF.toFixed(4), "N*a / ((a+b)(a+c))"],
-        ["log2 enrichment", log2Enrich === null ? "-Infinity" : log2Enrich.toFixed(4), "log2(F), undefined if a=0"],
+        ["log2 enrichment", log2Enrich === null ? "n/a" : log2Enrich.toFixed(4), "log2(F), undefined if a=0"],
         ["2x2 Counts (a,b,c,d)", `${a}, ${b}, ${c}, ${d}`, `N = ${n}`],
       ],
     },

@@ -22,10 +22,14 @@ export function computeChordDistance(input: { groupA: number[]; groupB: number[]
     return { ok: false, error: "Provide two equal-length vectors (length >= 2)." };
   }
   if ([...a, ...b].some((v) => !Number.isFinite(v) || v < 0)) return { ok: false, error: "All values must be finite and >= 0." };
-  const normA = Math.hypot(...a); const normB = Math.hypot(...b);
-  if (normA <= 0 || normB <= 0) return { ok: false, error: "Both vectors must be non-zero." };
+  const maxA = a.reduce((m, v) => Math.max(m, v), 0);
+  const maxB = b.reduce((m, v) => Math.max(m, v), 0);
+  if (maxA <= 0 || maxB <= 0) return { ok: false, error: "Both vectors must be non-zero." };
+  let normA2 = 0; let normB2 = 0;
+  for (let i = 0; i < a.length; i++) { const x = a[i] / maxA; const y = b[i] / maxB; normA2 += x * x; normB2 += y * y; }
+  const normA = Math.sqrt(normA2); const normB = Math.sqrt(normB2);
   let dot = 0;
-  for (let i = 0; i < a.length; i++) dot += (a[i] / normA) * (b[i] / normB);
+  for (let i = 0; i < a.length; i++) dot += ((a[i] / maxA) / normA) * ((b[i] / maxB) / normB);
   const cosineSim = Math.max(0, Math.min(1, dot));
   const chordDist = Math.sqrt(Math.max(0, 2 * (1 - cosineSim)));
   return finiteOk({
