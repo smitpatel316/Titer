@@ -34,6 +34,10 @@ export function computeUfhBolusInfusion(input: {
   }
   const bolusUnits = Math.round((weightKg * bolusUnitsKg) / 100) * 100;
   const infusionUnitsHr = Math.round((weightKg * infusionUnitsKgHr) / 50) * 50;
+  // Sweep195: nearest-100/50 rounding must not silently zero a positive dose.
+  if ((bolusUnitsKg > 0 && bolusUnits === 0) || infusionUnitsHr === 0) {
+    return { ok: false, error: "Weight too small for nearest-100/50 unit rounding (dose rounds to 0); use unrounded weight-based dosing." };
+  }
 
   const tableData: TableData = {
     columns: ["UFH VTE Initial Protocol (80/18)", "Value"],
@@ -82,7 +86,15 @@ export function computeUfhAntiXaTitration(input: {
     deltaPerKg = -3;
     action = "Hold 60 min + ↓3 U/kg/hr";
   }
-  const newInfusionUnitsHr = Math.max(0, Math.round((currentRateUnitsHr + deltaPerKg * weightKg) / 50) * 50);
+  const newInfusionUnitsHr = Math.round((currentRateUnitsHr + deltaPerKg * weightKg) / 50) * 50;
+  // Sweep195: do not clamp a decrease to a stopped (0 U/hr) infusion, and do
+  // not let nearest-50 rounding silently erase the protocol adjustment.
+  if (newInfusionUnitsHr <= 0) {
+    return { ok: false, error: "Protocol decrease meets or exceeds the current rate; hold and reassess rather than infusing at 0 U/hr." };
+  }
+  if (deltaPerKg !== 0 && newInfusionUnitsHr === currentRateUnitsHr) {
+    return { ok: false, error: "Nearest-50 rounding erases this anti-Xa adjustment at this weight/rate; adjust by the unrounded delta." };
+  }
 
   const tableData: TableData = {
     columns: ["UFH Anti-Xa Titration", "Value"],
@@ -111,6 +123,9 @@ export function computeLmwhEnoxaparinRenal(input: {
     return { ok: false, error: "Require weight > 0 kg and CrCl > 0 mL/min." };
   }
   const doseMg = Math.round((weightKg * 1) / 10) * 10; // 1 mg/kg rounded to nearest 10 mg
+  if (doseMg === 0) {
+    return { ok: false, error: "Weight too small for nearest-10 mg rounding (dose rounds to 0 mg); use unrounded weight-based dosing." };
+  }
   const interval = crclMlMin < 30 ? "q24h (renal CrCl < 30)" : "q12h (standard)";
 
   const tableData: TableData = {

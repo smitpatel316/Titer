@@ -41,7 +41,7 @@ export interface HarrisBoydResult {
   zStat: number;
   zStar: number;
   zStarStrong: number;
-  sdRatio: number;
+  sdRatio: number | null; // null = infinite (one subgroup constant, the other not)
   recommendPartition: boolean;
   tableData: TableData;
 }
@@ -66,7 +66,7 @@ export function computeClsiC28PartitionHarris(input: {
   const s1 = Math.sqrt(v1);
   const s2 = Math.sqrt(v2);
   const se = Math.sqrt(v1 / n1 + v2 / n2);
-  if (se <= 1e-12) {
+  if (se === 0) { // scale-invariant z: no absolute pivot
     return { ok: false, error: "Both subgroups have zero variance; Harris-Boyd z is undefined." };
   }
   const zStat = Math.abs(m1 - m2) / se;
@@ -74,15 +74,16 @@ export function computeClsiC28PartitionHarris(input: {
   const zStarStrong = 5 * Math.sqrt((n1 + n2) / 240);
   const minS = Math.min(s1, s2);
   const maxS = Math.max(s1, s2);
-  const sdRatio = minS > 1e-12 ? maxS / minS : Number.POSITIVE_INFINITY;
-  const recommendPartition = zStat > zStar || sdRatio > 1.5;
+  // Sweep195: Infinity here made finiteOk reject a valid PARTITION result.
+  const sdRatio = minS > 0 ? maxS / minS : null;
+  const recommendPartition = zStat > zStar || sdRatio === null || sdRatio > 1.5;
 
   const tableData: TableData = {
     columns: ["CLSI C28 Harris-Boyd", "Value", "Decision"],
     rows: [
       ["Subgroup Sizes (n₁ / n₂)", `${n1} / ${n2}`, `N = ${n1 + n2}`],
       ["Harris-Boyd z / z*", `${zStat.toFixed(3)} / ${zStar.toFixed(3)}`, `z*(5) = ${zStarStrong.toFixed(3)}`],
-      ["SD Ratio (max / min)", Number.isFinite(sdRatio) ? sdRatio.toFixed(3) : "∞", "Threshold = 1.50"],
+      ["SD Ratio (max / min)", sdRatio !== null ? sdRatio.toFixed(3) : "∞", "Threshold = 1.50"],
       ["Recommendation", recommendPartition ? "PARTITION" : "COMBINE", recommendPartition ? "Separate intervals" : "Single interval"],
     ],
   };

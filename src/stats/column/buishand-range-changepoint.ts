@@ -33,8 +33,9 @@ function interpCrit(n: number, table: readonly [number, number][]): number {
   return table[table.length - 1][1];
 }
 
-const Q_CRIT_05: readonly [number, number][] = [[10, 1.05], [20, 1.1], [30, 1.12], [40, 1.13], [50, 1.14], [100, 1.17], [1000, 1.22]];
-const Q_CRIT_01: readonly [number, number][] = [[10, 1.29], [20, 1.42], [30, 1.46], [40, 1.49], [50, 1.5], [100, 1.55], [1000, 1.63]];
+// Sweep195: Q95 column (the previous values were the Q90 column, fabricating p<0.05).
+const Q_CRIT_05: readonly [number, number][] = [[10, 1.14], [20, 1.22], [30, 1.24], [40, 1.26], [50, 1.27], [100, 1.29], [1000, 1.36]];
+const Q_CRIT_01: readonly [number, number][] = [[10, 1.29], [20, 1.42], [30, 1.46], [40, 1.5], [50, 1.52], [100, 1.55], [1000, 1.63]];
 const R_CRIT_05: readonly [number, number][] = [[10, 1.28], [20, 1.43], [30, 1.5], [40, 1.53], [50, 1.55], [100, 1.62], [1000, 1.75]];
 const R_CRIT_01: readonly [number, number][] = [[10, 1.38], [20, 1.6], [30, 1.7], [40, 1.74], [50, 1.78], [100, 1.86], [1000, 2.0]];
 
@@ -64,7 +65,7 @@ export function computeBuishandRangeChangepoint(input: {
   const n = values.length;
   const mean = values.reduce((s, v) => s + v, 0) / n;
   const sPop = Math.sqrt(values.reduce((s, v) => s + (v - mean) * (v - mean), 0) / n);
-  if (sPop <= 1e-12) {
+  if (sPop === 0) { // scale-invariant: no absolute pivot
     return { ok: false, error: "Series has zero variance; Buishand range statistic is undefined." };
   }
   let cum = 0;

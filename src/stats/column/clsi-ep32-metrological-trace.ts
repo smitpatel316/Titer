@@ -40,15 +40,21 @@ export function computeClsiEp32MetrologicalTrace(input: {
   if (!Number.isFinite(kFactor) || kFactor <= 0 || !Number.isFinite(maxAllowableUPct) || maxAllowableUPct <= 0) {
     return { ok: false, error: "Coverage factor k and max allowable U% must be > 0." };
   }
-  const sumSq = uCalPct * uCalPct + uBiasPct * uBiasPct + uRwPct * uRwPct;
-  if (sumSq <= 0) {
+  // Sweep195: scale by the largest component so squares neither overflow
+  // (u ~ 1e200) nor underflow to a false "all zero" (u ~ 1e-200).
+  const uMax = Math.max(uCalPct, uBiasPct, uRwPct);
+  if (uMax <= 0) {
     return { ok: false, error: "At least one uncertainty component must be > 0." };
   }
-  const uCombinedPct = Math.sqrt(sumSq);
+  const a = uCalPct / uMax;
+  const b = uBiasPct / uMax;
+  const c = uRwPct / uMax;
+  const sumSq = a * a + b * b + c * c;
+  const uCombinedPct = uMax * Math.sqrt(sumSq);
   const uExpandedPct = kFactor * uCombinedPct;
-  const shareCalPct = ((uCalPct * uCalPct) / sumSq) * 100;
-  const shareBiasPct = ((uBiasPct * uBiasPct) / sumSq) * 100;
-  const shareRwPct = ((uRwPct * uRwPct) / sumSq) * 100;
+  const shareCalPct = ((a * a) / sumSq) * 100;
+  const shareBiasPct = ((b * b) / sumSq) * 100;
+  const shareRwPct = ((c * c) / sumSq) * 100;
   const pass = uExpandedPct <= maxAllowableUPct;
 
   const tableData: TableData = {

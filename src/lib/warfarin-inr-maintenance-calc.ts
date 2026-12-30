@@ -43,9 +43,13 @@ export function computeWarfarinWeeklyAdjPct(input: {
   } else if (measuredInr <= 4.0) {
     pctChange = -12.5;
     guidance = "Hold 0–1 dose, decrease 10–15%";
-  } else {
+  } else if (measuredInr <= 10.0) {
     pctChange = -20;
     guidance = "Hold 1–2 doses, decrease 15–25% & recheck";
+  } else {
+    // Sweep195: INR > 10 is not the same tier as INR 4.1.
+    pctChange = -20;
+    guidance = "Hold warfarin, give oral vitamin K per protocol & urgent recheck (INR > 10)";
   }
   const newWeeklyMg = currentWeeklyMg * (1 + pctChange / 100);
 
@@ -68,6 +72,7 @@ export interface WarfarinSplitResult {
   highDayMg: number;
   highDaysPerWeek: number;
   lowDaysPerWeek: number;
+  totalScheduledMg: number;
   tableData: TableData;
 }
 
@@ -80,12 +85,18 @@ export function computeWarfarinSplitDailyRegimen(input: {
   if (!Number.isFinite(weeklyMg) || weeklyMg <= 0 || !Number.isFinite(tabletStepMg) || tabletStepMg <= 0) {
     return { ok: false, error: "Require weekly dose > 0 mg and tablet step > 0 mg." };
   }
+  // Sweep195: a step larger than the whole weekly dose schedules either
+  // double the dose (one high day) or 0 mg every day.
+  if (tabletStepMg > weeklyMg) {
+    return { ok: false, error: "Tablet step exceeds the weekly dose; use a smaller tablet step." };
+  }
   const avgDailyMg = weeklyMg / 7;
   const lowDayMg = Math.floor(avgDailyMg / tabletStepMg) * tabletStepMg;
   const highDayMg = lowDayMg + tabletStepMg;
   const remainder = weeklyMg - 7 * lowDayMg;
   const highDaysPerWeek = Math.min(7, Math.max(0, Math.round(remainder / tabletStepMg)));
   const lowDaysPerWeek = 7 - highDaysPerWeek;
+  const totalScheduledMg = highDaysPerWeek * highDayMg + lowDaysPerWeek * lowDayMg;
 
   const tableData: TableData = {
     columns: ["Warfarin 7-Day Split Schedule", "Value"],
@@ -93,10 +104,11 @@ export function computeWarfarinSplitDailyRegimen(input: {
       ["Average Daily Dose", `${avgDailyMg.toFixed(2)} mg/day`],
       [`${highDaysPerWeek} days/wk`, `${highDayMg.toFixed(1)} mg`],
       [`${lowDaysPerWeek} days/wk`, `${lowDayMg.toFixed(1)} mg`],
+      ["Scheduled Total", `${totalScheduledMg.toFixed(1)} mg/week (target ${weeklyMg.toFixed(1)})`],
     ],
   };
 
-  return finiteOk({ ok: true, avgDailyMg, lowDayMg, highDayMg, highDaysPerWeek, lowDaysPerWeek, tableData });
+  return finiteOk({ ok: true, avgDailyMg, lowDayMg, highDayMg, highDaysPerWeek, lowDaysPerWeek, totalScheduledMg, tableData });
 }
 
 export interface WarfarinTtrResult {
