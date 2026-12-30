@@ -558,6 +558,10 @@ import { computePowerAucHanleyMcneil } from "../stats/column/power-auc-hanley-mc
 import { computeBaumgartnerWeissSchindler } from "../stats/column/baumgartner-weiss-schindler";
 import { computeCometMigrationIndex, computeCometTailDnaPct, computeOliveTailMoment } from "./comet-assay-dna-damage-calc";
 import { computeDigoxinClearanceMaintenance, computeDigoxinCssPredict, computeDigoxinLoadingDose } from "./digoxin-jelliffe-dosing-calc";
+import { computeEppsSingletonEdf } from "../stats/column/epps-singleton-edf";
+import { computeClsiEp14Commutability } from "../stats/xy/clsi-ep14-commutability";
+import { computeHybridizationWashSsc, computeProbeMeltingTemp, computeProbeSpecificActivity } from "./southern-northern-probe-calc";
+import { computeLithiumMaintenanceDose, computeLithiumSteadyStateCss, computeLithiumZermattenCl } from "./lithium-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2185,6 +2189,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "baumgartner-weiss-schindler": { x: [1.2, 1.8, 2.1, 2.4, 2.9, 3.1], y: [3.5, 4.0, 4.4, 4.9, 5.2, 5.8] },
   "comet-assay-dna-damage": { mode: "comet-tail-dna-pct", headIntensity: 750, tailIntensity: 250 },
   "digoxin-jelliffe-dosing": { mode: "digoxin-loading-dose", ibwKg: 70, crclMlMin: 60 },
+  "epps-singleton-edf": { x: [1, 2, 3, 4, 5, 6, 7, 8], y: [10, 11, 12, 13, 14, 15, 16, 17] },
+  "clsi-ep14-commutability": { pairs: [{ x: 10, y: 10.2 }, { x: 20, y: 19.8 }, { x: 30, y: 30.5 }, { x: 40, y: 39.6 }, { x: 50, y: 50.1 }, { x: 60, y: 60.4 }, { x: 70, y: 69.5 }, { x: 80, y: 80.3 }, { x: 90, y: 89.7 }, { x: 100, y: 100.2 }], xRm: 55, yRm: 55.2 },
+  "southern-northern-probe-calc": { mode: "probe-melting-temp", gcPct: 50, lengthBp: 500 },
+  "lithium-pk-dosing": { mode: "lithium-zermatten-cl", crclMlMin: 80 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3988,6 +3996,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "digoxin-clearance-maintenance") return computeDigoxinClearanceMaintenance(input as never);
         if (mode === "digoxin-css-predict") return computeDigoxinCssPredict(input as never);
         return computeDigoxinLoadingDose(input as never);
+      }
+      case "epps-singleton-edf": return computeEppsSingletonEdf(input as never);
+      case "clsi-ep14-commutability": return computeClsiEp14Commutability(input as never);
+      case "southern-northern-probe-calc": {
+        const mode = modeOf(input, ["probe-melting-temp", "probe-specific-activity", "hybridization-wash-ssc"], "probe-melting-temp");
+        if (mode === "probe-specific-activity") return computeProbeSpecificActivity(input as never);
+        if (mode === "hybridization-wash-ssc") return computeHybridizationWashSsc(input as never);
+        return computeProbeMeltingTemp(input as never);
+      }
+      case "lithium-pk-dosing": {
+        const mode = modeOf(input, ["lithium-zermatten-cl", "lithium-maintenance-dose", "lithium-steady-state-css"], "lithium-zermatten-cl");
+        if (mode === "lithium-maintenance-dose") return computeLithiumMaintenanceDose(input as never);
+        if (mode === "lithium-steady-state-css") return computeLithiumSteadyStateCss(input as never);
+        return computeLithiumZermattenCl(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
