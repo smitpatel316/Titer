@@ -808,6 +808,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/sample-size-icc-precision.ts:parseStrictFinite": "one panel field",
   "src/lib/digestion-trypsin-proteomics-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/pk-renal-dialysis-extract-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/clsi-ep15-verification.ts:parseStrictFinite": "one panel field",
+  "src/stats/multiple/bartlett-box-m-cov.ts:parseGroupedMatrixText": "one pasted panel table/list",
+  "src/lib/immunoprecipitation-bead-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/pk-hepatic-well-stirred-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

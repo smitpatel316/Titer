@@ -350,6 +350,10 @@ import { HotellingT2PairedProfilePanel } from "./hotelling-t2-paired-profile-pan
 import { SampleSizeIccPrecisionPanel } from "./sample-size-icc-precision-panel";
 import { DigestionTrypsinProteomicsDialog } from "./digestion-trypsin-proteomics-dialog";
 import { PkRenalDialysisExtractDialog } from "./pk-renal-dialysis-extract-dialog";
+import { ClsiEp15VerificationPanel } from "./clsi-ep15-verification-panel";
+import { BartlettBoxMCovPanel } from "./bartlett-box-m-cov-panel";
+import { ImmunoprecipitationBeadDialog } from "./immunoprecipitation-bead-dialog";
+import { PkHepaticWellStirredDialog } from "./pk-hepatic-well-stirred-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -874,6 +878,10 @@ export function LabWorkbenchDialog({
         return <HotellingT2PairedProfilePanel onCreateTable={createTable("Hotelling T² Profile")} />;
       case "sample-size-icc-precision":
         return <SampleSizeIccPrecisionPanel onCreateTable={createTable("ICC Sample Size (Bonett)")} />;
+      case "clsi-ep15-verification":
+        return <ClsiEp15VerificationPanel onCreateTable={createTable("CLSI EP15-A3 Verification")} />;
+      case "bartlett-box-m-cov":
+        return <BartlettBoxMCovPanel onCreateTable={createTable("Box's M Covariance")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2254,6 +2262,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pk-renal-dialysis-extract"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Hemodialysis PK")}
+      />
+      <ImmunoprecipitationBeadDialog
+        open={openDialogId === "immunoprecipitation-bead-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("IP Bead & Elution Prep")}
+      />
+      <PkHepaticWellStirredDialog
+        open={openDialogId === "pk-hepatic-well-stirred"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Hepatic Clearance PK")}
       />
     </>
   );

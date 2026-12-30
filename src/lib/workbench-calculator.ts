@@ -510,6 +510,10 @@ import { computeHotellingT2PairedProfile } from "../stats/multiple/hotelling-t2-
 import { computeSampleSizeIccPrecision } from "../stats/column/sample-size-icc-precision";
 import { computeC18StageTipLoad, computeDttIaaAlkylation, computeTrypsinRatioPrep } from "./digestion-trypsin-proteomics-calc";
 import { computeDialysisExtractionCl, computeFractionRemovedHd, computePostHdSupplement } from "./pk-renal-dialysis-extract-calc";
+import { computeClsiEp15Verification } from "../stats/column/clsi-ep15-verification";
+import { computeBartlettBoxMCov } from "../stats/multiple/bartlett-box-m-cov";
+import { computeBeadSlurryCapacity, computeElutionLaemmliPrep, computeLysateInputScale } from "./immunoprecipitation-bead-calc";
+import { computeFirstPassFhFg, computeParallelTubeClh, computeWellStirredClh } from "./pk-hepatic-well-stirred-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2056,6 +2060,15 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "sample-size-icc-precision": { iccTarget: 0.8, kRaters: 3, ciWidth: 0.2, iccNull: 0.5 },
   "digestion-trypsin-proteomics": { mode: "trypsin-ratio-prep", proteinUg: 100 },
   "pk-renal-dialysis-extract": { mode: "dialysis-extraction-cl", bloodFlowMlMin: 300, cArterial: 100, cVenous: 65 },
+  "clsi-ep15-verification": { sRObs: 1.8, sRClaim: 1.5, sWlObs: 2.6, sWlClaim: 2.2, dfR: 20, dfWl: 20 },
+  "bartlett-box-m-cov": {
+    groups: [
+      { name: "A", rows: [[1.0, 2.0], [1.2, 2.3], [0.9, 1.8], [1.1, 2.2], [1.3, 2.5]] },
+      { name: "B", rows: [[2.0, 3.0], [2.4, 3.8], [1.8, 2.7], [2.2, 3.4], [2.5, 4.1]] },
+    ],
+  },
+  "immunoprecipitation-bead-calc": { mode: "bead-slurry-capacity", antibodyUg: 4, capacityUgPerUlBeads: 2, slurryPct: 50 },
+  "pk-hepatic-well-stirred": { mode: "well-stirred-clh", qhMlMinKg: 21, fuBlood: 0.1, clIntMlMinKg: 100 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3688,6 +3701,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "fraction-removed-hd") return computeFractionRemovedHd(input as never);
         if (mode === "post-hd-supplement") return computePostHdSupplement(input as never);
         return computeDialysisExtractionCl(input as never);
+      }
+      case "clsi-ep15-verification": return computeClsiEp15Verification(input as never);
+      case "bartlett-box-m-cov": return computeBartlettBoxMCov(input as never);
+      case "immunoprecipitation-bead-calc": {
+        const mode = modeOf(input, ["bead-slurry-capacity", "lysate-input-scale", "elution-laemmli-prep"], "bead-slurry-capacity");
+        if (mode === "lysate-input-scale") return computeLysateInputScale(input as never);
+        if (mode === "elution-laemmli-prep") return computeElutionLaemmliPrep(input as never);
+        return computeBeadSlurryCapacity(input as never);
+      }
+      case "pk-hepatic-well-stirred": {
+        const mode = modeOf(input, ["well-stirred-clh", "parallel-tube-clh", "first-pass-fh-fg"], "well-stirred-clh");
+        if (mode === "parallel-tube-clh") return computeParallelTubeClh(input as never);
+        if (mode === "first-pass-fh-fg") return computeFirstPassFhFg(input as never);
+        return computeWellStirredClh(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
