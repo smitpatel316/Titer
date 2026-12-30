@@ -4306,6 +4306,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Theophylline loading dose, smoker-adjusted IV infusion rate, and aminophylline salt conversion (S=0.8).",
     keywords: ["theophylline", "aminophylline", "loading", "infusion", "salt", "smoker", "pk", "tdm"],
   },
+  {
+    id: "power-kappa-donner",
+    title: "Cantor/Donner Kappa Sample Size",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Binary two-rater Cohen kappa sample size planning for H0: kappa0 vs H1: kappa1 given prevalence.",
+    keywords: ["kappa", "donner", "cantor", "cohen", "sample size", "power", "agreement", "inter-rater"],
+  },
+  {
+    id: "clsi-ep10-prelim-eval",
+    title: "CLSI EP10 Prelim Evaluation",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Preliminary quantitative evaluation on 10-position M-H-L-M-M-L-L-H-H-M runs for bias, carryover, drift, and sr.",
+    keywords: ["clsi", "ep10", "preliminary", "carryover", "drift", "repeatability", "bias", "method"],
+  },
+  {
+    id: "isothermal-lamp-primer-mix",
+    title: "Isothermal LAMP Primer & Bst Setup",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "6-primer 10x LAMP mastermix, 2x Bst reaction setup with overage, and colorimetric LOD dilution factor.",
+    keywords: ["lamp", "isothermal", "bst", "fip", "bip", "primer", "mastermix", "lod", "colorimetric"],
+  },
+  {
+    id: "methotrexate-leucovorin-pk",
+    title: "HDMTX Kinetics & Leucovorin Rescue",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "High-dose methotrexate elimination half-life, 24/48/72 hr nomogram risk tier, and stratified leucovorin rescue dose.",
+    keywords: ["methotrexate", "hdmtx", "leucovorin", "rescue", "nomogram", "half-life", "pk", "oncology"],
+  },
 ];
 
 export function searchWorkbenchTools(
