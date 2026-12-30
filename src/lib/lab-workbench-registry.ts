@@ -5567,7 +5567,7 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     title: "Jackknife-1 Richness Estimator",
     category: "Clinical & Method Comparison",
     kind: "panel",
-    description: "First-order Jackknife richness estimator S_obs + f1·(k-1)/k with SE and completeness %.",
+    description: "First-order Jackknife richness estimator S_obs + Q1·(k-1)/k with completeness % (SE needs per-sample uniques).",
     keywords: ["jackknife", "richness", "uniques", "completeness", "estimator", "qc"],
   },
   {

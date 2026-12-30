@@ -14,6 +14,7 @@ export function computeRifaxRegimen(input: { indication?: "td" | "ibs_d" | "he" 
 
 export function computeRifaxCourseTabs(input: { indication?: "td" | "ibs_d" | "he"; days?: number }): Result<{ tablets: number; tableData: TableData }> {
   const ind = input?.indication ?? "ibs_d";
+  if (ind !== "td" && ind !== "ibs_d" && ind !== "he") return { ok: false, error: `Unknown indication "${String(ind)}".` };
   const defaultDays = ind === "td" ? 3 : ind === "ibs_d" ? 14 : 30;
   const d = input?.days ?? defaultDays;
   if (!Number.isFinite(d) || !Number.isInteger(d) || d < 1) return { ok: false, error: "Days must be a positive integer." };

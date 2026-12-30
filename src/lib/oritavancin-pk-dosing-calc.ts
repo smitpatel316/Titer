@@ -17,6 +17,7 @@ export function computeOritaRegimen(input: { product?: "orbactiv" | "kimyrsa" })
 
 export function computeOritaInfusion(input: { bagMl?: number; hours?: number; product?: "orbactiv" | "kimyrsa" }): Result<{ rateMlHr: number; diluentWarning: string; tableData: TableData }> {
   const p = input?.product ?? "orbactiv";
+  if (p !== "orbactiv" && p !== "kimyrsa") return { ok: false, error: `Unknown product "${String(p)}".` };
   const bag = input?.bagMl ?? (p === "kimyrsa" ? 250 : 1000);
   const hrs = input?.hours ?? (p === "kimyrsa" ? 1 : 3);
   if (![bag, hrs].every(Number.isFinite) || bag <= 0 || hrs <= 0) return { ok: false, error: "Require bagMl > 0 and hours > 0." };

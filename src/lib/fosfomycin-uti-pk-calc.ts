@@ -12,15 +12,24 @@ export function computeFosfoRegimen(input: { regimen?: "oral_single" | "oral_com
   return { ok: false, error: `Unknown regimen "${String(r)}".` };
 }
 
-export function computeFosfoRenalGate(input: { crclMlMin: number }): Result<{ ivIntervalHr: number | null; status: string; tableData: TableData }> {
+export function computeFosfoRenalGate(input: { crclMlMin: number }): Result<{ ivIntervalHr: number | null; dailyDosePct: number; dailyDoseG: number; status: string; tableData: TableData }> {
   const c = input?.crclMlMin;
   if (!Number.isFinite(c) || c < 0) return { ok: false, error: "CrCl must be finite and >= 0." };
-  let ivIntervalHr: number | null = null; let status = "HD/specialist (<10 mL/min)";
-  if (c > 40) { ivIntervalHr = 8; status = "4 g IV q8h (CrCl >40)"; }
-  else if (c >= 30) { ivIntervalHr = 12; status = "4 g IV q12h (CrCl 30–40)"; }
-  else if (c >= 20) { ivIntervalHr = 16; status = "4 g IV q16h (CrCl 20–29)"; }
-  else if (c >= 10) { ivIntervalHr = 24; status = "4 g IV q24h (CrCl 10–19)"; }
-  return finiteOk({ ok: true, ivIntervalHr, status, tableData: { columns: ["Fosfomycin IV Renal Gate", "Recommendation"], rows: [[`CrCl ${c.toFixed(0)} mL/min`, status]] } });
+  // IV fosfomycin SmPC: renal adjustment is a percentage of the normal
+  // daily dose in divided doses (base here 12 g/day = 4 g q8h), not
+  // keeping 4 g and stretching the interval. No adjustment at CrCl >= 40.
+  let dailyDosePct = 20; let divided = "1–2 divided doses";
+  if (c >= 40) { dailyDosePct = 100; divided = "2–3 divided doses"; }
+  else if (c >= 30) { dailyDosePct = 70; divided = "2–3 divided doses"; }
+  else if (c >= 20) { dailyDosePct = 60; divided = "2–3 divided doses"; }
+  else if (c >= 10) { dailyDosePct = 40; divided = "2–3 divided doses"; }
+  const dailyDoseG = (12 * dailyDosePct) / 100;
+  const ivIntervalHr: number | null = dailyDosePct === 100 ? 8 : null;
+  const status = `${dailyDosePct}% of daily dose (${dailyDoseG.toFixed(1)} g/day in ${divided})` +
+    (c < 10 ? "; on chronic HD give 2 g after each session" : "");
+  const rows: string[][] = [[`CrCl ${c.toFixed(0)} mL/min`, status]];
+  if (dailyDosePct < 100) rows.push(["Loading dose", "Double the first (maintenance) dose, max 8 g"]);
+  return finiteOk({ ok: true, ivIntervalHr, dailyDosePct, dailyDoseG, status, tableData: { columns: ["Fosfomycin IV Renal Gate", "Recommendation"], rows } });
 }
 
 export function computeFosfoUrineMic(input: { urinePeakMgL?: number; micMgL?: number }): Result<{ ratio: number; tableData: TableData }> {

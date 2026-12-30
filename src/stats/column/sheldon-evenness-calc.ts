@@ -26,9 +26,11 @@ export function computeSheldonEvenness(input: { abundances: number[] }): Result<
   const pos = arr.filter((v) => v > 0);
   const sObs = pos.length;
   if (sObs < 2) return { ok: false, error: "Require at least 2 strictly positive taxa." };
-  const total = pos.reduce((s, v) => s + v, 0);
+  const scale = Math.max(...pos);
+  const scaled = pos.map((v) => v / scale);
+  const total = scaled.reduce((s, v) => s + v, 0);
   let shannonH = 0; let simpsonD = 0;
-  for (const v of pos) { const p = v / total; shannonH -= p * Math.log(p); simpsonD += p * p; }
+  for (const v of scaled) { const p = v / total; shannonH -= p * Math.log(p); simpsonD += p * p; }
   const hillN1 = Math.exp(shannonH);
   const hillN2 = 1 / simpsonD;
   const sheldonE = hillN1 / sObs;

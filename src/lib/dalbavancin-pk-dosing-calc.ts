@@ -11,12 +11,13 @@ export function computeDalbaRegimen(input: { regimen?: "single_dose" | "two_dose
   return { ok: false, error: `Unknown regimen "${String(r)}".` };
 }
 
-export function computeDalbaRenalGate(input: { crclMlMin: number }): Result<{ adjustedSingleMg: number; status: string; tableData: TableData }> {
+export function computeDalbaRenalGate(input: { crclMlMin: number; onHemodialysis?: boolean }): Result<{ adjustedSingleMg: number; status: string; tableData: TableData }> {
   const c = input?.crclMlMin;
   if (!Number.isFinite(c) || c < 0) return { ok: false, error: "CrCl must be finite and >= 0." };
-  const reduce = c < 30;
+  if (input?.onHemodialysis !== undefined && typeof input.onHemodialysis !== "boolean") return { ok: false, error: "onHemodialysis must be a boolean." };
+  const reduce = c < 30 && !input?.onHemodialysis;
   const adjustedSingleMg = reduce ? 1125 : 1500;
-  const status = reduce ? "Reduce: 1125 mg × 1 (or 750+375 mg) if not on regular HD" : "Standard: 1500 mg × 1 (or 1000+500 mg)";
+  const status = reduce ? "Reduce: 1125 mg × 1 (or 750+375 mg); no reduction if on regular HD (pass onHemodialysis)" : "Standard: 1500 mg × 1 (or 1000+500 mg)";
   return finiteOk({ ok: true, adjustedSingleMg, status, tableData: { columns: ["Dalbavancin Renal Gate", "Recommendation"], rows: [[`CrCl ${c.toFixed(0)} mL/min`, status]] } });
 }
 
