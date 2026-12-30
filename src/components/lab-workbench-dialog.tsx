@@ -322,6 +322,22 @@ import { PartialCorrPanel } from "./partial-corr-panel";
 import { AnnexinQuadrantsPanel } from "./annexin-quadrants-panel";
 import { RumackMatthewDialog } from "./rumack-matthew-dialog";
 import { Abcd2HasBledCapriniDialog } from "./abcd2-hasbled-caprini-dialog";
+import { PointBiserialPanel } from "./point-biserial-panel";
+import { A260PurityPanel } from "./a260-purity-panel";
+import { QtcBandsDialog } from "./qtc-bands-dialog";
+import { QsofaSirsDialog } from "./qsofa-sirs-dialog";
+import { EtaOmegaPanel } from "./eta-omega-panel";
+import { PcrMasterMixPanel } from "./pcr-master-mix-panel";
+import { OpioidMmeDialog } from "./opioid-mme-dialog";
+import { CharlsonDialog } from "./charlson-dialog";
+import { CohenHPanel } from "./cohen-h-panel";
+import { TransformEfficiencyPanel } from "./transform-efficiency-panel";
+import { StatinIntensityDialog } from "./statin-intensity-dialog";
+import { MmseMocaDialog } from "./mmse-moca-dialog";
+import { NntArrPanel } from "./nnt-arr-panel";
+import { GlucoseLactatePanel } from "./glucose-lactate-panel";
+import { BenzoEquivDialog } from "./benzo-equiv-dialog";
+import { BarthelAdlDialog } from "./barthel-adl-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -818,6 +834,22 @@ export function LabWorkbenchDialog({
         return <PartialCorrPanel onCreateTable={createTable("Partial Correlation")} />;
       case "annexin-v-apoptosis-quadrants":
         return <AnnexinQuadrantsPanel onCreateTable={createTable("Annexin V Apoptosis")} />;
+      case "point-biserial-correlation":
+        return <PointBiserialPanel onCreateTable={createTable("Point-Biserial Correlation")} />;
+      case "a260-purity-ratios":
+        return <A260PurityPanel onCreateTable={createTable("A260 Purity Ratios")} />;
+      case "eta-omega-squared":
+        return <EtaOmegaPanel onCreateTable={createTable("Eta / Omega Squared")} />;
+      case "pcr-master-mix":
+        return <PcrMasterMixPanel onCreateTable={createTable("PCR Master Mix")} />;
+      case "cohen-h-proportions":
+        return <CohenHPanel onCreateTable={createTable("Cohen h (Proportions)")} />;
+      case "bacterial-transformation-efficiency":
+        return <TransformEfficiencyPanel onCreateTable={createTable("Transformation Efficiency")} />;
+      case "nnt-arr":
+        return <NntArrPanel onCreateTable={createTable("NNT from Event Rates")} />;
+      case "glucose-lactate-flux":
+        return <GlucoseLactatePanel onCreateTable={createTable("Glucose-Lactate Flux")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2128,6 +2160,46 @@ export function LabWorkbenchDialog({
         open={openDialogId === "abcd2-hasbled-caprini"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("ABCD2 / HAS-BLED / Caprini")}
+      />
+      <QtcBandsDialog
+        open={openDialogId === "qtc-correction-bands"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("QTc Bands")}
+      />
+      <QsofaSirsDialog
+        open={openDialogId === "qsofa-sirs-sepsis"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("qSOFA / SIRS / SOFA")}
+      />
+      <OpioidMmeDialog
+        open={openDialogId === "opioid-mme-bands"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Opioid MME Bands")}
+      />
+      <CharlsonDialog
+        open={openDialogId === "charlson-comorbidity"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Charlson Comorbidity")}
+      />
+      <StatinIntensityDialog
+        open={openDialogId === "statin-intensity-bands"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Statin Intensity Bands")}
+      />
+      <MmseMocaDialog
+        open={openDialogId === "mmse-moca-cognitive"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("MMSE / MoCA / Mini-Cog")}
+      />
+      <BenzoEquivDialog
+        open={openDialogId === "benzodiazepine-equivalents"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Benzodiazepine Equivalents")}
+      />
+      <BarthelAdlDialog
+        open={openDialogId === "barthel-adl-bands"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Barthel / Katz / Lawton ADL")}
       />
     </>
   );

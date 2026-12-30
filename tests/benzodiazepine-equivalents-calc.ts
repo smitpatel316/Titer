@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeAlprazolamDiazepamEquiv, computeClonazepamDiazepamEquiv, computeLorazepamDiazepamEquiv } from "../src/lib/benzodiazepine-equivalents-calc";
+const a = computeAlprazolamDiazepamEquiv({ mgPerDay: 1 });
+assert.ok(a.ok && a.value === 20);
+const b = computeClonazepamDiazepamEquiv({ mgPerDay: 0.5 });
+assert.ok(b.ok && b.value === 10);
+const c = computeLorazepamDiazepamEquiv({ mgPerDay: 2 });
+assert.ok(c.ok && c.value === 20);
+assert.ok(!computeAlprazolamDiazepamEquiv({ mgPerDay: -1 }).ok);
+console.log("1/1 benzodiazepine-equivalents-calc tests passed.");

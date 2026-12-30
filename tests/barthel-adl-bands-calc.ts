@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeBarthel, computeKatzAdl, computeLawtonIadl } from "../src/lib/barthel-adl-bands-calc";
+const a = computeBarthel({ score: 60 });
+assert.ok(a.ok && a.band.startsWith("moderate"));
+const b = computeKatzAdl({ score: 6 });
+assert.ok(b.ok && b.band.startsWith("full"));
+const c = computeLawtonIadl({ score: 4 });
+assert.ok(c.ok && c.band.includes("most"));
+assert.ok(!computeBarthel({ score: 101 }).ok);
+console.log("1/1 barthel-adl-bands-calc tests passed.");

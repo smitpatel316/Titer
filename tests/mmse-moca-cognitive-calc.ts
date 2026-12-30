@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeMmse, computeMoca, computeMiniCog } from "../src/lib/mmse-moca-cognitive-calc";
+const a = computeMmse({ score: 22 });
+assert.ok(a.ok && a.band.startsWith("mild"));
+const b = computeMoca({ score: 27 });
+assert.ok(b.ok && b.band.startsWith("within"));
+const c = computeMiniCog({ score: 2 });
+assert.ok(c.ok && c.band.startsWith("positive"));
+assert.ok(!computeMmse({ score: 31 }).ok);
+console.log("1/1 mmse-moca-cognitive-calc tests passed.");

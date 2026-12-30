@@ -11,10 +11,14 @@ const nonNeg = (v: number) => Number.isFinite(v) && v >= 0;
 export interface IsoResult { isoClass: number; band: string; tableData: TableData }
 function isoFromLimits(v: number, limits: [number, number][], sizeLabel: string, title: string): Result<IsoResult> {
   if (!nonNeg(v)) return { ok: false, error: "Particle concentration must be non-negative (per m3)." };
-  for (const [cls, limit] of limits) {
-    if (v <= limit) return { ok: true, isoClass: cls, band: `ISO ${cls}`, tableData: {
+  for (let i = 0; i < limits.length; i++) {
+    const [cls, limit] = limits[i];
+    // Sweep192: the table starts at ISO 3 (0.5 um) / ISO 5 (5 um), so a
+    // count under the first limit may be a cleaner class than tabulated.
+    const label = i === 0 ? `ISO ${cls} or cleaner` : `ISO ${cls}`;
+    if (v <= limit) return { ok: true, isoClass: cls, band: label, tableData: {
       columns: [title, "Value"],
-      rows: [["Classification", `ISO ${cls}`],
+      rows: [["Classification", label],
         [`Limit at ${sizeLabel}`, `${limit} particles/m3`],
         ["Assumptions", "ISO 14644-1 maximum concentrations; at-rest/in-operation state per your SOP"]] } };
   }

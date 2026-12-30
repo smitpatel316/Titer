@@ -53,7 +53,8 @@ export function computeMutualInformation(input: { counts: number[][] }): Result<
   }
   if (miBits < 0 && miBits > -1e-12) miBits = 0;
   const denom = Math.sqrt(entropyRowBits * entropyColBits);
-  const normalizedMi = denom > 0 ? miBits / denom : 0;
+  // Sweep192: clamp float dust so normalized MI never displays above 1.
+  const normalizedMi = denom > 0 ? Math.min(1, Math.max(0, miBits / denom)) : 0;
   if (![total, miBits, normalizedMi].every(Number.isFinite))
     return { ok: false, error: "Result is not finite; check magnitudes." };
   return { ok: true, total, miBits, entropyRowBits, entropyColBits, normalizedMi, tableData: {
