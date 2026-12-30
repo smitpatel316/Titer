@@ -5202,6 +5202,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Glycopeptide loading dose, trough target/toxicity check, and CrCl dosing interval.",
     keywords: ["teicoplanin", "glycopeptide", "trough", "loading", "renal", "pk"],
   },
+  {
+    id: "alpha-divergence-discrete",
+    title: "Amari Alpha-Divergence",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Amari α-divergence D_α(P‖Q) with exact KL, reverse-KL, Hellinger², and Pearson χ² limits plus Bhattacharyya coefficient.",
+    keywords: ["alpha", "amari", "divergence", "hellinger", "kl", "bhattacharyya", "discrete"],
+  },
+  {
+    id: "chao1-richness-estimator",
+    title: "Chao1 Richness Estimator",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Bias-corrected Chao1 asymptotic richness estimator from taxon counts with singletons, doubletons, SE, and completeness %.",
+    keywords: ["chao1", "richness", "singletons", "doubletons", "completeness", "qc", "microbiome"],
+  },
+  {
+    id: "slam-seq-t2c-calc",
+    title: "SLAM-seq T>C Kinetics",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "SLAM-seq 4sU labeling dilution, IAA alkylation stoichiometry, and T>C conversion RNA half-life.",
+    keywords: ["slam", "4su", "iaa", "alkylation", "halflife", "t2c", "nascent"],
+  },
+  {
+    id: "micafungin-pk-dosing",
+    title: "Micafungin PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Echinocandin adult/pediatric indication dosing, infusion pump rate, and AUC24/MIC target check.",
+    keywords: ["micafungin", "echinocandin", "antifungal", "auc", "mic", "infusion", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

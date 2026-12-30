@@ -518,6 +518,10 @@ import { TsallisEntropyDiscretePanel } from "./tsallis-entropy-discrete-panel";
 import { JeffreysDivergenceCalcPanel } from "./jeffreys-divergence-calc-panel";
 import { TtSeqNascentDialog } from "./tt-seq-nascent-dialog";
 import { TeicoplaninTroughPkDialog } from "./teicoplanin-trough-pk-dialog";
+import { AlphaDivergenceDiscretePanel } from "./alpha-divergence-discrete-panel";
+import { Chao1RichnessEstimatorPanel } from "./chao1-richness-estimator-panel";
+import { SlamSeqT2cDialog } from "./slam-seq-t2c-dialog";
+import { MicafunginPkDosingDialog } from "./micafungin-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1210,6 +1214,10 @@ export function LabWorkbenchDialog({
         return <TsallisEntropyDiscretePanel onCreateTable={createTable("Tsallis Entropy")} />;
       case "jeffreys-divergence-calc":
         return <JeffreysDivergenceCalcPanel onCreateTable={createTable("Jeffreys PSI")} />;
+      case "alpha-divergence-discrete":
+        return <AlphaDivergenceDiscretePanel onCreateTable={createTable("Alpha Divergence")} />;
+      case "chao1-richness-estimator":
+        return <Chao1RichnessEstimatorPanel onCreateTable={createTable("Chao1 Richness")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3010,6 +3018,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "teicoplanin-trough-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Teicoplanin PK")}
+      />
+      <SlamSeqT2cDialog
+        open={openDialogId === "slam-seq-t2c-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("SLAM-seq T>C")}
+      />
+      <MicafunginPkDosingDialog
+        open={openDialogId === "micafungin-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Micafungin PK")}
       />
     </>
   );
