@@ -5106,6 +5106,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Monobactam fT > MIC %, CrCl renal dosing band, and reconstitution/infusion rate.",
     keywords: ["aztreonam", "monobactam", "pkpd", "mic", "renal", "infusion"],
   },
+  {
+    id: "cochran-armitage-exact",
+    title: "Cochran–Armitage Trend",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Linear trend test across ordered 2×k contingency tables with Z, χ², and p-value.",
+    keywords: ["cochran", "armitage", "trend", "ordered", "table", "binomial"],
+  },
+  {
+    id: "chi-square-divergence",
+    title: "Chi-Square Divergence",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Pearson χ², Neyman χ², and symmetric triangular discrimination between distributions.",
+    keywords: ["chisquare", "pearson", "neyman", "triangular", "divergence", "distribution"],
+  },
+  {
+    id: "chrip-seq-rna-chromatin",
+    title: "ChIRP-seq RNA-Chromatin",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "ChIRP probe tiling pools, even/odd peak Jaccard QC, and glutaraldehyde crosslink mix.",
+    keywords: ["chirp", "lncrna", "chromatin", "probe", "even", "odd", "jaccard"],
+  },
+  {
+    id: "ertapenem-renal-pkpd",
+    title: "Ertapenem Renal PK/PD",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Carbapenem fT > MIC %, CrCl dosing band, and albumin-adjusted free fraction.",
+    keywords: ["ertapenem", "carbapenem", "pkpd", "mic", "renal", "albumin"],
+  },
 ];
 
 export function searchWorkbenchTools(

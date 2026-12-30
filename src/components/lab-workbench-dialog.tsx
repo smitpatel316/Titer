@@ -506,6 +506,10 @@ import { KullbackLeiblerDiscretePanel } from "./kullback-leibler-discrete-panel"
 import { MmdRbfTwoSamplePanel } from "./mmd-rbf-two-sample-panel";
 import { BrduSeqReplicationDialog } from "./brdu-seq-replication-dialog";
 import { AztreonamRenalPkpdDialog } from "./aztreonam-renal-pkpd-dialog";
+import { CochranArmitageExactPanel } from "./cochran-armitage-exact-panel";
+import { ChiSquareDivergencePanel } from "./chi-square-divergence-panel";
+import { ChripSeqRnaChromatinDialog } from "./chrip-seq-rna-chromatin-dialog";
+import { ErtapenemRenalPkpdDialog } from "./ertapenem-renal-pkpd-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1186,6 +1190,10 @@ export function LabWorkbenchDialog({
         return <KullbackLeiblerDiscretePanel onCreateTable={createTable("KL Divergence")} />;
       case "mmd-rbf-two-sample":
         return <MmdRbfTwoSamplePanel onCreateTable={createTable("RBF MMD")} />;
+      case "cochran-armitage-exact":
+        return <CochranArmitageExactPanel onCreateTable={createTable("Cochran-Armitage")} />;
+      case "chi-square-divergence":
+        return <ChiSquareDivergencePanel onCreateTable={createTable("Chi-Sq Divergence")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2956,6 +2964,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "aztreonam-renal-pkpd"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Aztreonam PK")}
+      />
+      <ChripSeqRnaChromatinDialog
+        open={openDialogId === "chrip-seq-rna-chromatin"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ChIRP-seq")}
+      />
+      <ErtapenemRenalPkpdDialog
+        open={openDialogId === "ertapenem-renal-pkpd"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Ertapenem PK")}
       />
     </>
   );

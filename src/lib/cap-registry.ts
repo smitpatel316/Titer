@@ -964,6 +964,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/mmd-rbf-two-sample.ts:parseMmdRbfText": "one pasted panel table/list",
   "src/lib/brdu-seq-replication-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/aztreonam-renal-pkpd-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/cochran-armitage-exact.ts:parseCochranArmitageText": "one pasted panel table/list",
+  "src/stats/column/chi-square-divergence.ts:parseChiSqDivText": "one pasted panel table/list",
+  "src/lib/chrip-seq-rna-chromatin-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/ertapenem-renal-pkpd-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
