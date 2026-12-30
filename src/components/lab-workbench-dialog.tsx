@@ -614,6 +614,10 @@ import { SteinhausSimCalcPanel } from "./steinhaus-sim-calc-panel";
 import { PattenEvennessCalcPanel } from "./patten-evenness-calc-panel";
 import { F5uSeqDialog } from "./f5u-seq-dialog";
 import { PretomanidPkDosingDialog } from "./pretomanid-pk-dosing-dialog";
+import { ChordDistanceCalcPanel } from "./chord-distance-calc-panel";
+import { RuzickaSimCalcPanel } from "./ruzicka-sim-calc-panel";
+import { TapsSeq5mcDialog } from "./taps-seq-5mc-dialog";
+import { ClofaziminePkDosingDialog } from "./clofazimine-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1402,6 +1406,10 @@ export function LabWorkbenchDialog({
         return <SteinhausSimCalcPanel onCreateTable={createTable("Steinhaus Sim")} />;
       case "patten-evenness-calc":
         return <PattenEvennessCalcPanel onCreateTable={createTable("Patten Evenness")} />;
+      case "chord-distance-calc":
+        return <ChordDistanceCalcPanel onCreateTable={createTable("Chord Distance")} />;
+      case "ruzicka-sim-calc":
+        return <RuzickaSimCalcPanel onCreateTable={createTable("Ruzicka Sim")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3442,6 +3450,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pretomanid-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Pretomanid PK")}
+      />
+      <TapsSeq5mcDialog
+        open={openDialogId === "taps-seq-5mc-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("TAPS-seq 5mC")}
+      />
+      <ClofaziminePkDosingDialog
+        open={openDialogId === "clofazimine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Clofazimine PK")}
       />
     </>
   );

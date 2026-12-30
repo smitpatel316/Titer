@@ -774,6 +774,10 @@ import { computeSteinhausSim } from "../stats/column/steinhaus-sim-calc";
 import { computePattenEvenness } from "../stats/column/patten-evenness-calc";
 import { computeF5uLabelMix, computeF5uEnrichRatio, computeF5uBgQc } from "./f5u-seq-calc";
 import { computePretoRegimen, computePretoCourseTabs, computePretoAltGate } from "./pretomanid-pk-dosing-calc";
+import { computeChordDistance } from "../stats/column/chord-distance-calc";
+import { computeRuzickaSim } from "../stats/column/ruzicka-sim-calc";
+import { computeTapsBoraneMix, computeTapsCtRate, computeTapsSpikeQc } from "./taps-seq-5mc-calc";
+import { computeClofaRegimen, computeClofaCourseCaps, computeClofaQtcfGate } from "./clofazimine-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2628,6 +2632,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "patten-evenness-calc": { counts: [10, 10, 10, 10] },
   "f5u-seq-calc": { mode: "f5u-label-mix", nSamples: 4 },
   "pretomanid-pk-dosing": { mode: "preto-regimen", regimen: "bpal" },
+  "chord-distance-calc": { groupA: [10, 20, 30], groupB: [10, 20, 30] },
+  "ruzicka-sim-calc": { groupA: [10, 20, 30], groupB: [10, 20, 30] },
+  "taps-seq-5mc-calc": { mode: "taps-borane-mix", nSamples: 4 },
+  "clofazimine-pk-dosing": { mode: "clofa-regimen", indication: "mdr_tb" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5187,6 +5195,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "preto-course-tabs") return computePretoCourseTabs(input as never);
         if (mode === "preto-alt-gate") return computePretoAltGate(input as never);
         return computePretoRegimen(input as never);
+      }
+      case "chord-distance-calc": return computeChordDistance(input as never);
+      case "ruzicka-sim-calc": return computeRuzickaSim(input as never);
+      case "taps-seq-5mc-calc": {
+        const mode = modeOf(input, ["taps-borane-mix", "taps-ct-rate", "taps-spike-qc"], "taps-borane-mix");
+        if (mode === "taps-ct-rate") return computeTapsCtRate(input as never);
+        if (mode === "taps-spike-qc") return computeTapsSpikeQc(input as never);
+        return computeTapsBoraneMix(input as never);
+      }
+      case "clofazimine-pk-dosing": {
+        const mode = modeOf(input, ["clofa-regimen", "clofa-course-caps", "clofa-qtcf-gate"], "clofa-regimen");
+        if (mode === "clofa-course-caps") return computeClofaCourseCaps(input as never);
+        if (mode === "clofa-qtcf-gate") return computeClofaQtcfGate(input as never);
+        return computeClofaRegimen(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

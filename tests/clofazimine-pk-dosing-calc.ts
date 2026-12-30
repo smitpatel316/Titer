@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeClofaCourseCaps, computeClofaQtcfGate, computeClofaRegimen } from "../src/lib/clofazimine-pk-dosing-calc";
+const r = computeClofaRegimen({ indication: "mdr_tb" });
+assert.equal(r.ok, true); assert.equal(r.dailyMg, 100);
+const c = computeClofaCourseCaps({ days: 30, dailyMg: 100 });
+assert.equal(c.ok, true); assert.equal(c.capsules50, 60);
+const q = computeClofaQtcfGate({ qtcfMs: 505 });
+assert.equal(q.ok, true); assert.equal(q.safe, false);
+assert.equal(computeClofaQtcfGate({ qtcfMs: 100 }).ok, false);
+console.log("ok   clofazimine-pk-dosing-calc tests passed");
