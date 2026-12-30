@@ -1088,6 +1088,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/jaccard-beta-turn.ts:parseJaccardBetaText": "one pasted panel table/list",
   "src/lib/bis-seq-methyl-qc-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/prothionamide-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/horn-overlap-index.ts:parseHornText": "one pasted panel table/list",
+  "src/stats/column/soergel-distance-calc.ts:parseSoergelText": "one pasted panel table/list",
+  "src/lib/dip-seq-5hmc-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/terizidone-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

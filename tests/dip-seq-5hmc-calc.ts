@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeDipBgQc, computeDipEnrichRatio, computeDipLabelMix } from "../src/lib/dip-seq-5hmc-calc";
+const m = computeDipLabelMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 220) < 1e-9);
+const r = computeDipEnrichRatio({ ipPct: 15, inputPct: 1.5 });
+assert.equal(r.ok, true); assert.ok(Math.abs(r.ratio - 10) < 1e-9);
+const q = computeDipBgQc({ bgPct: 0.3 });
+assert.equal(q.ok, true); assert.ok(q.status.startsWith("PASS"));
+assert.equal(computeDipBgQc({ bgPct: 120 }).ok, false);
+console.log("ok   dip-seq-5hmc-calc tests passed");

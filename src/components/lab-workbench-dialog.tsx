@@ -630,6 +630,10 @@ import { RaoQuadraticEntropyPanel } from "./rao-quadratic-entropy-panel";
 import { JaccardBetaTurnPanel } from "./jaccard-beta-turn-panel";
 import { BisSeqMethylQcDialog } from "./bis-seq-methyl-qc-dialog";
 import { ProthionamidePkDosingDialog } from "./prothionamide-pk-dosing-dialog";
+import { HornOverlapIndexPanel } from "./horn-overlap-index-panel";
+import { SoergelDistanceCalcPanel } from "./soergel-distance-calc-panel";
+import { DipSeq5hmcDialog } from "./dip-seq-5hmc-dialog";
+import { TerizidonePkDosingDialog } from "./terizidone-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1434,6 +1438,10 @@ export function LabWorkbenchDialog({
         return <RaoQuadraticEntropyPanel onCreateTable={createTable("Rao Entropy")} />;
       case "jaccard-beta-turn":
         return <JaccardBetaTurnPanel onCreateTable={createTable("Jaccard Beta")} />;
+      case "horn-overlap-index":
+        return <HornOverlapIndexPanel onCreateTable={createTable("Horn Overlap")} />;
+      case "soergel-distance-calc":
+        return <SoergelDistanceCalcPanel onCreateTable={createTable("Soergel Distance")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3514,6 +3522,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "prothionamide-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Prothionamide PK")}
+      />
+      <DipSeq5hmcDialog
+        open={openDialogId === "dip-seq-5hmc-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("5hmC Pull-Down")}
+      />
+      <TerizidonePkDosingDialog
+        open={openDialogId === "terizidone-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Terizidone PK")}
       />
     </>
   );

@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeHornOverlap, parseHornText } from "../src/stats/column/horn-overlap-index";
+assert.equal(parseHornText("10 20 30\n10 20 30").ok, true);
+const eq = computeHornOverlap({ groupA: [10, 20, 30], groupB: [20, 40, 60] });
+assert.equal(eq.ok, true); assert.ok(Math.abs(eq.hornR0 - 1) < 1e-12); assert.ok(eq.jsDivergence < 1e-12);
+const d = computeHornOverlap({ groupA: [1, 0], groupB: [0, 1] });
+assert.equal(d.ok, true); assert.ok(Math.abs(d.hornR0) < 1e-12); assert.ok(Math.abs(d.jsDivergence - Math.LN2) < 1e-12);
+const sc = computeHornOverlap({ groupA: [1e307, 1e307], groupB: [1e307, 1e307] });
+assert.equal(sc.ok, true); assert.ok(Math.abs(sc.hornR0 - 1) < 1e-12);
+assert.equal(computeHornOverlap({ groupA: [0, 0], groupB: [1, 2] }).ok, false);
+console.log("ok   horn-overlap-index tests passed");

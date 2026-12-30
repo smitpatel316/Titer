@@ -790,6 +790,10 @@ import { computeRaoQ } from "../stats/column/rao-quadratic-entropy";
 import { computeJaccardBeta } from "../stats/column/jaccard-beta-turn";
 import { computeBisConvMix, computeBisLambdaConv, computeBisCpgQc } from "./bis-seq-methyl-qc-calc";
 import { computeProWeightDose, computeProTabCourse, computeProSafetyGate } from "./prothionamide-pk-dosing-calc";
+import { computeHornOverlap } from "../stats/column/horn-overlap-index";
+import { computeSoergelDist } from "../stats/column/soergel-distance-calc";
+import { computeDipLabelMix, computeDipEnrichRatio, computeDipBgQc } from "./dip-seq-5hmc-calc";
+import { computeTrzWeightDose, computeTrzRenalGate, computeTrzPeakTdm } from "./terizidone-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2660,6 +2664,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "jaccard-beta-turn": { sharedA: 10, uniqueB: 4, uniqueC: 2 },
   "bis-seq-methyl-qc": { mode: "bis-conv-mix", nSamples: 4 },
   "prothionamide-pk-dosing": { mode: "pro-weight-dose", weightKg: 60 },
+  "horn-overlap-index": { groupA: [10, 20, 30], groupB: [10, 20, 30] },
+  "soergel-distance-calc": { groupA: [10, 20, 30], groupB: [10, 20, 30] },
+  "dip-seq-5hmc-calc": { mode: "dip-label-mix", nSamples: 4 },
+  "terizidone-pk-dosing": { mode: "trz-weight-dose", weightKg: 60 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5275,6 +5283,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "pro-tab-course") return computeProTabCourse(input as never);
         if (mode === "pro-safety-gate") return computeProSafetyGate(input as never);
         return computeProWeightDose(input as never);
+      }
+      case "horn-overlap-index": return computeHornOverlap(input as never);
+      case "soergel-distance-calc": return computeSoergelDist(input as never);
+      case "dip-seq-5hmc-calc": {
+        const mode = modeOf(input, ["dip-label-mix", "dip-enrich-ratio", "dip-bg-qc"], "dip-label-mix");
+        if (mode === "dip-enrich-ratio") return computeDipEnrichRatio(input as never);
+        if (mode === "dip-bg-qc") return computeDipBgQc(input as never);
+        return computeDipLabelMix(input as never);
+      }
+      case "terizidone-pk-dosing": {
+        const mode = modeOf(input, ["trz-weight-dose", "trz-renal-gate", "trz-peak-tdm"], "trz-weight-dose");
+        if (mode === "trz-renal-gate") return computeTrzRenalGate(input as never);
+        if (mode === "trz-peak-tdm") return computeTrzPeakTdm(input as never);
+        return computeTrzWeightDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
