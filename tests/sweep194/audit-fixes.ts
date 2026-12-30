@@ -1,4 +1,4 @@
-// Sweep cycle 194 pins: audit of Batches 124-143 (hub 464 -> 528).
+// Sweep cycle 194 pins: audit of Batches 124-143 (hub 464 -> 564 (Batches 128-152)).
 // Fuzzing every Batch 128-143 MCP example with each numeric leaf
 // mutated to 0/-1/1e308/1e-308/1e200/-1e308 (2952 runs) found 360
 // fabricated successes: 32 of 64 new engines returned ok:true with
@@ -51,8 +51,8 @@ check("previously-flagged tools fail loudly at extreme magnitudes", () => {
   }
 });
 
-check("hub is 528 and sweep194 is chained", () => {
-  assert.equal(WORKBENCH_TOOLS.length, 528);
+check("hub is 564 and sweep194 is chained", () => {
+  assert.equal(WORKBENCH_TOOLS.length, 564);
   const pkg = JSON.parse(readFileSync(
     new URL("../../package.json", import.meta.url), "utf8"));
   assert.ok(pkg.scripts["test:sweep194"].includes("tests/sweep194/"));

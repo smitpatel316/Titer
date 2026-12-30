@@ -42,6 +42,9 @@ export function computeClsiEp15Verification(input: {
       sRObs < 0 || sRClaim <= 0 || sWlObs < 0 || sWlClaim <= 0 || dfR < 2 || dfWl < 2) {
     return { ok: false, error: "Require claimed SD/CV > 0, observed >= 0, and df >= 2." };
   }
+  if ([sRObs, sRClaim, sWlObs, sWlClaim].some((v) => v > 1e15)) {
+    return { ok: false, error: "SD/CV magnitudes over 1e15 are not representable verification limits; rescale units." };
+  }
   const uvlR = sRClaim * Math.sqrt(chi2QuantileApprox(0.975, dfR) / dfR);
   const uvlWl = sWlClaim * Math.sqrt(chi2QuantileApprox(0.975, dfWl) / dfWl);
   const rPass = sRObs <= uvlR;

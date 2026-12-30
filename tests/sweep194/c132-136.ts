@@ -124,7 +124,7 @@ check("Poisson tiny rates allowed; achieved power tends to alpha", () => {
 
 check("NI means: ratio ordering, n>=2 floor, integer n1Given", () => {
   const tiny = computePowerNoninferiorityMeans({ sd: 1e-200, marginDelta: 1e-200 });
-  assert.ok(tiny.ok && tiny.n1 >= 60 && tiny.n1 <= 65);
+  assert.ok(tiny.ok && tiny.n1 === 16); // 2*(z.975+z.80)^2*(sd/margin)^2 = 2*7.849 = 15.7 -> 16/group
   const huge = computePowerNoninferiorityMeans({ sd: 0.01, marginDelta: 10 });
   assert.ok(huge.ok && huge.n1 === 2 && huge.n2 === 2);
   assert.ok(!computePowerNoninferiorityMeans({ sd: 10, marginDelta: 5, n1Given: 2.5 }).ok);

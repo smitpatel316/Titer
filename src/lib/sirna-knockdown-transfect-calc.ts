@@ -100,6 +100,9 @@ export function computeKnockdownPctDdct(input: {
     return { ok: false, error: "ΔCt values must be finite numbers." };
   }
   const ddCt = dCtTreated - dCtControl;
+  if (Math.abs(ddCt) > 60) {
+    return { ok: false, error: "ΔΔCt magnitude over 60 cycles is not a real qPCR result (check for swapped treated/control ΔCt)." };
+  }
   const residualFrac = Math.pow(2, -ddCt);
   const knockdownPct = (1 - residualFrac) * 100;
   if (!Number.isFinite(residualFrac) || !Number.isFinite(knockdownPct)) {

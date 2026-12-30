@@ -44,12 +44,12 @@ check("vancomycin: infusion >= interval and post-next-dose sample rejected", () 
 
 check("EP24: 0/0 likelihood ratios are undefined, not Infinity", () => {
   const neverPositive = computeClsiEp24CutoffUtility({ tp: 0, fp: 0, fn: 10, tn: 90 });
-  assert.ok(neverPositive.ok && Number.isNaN(neverPositive.lrPos), "LR+ 0/0");
+  assert.ok(neverPositive.ok && neverPositive.lrPos === null, "LR+ 0/0");
   assert.ok(neverPositive.ok && tableText(neverPositive).includes("n/a"));
   const neverNegative = computeClsiEp24CutoffUtility({ tp: 10, fp: 10, fn: 0, tn: 0 });
-  assert.ok(neverNegative.ok && Number.isNaN(neverNegative.lrNeg), "LR- 0/0");
+  assert.ok(neverNegative.ok && neverNegative.lrNeg === null, "LR- 0/0");
   const perfect = computeClsiEp24CutoffUtility({ tp: 10, fp: 0, fn: 0, tn: 90 });
-  assert.ok(perfect.ok && perfect.lrPos === Infinity && perfect.lrNeg === 0, "true infinite LR+ kept");
+  assert.ok(perfect.ok && perfect.lrPos === null && perfect.lrNeg === 0 && tableText(perfect).includes("∞"), "true infinite LR+ shown as ∞, field null");
   assert.ok(!computeClsiEp24CutoffUtility({ tp: 2 ** 53, fp: 10, fn: 10, tn: 90 }).ok, "unsafe integer count");
 });
 
