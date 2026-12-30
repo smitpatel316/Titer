@@ -670,6 +670,10 @@ import { computeCochranArmitageExact } from "../stats/column/cochran-armitage-ex
 import { computeChiSquareDivergence } from "../stats/column/chi-square-divergence";
 import { computeChirpProbeTiling, computeChirpEvenOddQc, computeChirpCrosslinkMix } from "./chrip-seq-rna-chromatin-calc";
 import { computeErtapenemFtMic, computeErtapenemRenalDose, computeErtapenemAlbuminFu } from "./ertapenem-renal-pkpd-calc";
+import { computeRenyiEntropyDiscrete } from "../stats/column/renyi-entropy-discrete";
+import { computeClsiEp08LinearityCheck } from "../stats/column/clsi-ep08-linearity-check";
+import { computeDrbElongationRate, computeDrbTreatmentMix, computeDrbWashoutWindow } from "./drp-seq-rna-pol-calc";
+import { computeCeftoloFtMic, computeCeftoloRenalDose, computeCeftoloInfusionRate } from "./ceftolozane-tazo-pkpd-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2420,6 +2424,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "chi-square-divergence": { distP: [10, 20, 30, 40], distQ: [40, 30, 20, 10] },
   "chrip-seq-rna-chromatin": { mode: "chirp-probe-tiling", rnaLengthNt: 2000 },
   "ertapenem-renal-pkpd": { mode: "ertapenem-ft-mic", doseMg: 1000, intervalHr: 24, infusionHr: 0.5, crclMlMin: 60, weightKg: 70, micMgL: 0.5 },
+  "renyi-entropy-discrete": { weights: [10, 20, 30, 40], alpha: 2 },
+  "clsi-ep08-linearity-check": { pairs: [{ x: 10, y: 20.1 }, { x: 20, y: 40.0 }, { x: 40, y: 79.8 }, { x: 80, y: 160.2 }] },
+  "drp-seq-rna-pol-calc": { mode: "drb-elongation-rate", distanceKb: 60, timeMin: 20 },
+  "ceftolozane-tazo-pkpd": { mode: "ceftolo-ft-mic", doseG: 3, intervalHr: 8, infusionHr: 1, crclMlMin: 70, weightKg: 70, micMgL: 4 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4615,6 +4623,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "ertapenem-renal-dose") return computeErtapenemRenalDose(input as never);
         if (mode === "ertapenem-albumin-fu") return computeErtapenemAlbuminFu(input as never);
         return computeErtapenemFtMic(input as never);
+      }
+      case "renyi-entropy-discrete": return computeRenyiEntropyDiscrete(input as never);
+      case "clsi-ep08-linearity-check": return computeClsiEp08LinearityCheck(input as never);
+      case "drp-seq-rna-pol-calc": {
+        const mode = modeOf(input, ["drb-elongation-rate", "drb-treatment-mix", "drb-washout-window"], "drb-elongation-rate");
+        if (mode === "drb-treatment-mix") return computeDrbTreatmentMix(input as never);
+        if (mode === "drb-washout-window") return computeDrbWashoutWindow(input as never);
+        return computeDrbElongationRate(input as never);
+      }
+      case "ceftolozane-tazo-pkpd": {
+        const mode = modeOf(input, ["ceftolo-ft-mic", "ceftolo-renal-dose", "ceftolo-infusion-rate"], "ceftolo-ft-mic");
+        if (mode === "ceftolo-renal-dose") return computeCeftoloRenalDose(input as never);
+        if (mode === "ceftolo-infusion-rate") return computeCeftoloInfusionRate(input as never);
+        return computeCeftoloFtMic(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

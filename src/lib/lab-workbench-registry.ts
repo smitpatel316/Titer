@@ -5138,6 +5138,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Carbapenem fT > MIC %, CrCl dosing band, and albumin-adjusted free fraction.",
     keywords: ["ertapenem", "carbapenem", "pkpd", "mic", "renal", "albumin"],
   },
+  {
+    id: "renyi-entropy-discrete",
+    title: "Rényi Entropy & Hill Diversity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Rényi entropy H_α (bits), collision/min-entropy, and effective Hill diversity.",
+    keywords: ["renyi", "entropy", "hill", "diversity", "collision", "information"],
+  },
+  {
+    id: "clsi-ep08-linearity-check",
+    title: "CLSI EP08 Linearity Check",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Polynomial nonlinearity check comparing quadratic vs linear OLS deviation against TE limit.",
+    keywords: ["clsi", "ep08", "linearity", "polynomial", "quadratic", "deviation"],
+  },
+  {
+    id: "drp-seq-rna-pol-calc",
+    title: "DRB-seq Pol II Elongation",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "DRB elongation velocity (kb/min), 100 mM stock prep, and washout wave-front.",
+    keywords: ["drbseq", "elongation", "polii", "transcription", "washout", "wave"],
+  },
+  {
+    id: "ceftolozane-tazo-pkpd",
+    title: "Ceftolozane-Tazobactam PK/PD",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "C/T fT > MIC %, indication-specific renal dosing band, and pump infusion rate.",
+    keywords: ["ceftolozane", "tazobactam", "pkpd", "mic", "renal", "pneumonia"],
+  },
 ];
 
 export function searchWorkbenchTools(
