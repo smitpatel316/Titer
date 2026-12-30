@@ -6610,6 +6610,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Azithromycin NTM daily/TIW dosing, QTc prolongation gate, and ototoxicity/GI tolerance gate.",
     keywords: ["azithromycin", "macrolide", "ntm", "mac", "qtc", "ototoxicity", "pk"],
   },
+  {
+    id: "doolittle-skill-index",
+    title: "Doolittle / Clayton Skill Score",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Doolittle / Clayton Skill Score (Markedness) a/(a+b) - c/(c+d) from 2x2 confusion counts.",
+    keywords: ["doolittle", "clayton", "markedness", "ppv", "skill", "2x2"],
+  },
+  {
+    id: "sokal-sneath3-sim",
+    title: "Sokal-Sneath-3 Match Ratio",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Sokal-Sneath-3 match/mismatch ratio (a+d)/(b+c) and log2 match odds from 2x2 counts.",
+    keywords: ["sokal", "sneath", "match-ratio", "binary", "agreement", "2x2"],
+  },
+  {
+    id: "start-seq-tss-qc",
+    title: "Start-seq Short-Capped TSS QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Start-seq RppH decapping mix, 5'-cap efficiency %, and +/-50 bp TSS focusing QC.",
+    keywords: ["start-seq", "tss", "rpph", "capped", "nascent", "qc"],
+  },
+  {
+    id: "imipenem-ntm-pk-dosing",
+    title: "Imipenem NTM PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Imipenem-cilastatin NTM dosing, CrCl renal adjustment gate, and CNS/seizure risk gate.",
+    keywords: ["imipenem", "carbapenem", "ntm", "abscessus", "seizure", "renal", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

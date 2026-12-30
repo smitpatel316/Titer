@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeIpmCnsGate, computeIpmNtmDose, computeIpmRenalGate } from "../src/lib/imipenem-ntm-pk-dosing-calc";
+const d = computeIpmNtmDose({ doseLevel: "1000mg_q12h" });
+assert.equal(d.ok, true); assert.equal(d.dailyMg, 2000);
+assert.equal(computeIpmNtmDose({ doseLevel: "bad" }).ok, false);
+const r = computeIpmRenalGate({ crClMlMin: 20 });
+assert.equal(r.ok, true); assert.ok(r.adjustment.startsWith("REDUCE"));
+const c = computeIpmCnsGate({ riskFactor: "none" });
+assert.equal(c.ok, true); assert.ok(c.status.startsWith("PROCEED"));
+assert.equal(computeIpmCnsGate({ riskFactor: "bad" }).ok, false);
+assert.equal(computeIpmRenalGate({ crClMlMin: 500 }).ok, false);
+console.log("ok   imipenem-ntm-pk-dosing-calc tests passed");
