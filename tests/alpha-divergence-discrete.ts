@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import { computeAlphaDivergenceDiscrete, parseAlphaDivText } from "../src/stats/column/alpha-divergence-discrete";
+const p = parseAlphaDivText("10 20 30 40\n25 25 25 25");
+assert.equal(p.ok, true);
+const r05 = computeAlphaDivergenceDiscrete({ ...p, alpha: 0.5 });
+assert.equal(r05.ok, true);
+assert.ok(r05.dAlphaNats > 0 && r05.bhattacharyya > 0.9 && r05.bhattacharyya < 1);
+const r1 = computeAlphaDivergenceDiscrete({ ...p, alpha: 1 });
+assert.equal(r1.ok, true);
+assert.equal(r1.limitingCase, "KL(P‖Q)");
+const r0 = computeAlphaDivergenceDiscrete({ ...p, alpha: 0 });
+assert.equal(r0.ok, true);
+assert.equal(r0.limitingCase, "Reverse KL(Q‖P)");
+const rSame = computeAlphaDivergenceDiscrete({ distP: [1, 1], distQ: [5, 5], alpha: 2 });
+assert.equal(rSame.ok, true);
+assert.equal(rSame.dAlphaNats, 0);
+assert.equal(parseAlphaDivText("1 2\n1 -2").ok, false);
+console.log("ok   alpha-divergence-discrete tests passed");

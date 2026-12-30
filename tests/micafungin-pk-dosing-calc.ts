@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import { computeMicafunginAucMic, computeMicafunginDose, computeMicafunginInfusion } from "../src/lib/micafungin-pk-dosing-calc";
+const d = computeMicafunginDose({ weightKg: 70, indication: "candidemia" });
+assert.equal(d.ok, true);
+assert.equal(d.doseMg, 100);
+const p = computeMicafunginDose({ weightKg: 20, indication: "esophageal" });
+assert.equal(p.ok, true);
+assert.equal(p.doseMg, 60);
+const i = computeMicafunginInfusion({ doseMg: 100, volumeMl: 100, durationMin: 60 });
+assert.equal(i.ok, true);
+assert.equal(i.rateMlHr, 100);
+const a = computeMicafunginAucMic({ doseMg: 100, micMgL: 0.03, clearanceLh: 0.72 });
+assert.equal(a.ok, true);
+assert.equal(a.targetMet, true);
+assert.equal(computeMicafunginDose({ weightKg: 0 }).ok, false);
+console.log("ok   micafungin-pk-dosing-calc tests passed");

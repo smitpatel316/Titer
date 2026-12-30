@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import { computeSlam4suMix, computeSlamIaaAlkylation, computeSlamT2cHalflife } from "../src/lib/slam-seq-t2c-calc";
+const m = computeSlam4suMix({ cultureMl: 10 });
+assert.equal(m.ok, true);
+assert.equal(m.volumeUl, 10);
+const a = computeSlamIaaAlkylation({ rxnVolumeUl: 50, targetIaaMm: 10, iaaStockMm: 100 });
+assert.equal(a.ok, true);
+assert.equal(a.iaaUl, 5);
+assert.equal(a.dmsoUl, 25);
+assert.equal(a.bufferWaterUl, 20);
+assert.equal(computeSlamIaaAlkylation({ rxnVolumeUl: 50, targetIaaMm: 60, iaaStockMm: 100 }).ok, false);
+const h = computeSlamT2cHalflife({ t2cStartPct: 4, t2cEndPct: 1, chaseHr: 6 });
+assert.equal(h.ok, true);
+assert.ok(Math.abs(h.halfLifeHr - 3) < 1e-6);
+assert.equal(computeSlamT2cHalflife({ t2cStartPct: 2, t2cEndPct: 3, chaseHr: 6 }).ok, false);
+console.log("ok   slam-seq-t2c-calc tests passed");

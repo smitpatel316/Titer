@@ -678,6 +678,10 @@ import { computeTsallisEntropyDiscrete } from "../stats/column/tsallis-entropy-d
 import { computeJeffreysDivergence } from "../stats/column/jeffreys-divergence-calc";
 import { computeTtseq4suPulse, computeTtseqSynthesisRate, computeTtseqHalflifeRatio } from "./tt-seq-nascent-calc";
 import { computeTeicoLoadingDose, computeTeicoTroughTarget, computeTeicoRenalInterval } from "./teicoplanin-trough-pk-calc";
+import { computeAlphaDivergenceDiscrete } from "../stats/column/alpha-divergence-discrete";
+import { computeChao1Richness } from "../stats/column/chao1-richness-estimator";
+import { computeSlam4suMix, computeSlamIaaAlkylation, computeSlamT2cHalflife } from "./slam-seq-t2c-calc";
+import { computeMicafunginDose, computeMicafunginInfusion, computeMicafunginAucMic } from "./micafungin-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2436,6 +2440,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "jeffreys-divergence-calc": { distP: [10, 20, 30, 40], distQ: [40, 30, 20, 10] },
   "tt-seq-nascent-calc": { mode: "ttseq-4su-pulse", cultureMl: 10 },
   "teicoplanin-trough-pk": { mode: "teico-loading-dose", weightKg: 70 },
+  "alpha-divergence-discrete": { distP: [10, 20, 30, 40], distQ: [25, 25, 25, 25], alpha: 0.5 },
+  "chao1-richness-estimator": { counts: [1, 1, 1, 1, 2, 2, 5, 12, 28] },
+  "slam-seq-t2c-calc": { mode: "slam-4su-mix", cultureMl: 10 },
+  "micafungin-pk-dosing": { mode: "micafungin-indication-dose", weightKg: 70 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4659,6 +4667,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "teico-trough-target") return computeTeicoTroughTarget(input as never);
         if (mode === "teico-renal-interval") return computeTeicoRenalInterval(input as never);
         return computeTeicoLoadingDose(input as never);
+      }
+      case "alpha-divergence-discrete": return computeAlphaDivergenceDiscrete(input as never);
+      case "chao1-richness-estimator": return computeChao1Richness(input as never);
+      case "slam-seq-t2c-calc": {
+        const mode = modeOf(input, ["slam-4su-mix", "slam-iaa-alkylation", "slam-t2c-halflife"], "slam-4su-mix");
+        if (mode === "slam-iaa-alkylation") return computeSlamIaaAlkylation(input as never);
+        if (mode === "slam-t2c-halflife") return computeSlamT2cHalflife(input as never);
+        return computeSlam4suMix(input as never);
+      }
+      case "micafungin-pk-dosing": {
+        const mode = modeOf(input, ["micafungin-indication-dose", "micafungin-infusion-rate", "micafungin-auc-mic"], "micafungin-indication-dose");
+        if (mode === "micafungin-infusion-rate") return computeMicafunginInfusion(input as never);
+        if (mode === "micafungin-auc-mic") return computeMicafunginAucMic(input as never);
+        return computeMicafunginDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
