@@ -996,6 +996,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/cosine-similarity-calc.ts:parseCosineText": "one pasted panel table/list",
   "src/lib/hmedip-seq-5hmc-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/metronidazole-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/margalef-menhinick-richness.ts:parseMargalefCountsText": "one pasted panel table/list",
+  "src/stats/column/sorensen-dice-overlap.ts:parseSorensenDiceText": "one pasted panel table/list",
+  "src/lib/em-seq-conversion-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/doxycycline-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeMargalefMenhinick, parseMargalefCountsText } from "../src/stats/column/margalef-menhinick-richness";
+const p = parseMargalefCountsText("10 20 30 40");
+assert.equal(p.ok, true);
+const r = computeMargalefMenhinick(p);
+assert.equal(r.ok, true);
+assert.equal(r.sObs, 4);
+assert.equal(r.totalN, 100);
+assert.ok(Math.abs(r.margalef - 3 / Math.log(100)) < 1e-9);
+assert.ok(Math.abs(r.menhinick - 0.4) < 1e-9);
+assert.equal(parseMargalefCountsText("10 0").ok, false);
+console.log("ok   margalef-menhinick-richness tests passed");

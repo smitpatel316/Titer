@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import { computeDoxyFaucMic, computeDoxyIvConc, computeDoxyRegimen } from "../src/lib/doxycycline-pk-dosing-calc";
+const a = computeDoxyRegimen({ indication: "adult" });
+assert.equal(a.ok, true);
+assert.equal(a.dailyMg, 200);
+const p = computeDoxyRegimen({ indication: "peds", weightKg: 20 });
+assert.equal(p.ok, true);
+assert.ok(Math.abs(p.perDoseMg - 44) < 1e-9);
+const i = computeDoxyIvConc({ doseMg: 100, volumeMl: 250 });
+assert.equal(i.ok, true);
+assert.equal(i.withinWindow, true);
+const f = computeDoxyFaucMic({ dailyMg: 200, micMgL: 0.25, clearanceLh: 2.8, fu: 0.1 });
+assert.equal(f.ok, true);
+assert.equal(f.targetMet, true);
+console.log("ok   doxycycline-pk-dosing-calc tests passed");
