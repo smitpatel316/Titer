@@ -4274,6 +4274,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Zermatten renal lithium clearance, Li2CO3 maintenance dose targeting, and steady-state Css check.",
     keywords: ["lithium", "zermatten", "clearance", "li2co3", "maintenance", "css", "renal", "pk", "tdm"],
   },
+  {
+    id: "power-wilcoxon-noether",
+    title: "Noether Wilcoxon Sample Size",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Distribution-free Mann-Whitney / Wilcoxon rank-sum sample size from stochastic superiority P(X>Y).",
+    keywords: ["noether", "wilcoxon", "mann-whitney", "sample size", "power", "nonparametric", "superiority"],
+  },
+  {
+    id: "clsi-ep26-lot-reagent-verif",
+    title: "CLSI EP26 Lot-to-Lot Verification",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Reagent lot comparison verifying paired mean difference against rejection limit from CD and repeatability.",
+    keywords: ["clsi", "ep26", "reagent", "lot", "verification", "rejection limit", "critical difference", "bias"],
+  },
+  {
+    id: "pulse-field-gel-pfge-calc",
+    title: "PFGE Switch Ramp & Plug Setup",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Pulsed-field gel electrophoresis CHEF switch-time ramp, agarose plug cell embedding, and field gradient.",
+    keywords: ["pfge", "pulsed-field", "chef", "switch time", "agarose plug", "gradient", "electrophoresis"],
+  },
+  {
+    id: "theophylline-pk-infusion",
+    title: "Theophylline & Aminophylline PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Theophylline loading dose, smoker-adjusted IV infusion rate, and aminophylline salt conversion (S=0.8).",
+    keywords: ["theophylline", "aminophylline", "loading", "infusion", "salt", "smoker", "pk", "tdm"],
+  },
 ];
 
 export function searchWorkbenchTools(

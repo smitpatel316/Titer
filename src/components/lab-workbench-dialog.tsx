@@ -402,6 +402,10 @@ import { EppsSingletonEdfPanel } from "./epps-singleton-edf-panel";
 import { ClsiEp14CommutabilityPanel } from "./clsi-ep14-commutability-panel";
 import { SouthernNorthernProbeDialog } from "./southern-northern-probe-dialog";
 import { LithiumPkDosingDialog } from "./lithium-pk-dosing-dialog";
+import { PowerWilcoxonNoetherPanel } from "./power-wilcoxon-noether-panel";
+import { ClsiEp26LotReagentVerifPanel } from "./clsi-ep26-lot-reagent-verif-panel";
+import { PulseFieldGelPfgeDialog } from "./pulse-field-gel-pfge-dialog";
+import { TheophyllinePkInfusionDialog } from "./theophylline-pk-infusion-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -978,6 +982,10 @@ export function LabWorkbenchDialog({
         return <EppsSingletonEdfPanel onCreateTable={createTable("Epps-Singleton ECF")} />;
       case "clsi-ep14-commutability":
         return <ClsiEp14CommutabilityPanel onCreateTable={createTable("CLSI EP14 Commutability")} />;
+      case "power-wilcoxon-noether":
+        return <PowerWilcoxonNoetherPanel onCreateTable={createTable("Noether Wilcoxon")} />;
+      case "clsi-ep26-lot-reagent-verif":
+        return <ClsiEp26LotReagentVerifPanel onCreateTable={createTable("CLSI EP26 Lot")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2488,6 +2496,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "lithium-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Lithium PK")}
+      />
+      <PulseFieldGelPfgeDialog
+        open={openDialogId === "pulse-field-gel-pfge-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("PFGE Setup")}
+      />
+      <TheophyllinePkInfusionDialog
+        open={openDialogId === "theophylline-pk-infusion"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Theophylline PK")}
       />
     </>
   );

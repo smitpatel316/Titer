@@ -1,4 +1,4 @@
-// Sweep cycle 193 pins: Batches 124-127 (hub 448 -> 528) wiring is
+// Sweep cycle 193 pins: Batches 124-127 (hub 448 -> 532) wiring is
 // set-equal, every new MCP example computes, mode typos fail loudly,
 // caps/finite/header guards hold, sweep192 audit stays chained.
 import assert from "node:assert/strict";
@@ -31,19 +31,19 @@ const NEW_TOOLS = [
   "benzodiazepine-equivalents", "barthel-adl-bands",
 ];
 
-check("registry = hub dispatch = MCP cases/examples (528, kind-consistent)", () => {
+check("registry = hub dispatch = MCP cases/examples (532, kind-consistent)", () => {
   const ids = WORKBENCH_TOOLS.map((t) => t.id);
-  assert.equal(ids.length, 528);
-  assert.equal(new Set(ids).size, 528);
+  assert.equal(ids.length, 532);
+  assert.equal(new Set(ids).size, 532);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
   const dialogMounts = [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(panelCases.length, 293, "hub panel cases");
-  assert.equal(dialogMounts.length, 235, "hub dialog mounts");
+  assert.equal(panelCases.length, 295, "hub panel cases");
+  assert.equal(dialogMounts.length, 237, "hub dialog mounts");
   const calc = src("src/lib/workbench-calculator.ts");
   const mcpCases = [...calc.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
-  assert.equal(mcpCases.length, 528, "MCP adapter cases");
-  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 528, "MCP examples");
+  assert.equal(mcpCases.length, 532, "MCP adapter cases");
+  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 532, "MCP examples");
   const panelIds = WORKBENCH_TOOLS.filter((t) => t.kind === "panel").map((t) => t.id);
   const dialogIds = WORKBENCH_TOOLS.filter((t) => t.kind === "dialog").map((t) => t.id);
   assert.deepEqual([...panelCases].sort(), [...panelIds].sort(), "hub panel cases set-equal registry panels");
