@@ -582,6 +582,10 @@ import { computeHartleyFmaxVariance } from "../stats/column/hartley-fmax-varianc
 import { computeClsiEp37CommutableRm } from "../stats/xy/clsi-ep37-commutable-rm";
 import { computeRiboFootprintRnaseDigest, computeRiboSucroseGradientPrep, computeRiboTranslationEfficiency } from "./ribosome-profiling-rpkm-calc";
 import { computeTacrolimusAucTroughEst, computeTacrolimusDoseRatioAdj, computeTacrolimusWeightDose } from "./tacrolimus-trough-pk-calc";
+import { computeBuishandRangeChangepoint } from "../stats/column/buishand-range-changepoint";
+import { computeClsiC28PartitionHarris } from "../stats/column/clsi-c28-partition-harris";
+import { computeScMultipletRate, computeScSequencingReadsBudget, computeScTargetLoadCells } from "./single-cell-multiplet-poisson-calc";
+import { computeCsaAuc04C2Proxy, computeCsaC2AbsorptionAdj, computeCsaWeightDose } from "./cyclosporine-c0-c2-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2233,6 +2237,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "clsi-ep37-commutable-rm": { pairs: [{ x: 10, y: 10.2 }, { x: 20, y: 19.8 }, { x: 30, y: 30.3 }, { x: 40, y: 39.7 }, { x: 50, y: 50.1 }, { x: 60, y: 60.2 }, { x: 70, y: 69.8 }, { x: 80, y: 80.1 }, { x: 90, y: 89.9 }, { x: 100, y: 100.2 }], xRm: 50, yRm: 50.3, maxAllowableC: 2 },
   "ribosome-profiling-rpkm": { mode: "ribo-translation-efficiency", rpfRpkm: 120, rnaRpkm: 40 },
   "tacrolimus-trough-pk": { mode: "tacrolimus-weight-dose", weightKg: 70 },
+  "buishand-range-changepoint": { values: [10, 10.5, 9.8, 10.2, 10.1, 15.1, 14.9, 15.3, 15.0, 14.8] },
+  "clsi-c28-partition-harris": { x: [10.0, 10.2, 9.8, 10.1, 9.9], y: [15.0, 15.3, 14.8, 15.2, 14.9] },
+  "single-cell-multiplet-poisson": { mode: "sc-multiplet-rate", cellsLoaded: 10000 },
+  "cyclosporine-c0-c2-pk": { mode: "csa-weight-dose", weightKg: 70 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4120,6 +4128,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "tacrolimus-dose-ratio-adj") return computeTacrolimusDoseRatioAdj(input as never);
         if (mode === "tacrolimus-auc-trough-est") return computeTacrolimusAucTroughEst(input as never);
         return computeTacrolimusWeightDose(input as never);
+      }
+      case "buishand-range-changepoint": return computeBuishandRangeChangepoint(input as never);
+      case "clsi-c28-partition-harris": return computeClsiC28PartitionHarris(input as never);
+      case "single-cell-multiplet-poisson": {
+        const mode = modeOf(input, ["sc-multiplet-rate", "sc-target-load-cells", "sc-sequencing-reads-budget"], "sc-multiplet-rate");
+        if (mode === "sc-target-load-cells") return computeScTargetLoadCells(input as never);
+        if (mode === "sc-sequencing-reads-budget") return computeScSequencingReadsBudget(input as never);
+        return computeScMultipletRate(input as never);
+      }
+      case "cyclosporine-c0-c2-pk": {
+        const mode = modeOf(input, ["csa-weight-dose", "csa-c2-absorption-adj", "csa-auc04-c2-proxy"], "csa-weight-dose");
+        if (mode === "csa-c2-absorption-adj") return computeCsaC2AbsorptionAdj(input as never);
+        if (mode === "csa-auc04-c2-proxy") return computeCsaAuc04C2Proxy(input as never);
+        return computeCsaWeightDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

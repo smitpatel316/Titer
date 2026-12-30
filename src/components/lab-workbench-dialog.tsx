@@ -422,6 +422,10 @@ import { HartleyFmaxVariancePanel } from "./hartley-fmax-variance-panel";
 import { ClsiEp37CommutableRmPanel } from "./clsi-ep37-commutable-rm-panel";
 import { RibosomeProfilingRpkmDialog } from "./ribosome-profiling-rpkm-dialog";
 import { TacrolimusTroughPkDialog } from "./tacrolimus-trough-pk-dialog";
+import { BuishandRangeChangepointPanel } from "./buishand-range-changepoint-panel";
+import { ClsiC28PartitionHarrisPanel } from "./clsi-c28-partition-harris-panel";
+import { SingleCellMultipletPoissonDialog } from "./single-cell-multiplet-poisson-dialog";
+import { CyclosporineC0C2PkDialog } from "./cyclosporine-c0-c2-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1018,6 +1022,10 @@ export function LabWorkbenchDialog({
         return <HartleyFmaxVariancePanel onCreateTable={createTable("Hartley Fmax")} />;
       case "clsi-ep37-commutable-rm":
         return <ClsiEp37CommutableRmPanel onCreateTable={createTable("CLSI EP37 Diff-in-Bias")} />;
+      case "buishand-range-changepoint":
+        return <BuishandRangeChangepointPanel onCreateTable={createTable("Buishand Range")} />;
+      case "clsi-c28-partition-harris":
+        return <ClsiC28PartitionHarrisPanel onCreateTable={createTable("CLSI C28 Harris-Boyd")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2578,6 +2586,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "tacrolimus-trough-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Tacrolimus PK")}
+      />
+      <SingleCellMultipletPoissonDialog
+        open={openDialogId === "single-cell-multiplet-poisson"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("scRNA Multiplet")}
+      />
+      <CyclosporineC0C2PkDialog
+        open={openDialogId === "cyclosporine-c0-c2-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cyclosporine PK")}
       />
     </>
   );

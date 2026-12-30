@@ -4434,6 +4434,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Weight-based tacrolimus starting dose, proportional dose-to-trough adjustment, and linear AUC0-12 screening proxy.",
     keywords: ["tacrolimus", "fk506", "trough", "c0", "auc", "transplant", "pk", "tdm"],
   },
+  {
+    id: "buishand-range-changepoint",
+    title: "Buishand Range Change-Point Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Buishand (1982) rescaled adjusted range R/sqrt(n) and Q/sqrt(n) change-point test with interpolated critical values.",
+    keywords: ["buishand", "range", "changepoint", "homogeneity", "break", "shift", "series"],
+  },
+  {
+    id: "clsi-c28-partition-harris",
+    title: "CLSI C28 Harris-Boyd Partitioning",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Harris-Boyd subgroup partitioning test (z vs z* and SD ratio) for reference interval combination vs splitting.",
+    keywords: ["clsi", "c28", "harris", "boyd", "partition", "reference interval", "subgroup", "z-star"],
+  },
+  {
+    id: "single-cell-multiplet-poisson",
+    title: "scRNA Multiplet & Read Budget",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Droplet single-cell Poisson multiplet rate, target recovered loading volume, and sequencing flow-cell read budget.",
+    keywords: ["scrna", "single-cell", "multiplet", "doublet", "poisson", "droplet", "loading", "reads"],
+  },
+  {
+    id: "cyclosporine-c0-c2-pk",
+    title: "Cyclosporine C2 PK & AUC0-4",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Weight-based cyclosporine starting dose, proportional C2 adjustment, and AUC0-4 screening proxy.",
+    keywords: ["cyclosporine", "csa", "neoral", "c2", "auc", "transplant", "pk", "tdm"],
+  },
 ];
 
 export function searchWorkbenchTools(
