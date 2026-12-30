@@ -6514,6 +6514,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Streptomycin 15 mg/kg TB dosing, CrCl renal interval gate, and trough/ototoxicity gate.",
     keywords: ["streptomycin", "aminoglycoside", "tb", "renal", "ototoxicity", "pk"],
   },
+  {
+    id: "michael-binary-sim",
+    title: "Michael Binary Association",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Michael's binary association coefficient 4*(ad-bc)/((a+d)^2+(b+c)^2) from 2x2 counts.",
+    keywords: ["michael", "binary", "association", "contingency", "2x2"],
+  },
+  {
+    id: "cole-assoc-index",
+    title: "Cole C7 Association Index",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Cole's C7 interspecific association coefficient normalized to [-1, +1] from 2x2 counts.",
+    keywords: ["cole", "c7", "association", "interspecific", "contingency", "2x2"],
+  },
+  {
+    id: "net-seq-pol2-qc",
+    title: "NET-seq Pol II & Splicing QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "NET-seq chromatin Pol II IP mix, 3'-linker ligation %, and splice intermediate QC.",
+    keywords: ["net-seq", "pol2", "nascent", "splicing", "linker", "qc"],
+  },
+  {
+    id: "amikacin-ntm-pk-dosing",
+    title: "Amikacin NTM PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Amikacin NTM 15 mg/kg daily / 25 mg/kg TIW dosing, peak/trough TDM, and audiometry gate.",
+    keywords: ["amikacin", "ntm", "mac", "aminoglycoside", "tdm", "audiometry", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
