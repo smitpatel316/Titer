@@ -6386,6 +6386,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Rifapentine 3HP / 4-month 1200 mg regimen, high-fat meal check, and LFT gate.",
     keywords: ["rifapentine", "3hp", "hpmz", "tb", "lft", "pk"],
   },
+  {
+    id: "yule-y-colligation",
+    title: "Yule's Y Colligation",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Yule's Y coefficient of colligation (sqrt(ad)-sqrt(bc))/(sqrt(ad)+sqrt(bc)) from 2x2 counts.",
+    keywords: ["yule", "colligation", "contingency", "association", "2x2"],
+  },
+  {
+    id: "sokal-sneath2-sim",
+    title: "Sokal-Sneath-2 Similarity",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Sokal-Sneath-2 binary similarity 2(a+d)/(2(a+d)+b+c) and distance from 2x2 counts.",
+    keywords: ["sokal", "sneath", "binary", "similarity", "agreement"],
+  },
+  {
+    id: "atac-mito-qc-calc",
+    title: "ATAC-seq Mito & TSS QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "ATAC-seq Tn5 transposition mix, mitochondrial read % QC, and TSS enrichment QC.",
+    keywords: ["atac-seq", "tn5", "mitochondrial", "tss", "chromatin", "qc"],
+  },
+  {
+    id: "ethambutol-tb-pk-dosing",
+    title: "Ethambutol TB PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Ethambutol 15-25 mg/kg TB dosing, CrCl <30 TIW renal gate, and optic acuity gate.",
+    keywords: ["ethambutol", "tb", "renal", "optic", "neuritis", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

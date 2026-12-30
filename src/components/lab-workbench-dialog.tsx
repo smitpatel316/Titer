@@ -666,6 +666,10 @@ import { OchiaiBinarySimPanel } from "./ochiai-binary-sim-panel";
 import { JaccardBinaryDistPanel } from "./jaccard-binary-dist-panel";
 import { DnaseHsPeakQcDialog } from "./dnase-hs-peak-qc-dialog";
 import { RifapentineTbPkDosingDialog } from "./rifapentine-tb-pk-dosing-dialog";
+import { YuleYColligationPanel } from "./yule-y-colligation-panel";
+import { SokalSneath2SimPanel } from "./sokal-sneath2-sim-panel";
+import { AtacMitoQcCalcDialog } from "./atac-mito-qc-calc-dialog";
+import { EthambutolTbPkDosingDialog } from "./ethambutol-tb-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1506,6 +1510,10 @@ export function LabWorkbenchDialog({
         return <OchiaiBinarySimPanel onCreateTable={createTable("Binary Ochiai")} />;
       case "jaccard-binary-dist":
         return <JaccardBinaryDistPanel onCreateTable={createTable("Binary Jaccard")} />;
+      case "yule-y-colligation":
+        return <YuleYColligationPanel onCreateTable={createTable("Yule's Y")} />;
+      case "sokal-sneath2-sim":
+        return <SokalSneath2SimPanel onCreateTable={createTable("Sokal-Sneath-2")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3676,6 +3684,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "rifapentine-tb-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Rifapentine TB PK")}
+      />
+      <AtacMitoQcCalcDialog
+        open={openDialogId === "atac-mito-qc-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ATAC-seq QC")}
+      />
+      <EthambutolTbPkDosingDialog
+        open={openDialogId === "ethambutol-tb-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Ethambutol TB PK")}
       />
     </>
   );
