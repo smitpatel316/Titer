@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeChebyshevDistance, parseChebyshevText } from "../src/stats/column/chebyshev-distance-calc";
+const p = parseChebyshevText("1 2 3\n1 5 2");
+assert.equal(p.ok, true);
+const r = computeChebyshevDistance(p);
+assert.equal(r.ok, true);
+assert.equal(r.chebyshev, 3);
+assert.equal(r.manhattan, 4);
+assert.equal(r.maxCoordIndex, 2);
+assert.equal(parseChebyshevText("1 2\n1 2 3").ok, false);
+console.log("ok   chebyshev-distance-calc tests passed");
