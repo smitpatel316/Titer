@@ -32,8 +32,8 @@ export function computeTacrolimusWeightDose(input: {
   const tableData: TableData = {
     columns: ["Tacrolimus Starting Dose", "Value"],
     rows: [
-      [`Total Daily Dose (${mgPerKgDay} mg/kg/d)`, `${totalDailyMg.toFixed(2)} mg/day`],
-      ["Divided q12h Dose", `${q12hDoseMg.toFixed(2)} mg q12h`],
+      [`Total Daily Dose (${mgPerKgDay} mg/kg/d)`, `${String(Number(totalDailyMg.toPrecision(4)))} mg/day`],
+      ["Divided q12h Dose", `${String(Number(q12hDoseMg.toPrecision(4)))} mg q12h`],
     ],
   };
 
@@ -68,8 +68,8 @@ export function computeTacrolimusDoseRatioAdj(input: {
     columns: ["Tacrolimus Proportional Adjustment", "Value"],
     rows: [
       ["Scaling Factor (Target / Current C₀)", `${doseRatio.toFixed(3)}×`],
-      ["Adjusted Daily Dose", `${newDailyDoseMg.toFixed(2)} mg/day`],
-      ["Adjusted q12h Dose", `${newQ12hMg.toFixed(2)} mg q12h`],
+      ["Adjusted Daily Dose", `${String(Number(newDailyDoseMg.toPrecision(4)))} mg/day${doseRatio > 2 || doseRatio < 0.5 ? " (caution: >2x adjustment; verify trough timing/level and recheck)" : ""}`],
+      ["Adjusted q12h Dose", `${String(Number(newQ12hMg.toPrecision(4)))} mg q12h`],
     ],
   };
 

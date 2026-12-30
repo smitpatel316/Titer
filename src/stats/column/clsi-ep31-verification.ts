@@ -71,9 +71,9 @@ export function computeClsiEp31Verification(input: {
     columns: ["CLSI EP31 Verification Metric", "Value", "Criterion"],
     rows: [
       ["Pairs (n)", String(n), `Tolerance ±${tolerance.toFixed(2)}`],
-      ["Mean Bias (Test - Ref)", meanDiff.toFixed(3), `SD diff = ${sdDiff.toFixed(3)}`],
-      ["95% Limits of Agreement", `[${loaLo.toFixed(3)}, ${loaHi.toFixed(3)}]`, "Mean ± 1.96·SD"],
-      ["Within Tolerance", `${withinTolCount}/${n} (${pctWithinTol.toFixed(1)}%)`, pctWithinTol >= 95 ? "PASS (>=95%)" : "REVIEW (<95%)"],
+      ["Mean Bias (Test - Ref)", meanDiff.toPrecision(4), `SD diff = ${sdDiff.toPrecision(4)}`],
+      ["95% Limits of Agreement", `[${loaLo.toPrecision(4)}, ${loaHi.toPrecision(4)}]`, "Mean ± 1.96·SD"],
+      ["Within Tolerance", `${withinTolCount}/${n} (${pctWithinTol.toFixed(1)}%)`, pctWithinTol >= 95 ? ">=95% within tolerance" : "<95% within tolerance"],
     ],
   };
 

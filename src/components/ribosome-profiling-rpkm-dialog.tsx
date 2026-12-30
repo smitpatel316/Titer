@@ -106,7 +106,7 @@ export function RibosomeProfilingRpkmDialog({
         )}
         {tab === "ribo-footprint-rnase-digest" && (
           <label className="flex flex-col gap-1 text-secondary">
-            <span>Input RNA Mass (µg, 0.5 U/µg)</span>
+            <span>Input RNA Mass (µg, 0.5 U/µg, 100 U/µL stock)</span>
             <input value={mass} onChange={(e) => setMass(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
           </label>
         )}

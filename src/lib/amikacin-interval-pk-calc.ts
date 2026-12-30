@@ -30,7 +30,7 @@ export function computeAmikStartDose(input: {
     columns: ["Amikacin Extended-Interval Dose", "Value"],
     rows: [
       ["Weight / Regimen", `${weightKg} kg × ${mgPerKg} mg/kg`],
-      ["Calculated Dose (q24h)", `${doseMg.toFixed(0)} mg`],
+      ["Calculated Dose (q24h)", `${doseMg.toPrecision(4)} mg`],
     ],
   };
   return finiteOk({ ok: true, doseMg, tableData });
@@ -56,6 +56,8 @@ export function computeAmikTwoPointKe(input: {
   ) {
     return { ok: false, error: "Require c1 > c2 > 0 and t2 > t1 >= 0." };
   }
+  // log(c1) - log(c2), not log(c1/c2): the ratio overflows to Infinity
+  // (ke = Infinity, t1/2 = 0, Cmax NaN at t1 = 0) for extreme pairs.
   const kePerHr = (Math.log(c1) - Math.log(c2)) / (t2Hr - t1Hr);
   const tHalfHr = Math.LN2 / kePerHr;
   const cMaxPeak = c1 * Math.exp(kePerHr * t1Hr);

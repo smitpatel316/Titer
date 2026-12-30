@@ -15,16 +15,24 @@ export function ClsiEp31VerificationPanel({
   onCreateTable?: (table: TableData) => void;
 }) {
   const [raw, setRaw] = useState(DEFAULT_EP31);
+  const [tol, setTol] = useState("5");
   const result = useMemo(() => {
     const parsed = parseEp31PairsText(raw);
-    return parsed.ok ? computeClsiEp31Verification(parsed) : parsed;
-  }, [raw]);
+    const tolerance = Number(tol);
+    return parsed.ok
+      ? computeClsiEp31Verification({ ...parsed, tolerance })
+      : parsed;
+  }, [raw, tol]);
 
   return (
     <div className="flex flex-col gap-3 text-small">
       <label className="flex flex-col gap-1 text-secondary">
-        <span>Paired rows: reference test (≥5 pairs, ±5.0 tol)</span>
+        <span>Paired rows: reference test (≥5 pairs)</span>
         <textarea data-testid="ep31-input" rows={4} value={raw} onChange={(e) => setRaw(e.target.value)} className="w-full rounded border border-separator bg-control px-2 py-1 font-mono text-primary" />
+      </label>
+      <label className="flex flex-col gap-1 text-secondary">
+        <span>Tolerance (±, same units as values)</span>
+        <input data-testid="ep31-tol" value={tol} onChange={(e) => setTol(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
       </label>
       {!result.ok ? (
         <div role="alert" data-testid="ep31-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">

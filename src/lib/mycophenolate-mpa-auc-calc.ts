@@ -33,6 +33,9 @@ export function computeMpaLssAuc(input: {
     rows: [
       ["Estimated AUC0-12", `${auc012MgHrL.toFixed(2)} mg·h/L`],
       ["Target Range (30–60 mg·h/L)", inTarget ? "In range" : "Out of range"],
+      ...(c0MgL === 0 && c05MgL === 0 && c2MgL === 0
+        ? [["Warning", "All concentrations zero: estimate is the regression intercept only"] as [string, string]]
+        : []),
     ],
   };
   return finiteOk({ ok: true, auc012MgHrL, inTarget, tableData });
@@ -65,7 +68,7 @@ export function computeMpaDoseAdjust(input: {
     columns: ["MPA Proportional Dose Adjust", "Value"],
     rows: [
       ["Measured → Target AUC", `${measuredAuc.toFixed(1)} → ${targetAuc.toFixed(1)} mg·h/L`],
-      ["Suggested Dose", `${newDoseMg.toFixed(0)} mg q12h`],
+      ["Suggested Dose", `${newDoseMg.toPrecision(4)} mg q12h`],
     ],
   };
   return finiteOk({ ok: true, newDoseMg, ratio, tableData });
@@ -88,7 +91,7 @@ export function computeMpaSaltConvert(input: {
     columns: ["MMF to EC-MPS Conversion", "Value"],
     rows: [
       ["MMF Input Dose", `${mmfDoseMg.toFixed(0)} mg`],
-      ["Equimolar EC-MPS (×0.72)", `${ecMpsEquivMg.toFixed(0)} mg`],
+      ["Equimolar EC-MPS (×0.72)", `${ecMpsEquivMg.toPrecision(4)} mg`],
     ],
   };
   return finiteOk({ ok: true, ecMpsEquivMg, tableData });

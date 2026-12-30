@@ -111,7 +111,7 @@ export function ValproateFreeFractionPkDialog({
         )}
         {tab === "valproate-loading-dose" && (
           <label className="flex flex-col gap-1 text-secondary">
-            <span>Weight (kg, target 80 µg/mL)</span>
+            <span>Weight (kg, target 80 µg/mL from 0)</span>
             <input value={wt} onChange={(e) => setWt(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
           </label>
         )}

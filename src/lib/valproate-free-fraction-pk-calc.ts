@@ -55,12 +55,15 @@ export function computeValproateAlbuminAdjust(input: {
   albuminGDl: number;
 }): Result<ValpAlbResult> {
   const { totalMcgMl, albuminGDl } = input ?? {};
-  if (!Number.isFinite(totalMcgMl) || totalMcgMl <= 0 || !Number.isFinite(albuminGDl) || albuminGDl <= 0 || albuminGDl > 7) {
-    return { ok: false, error: "Require total > 0 µg/mL and albumin in (0, 7] g/dL." };
+  if (!Number.isFinite(totalMcgMl) || totalMcgMl <= 0 || !Number.isFinite(albuminGDl) || albuminGDl <= 0.4 || albuminGDl > 7) {
+    // At albumin <= 0.4 the linear model puts the free fraction at
+    // >=100%; it was silently capped there while the adjusted total
+    // kept scaling, so the two reported numbers contradicted each other.
+    return { ok: false, error: "Require total > 0 µg/mL and albumin in (0.4, 7] g/dL (linear free-fraction model breaks down below 0.4)." };
   }
   // Approximate free-fraction adjustment: alpha_u rises inversely with albumin (normal ref 4.0 g/dL)
   const adjustedTotalMcgMl = totalMcgMl * (4.0 / albuminGDl);
-  const estimatedAlphaPct = Math.min(100, 10 * (4.0 / albuminGDl));
+  const estimatedAlphaPct = 10 * (4.0 / albuminGDl);
 
   const tableData: TableData = {
     columns: ["Valproate Hypoalbuminemia Adj.", "Value"],

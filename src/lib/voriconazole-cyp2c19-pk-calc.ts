@@ -3,6 +3,14 @@ import type { TableData } from "../store/types";
 import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Display helper: a small nonzero value must not render as zero
+// (sweep195 display-zeroing bundle); fall back to 3 significant
+// figures when fixed decimals would erase it.
+function fmt(v: number, digits: number): string {
+  if (v !== 0 && Math.abs(v) < 0.5 * 10 ** -digits) return v.toPrecision(3);
+  return v.toFixed(digits);
+}
+
 
 export function parseStrictFinite(raw: string): number | null {
   const s = raw.trim();
@@ -37,8 +45,9 @@ export function computeVoriStartDose(input: {
   const tableData: TableData = {
     columns: ["Voriconazole Weight-Based Start", "Value"],
     rows: [
-      ["Loading Dose (q12h × 2)", `${loadingDoseMg.toFixed(0)} mg`],
-      ["Maintenance Dose (q12h)", `${maintenanceDoseMg.toFixed(0)} mg`],
+      ["Loading Dose (q12h × 2)", `${fmt(loadingDoseMg, 0)} mg`],
+      ["Maintenance Dose (q12h)", `${fmt(maintenanceDoseMg, 0)} mg`],
+      ["Note", "CYP2C19 phenotype is not modelled by this calculator; poor metabolizers need lower doses and closer TDM."],
     ],
   };
   return finiteOk({ ok: true, loadingDoseMg, maintenanceDoseMg, tableData });
@@ -47,6 +56,7 @@ export function computeVoriStartDose(input: {
 export interface VoriTroughResult {
   newDoseMg: number;
   inRange: boolean;
+  warning: string | null;
   tableData: TableData;
 }
 
@@ -67,14 +77,24 @@ export function computeVoriTroughAdjust(input: {
   }
   const inRange = measuredTroughMgL >= 1.0 && measuredTroughMgL <= 5.5;
   const newDoseMg = currentDoseMg * (targetTroughMgL / measuredTroughMgL);
+  // Sweep195: voriconazole PK is saturable/nonlinear, so a linear
+  // proportional jump (the shipped test pins 200 mg at 0.8 mg/L ->
+  // 625 mg q12h) can overshoot badly. Flag large changes instead
+  // of presenting them as a plain suggestion.
+  const ratio = targetTroughMgL / measuredTroughMgL;
+  const warning =
+    ratio > 1.5 || ratio < 0.67
+      ? "Voriconazole PK is nonlinear (saturable): proportional scaling overstates the needed change. Adjust in smaller steps, consider CYP2C19 phenotype, and recheck trough."
+      : null;
   const tableData: TableData = {
     columns: ["Voriconazole Trough Adjustment", "Value"],
     rows: [
       ["Measured Cmin (1.0–5.5 mg/L)", `${measuredTroughMgL.toFixed(2)} mg/L (${inRange ? "In range" : "Out of range"})`],
-      ["Suggested Proportional Dose", `${newDoseMg.toFixed(0)} mg q12h`],
+      ["Suggested Proportional Dose", `${fmt(newDoseMg, 0)} mg q12h`],
+      ...(warning ? [["Warning", warning] as [string, string]] : []),
     ],
   };
-  return finiteOk({ ok: true, newDoseMg, inRange, tableData });
+  return finiteOk({ ok: true, newDoseMg, inRange, warning, tableData });
 }
 
 export interface VoriHepaticResult {
@@ -98,7 +118,7 @@ export function computeVoriHepaticChildPugh(input: {
   const tableData: TableData = {
     columns: ["Voriconazole Hepatic Adjustment", "Value"],
     rows: [
-      ["Child-Pugh A/B Maintenance", `${reducedMaintMg.toFixed(0)} mg q12h (-${reductionPct}%)`],
+      ["Child-Pugh A/B Maintenance", `${fmt(reducedMaintMg, 0)} mg q12h (-${reductionPct}%)`],
       ["Loading Dose", "Standard (unchanged)"],
     ],
   };

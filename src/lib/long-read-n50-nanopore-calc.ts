@@ -24,8 +24,10 @@ export function computeLongReadN50Summary(input: {
   lengthsBp: number[];
 }): Result<LongReadN50Result> {
   const lengths = input?.lengthsBp;
-  if (!Array.isArray(lengths) || lengths.length === 0 || lengths.some((v) => !Number.isFinite(v) || v <= 0)) {
-    return { ok: false, error: "Provide at least 1 positive finite read length (bp)." };
+  if (!Array.isArray(lengths) || lengths.length === 0 || lengths.some((v) => !Number.isFinite(v) || v <= 0 || !Number.isInteger(v))) {
+    // Sweep195: fractional bp lengths accepted; Batch 155 engine
+    // also lacked finiteOk (totalBases Infinity returned ok:true).
+    return { ok: false, error: "Provide at least 1 positive whole-number read length (bp)." };
   }
   const sorted = [...lengths].sort((a, b) => b - a);
   const totalBases = sorted.reduce((s, v) => s + v, 0);

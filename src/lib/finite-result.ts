@@ -1,4 +1,4 @@
-// Sweep194 guard: a calculator must never report ok:true with a
+// Sweep194 guard (extended to Batches 156-158 in sweep195): a calculator must never report ok:true with a
 // non-finite numeric field or a NaN/Infinity rendered into its table
 // (fabricated success at extreme magnitudes). Wrap every ok:true
 // return in the Batches 128-143 engines; overflow then fails loudly
@@ -12,7 +12,10 @@ function deepFinite(value: unknown): boolean {
   if (value !== null && typeof value === "object") {
     return Object.values(value).every(deepFinite);
   }
-  return true;
+  // boolean/null are legitimate result fields; undefined, functions,
+  // symbols and bigints are not (an undefined numeric field would
+  // silently vanish from the MCP JSON while ok:true stands).
+  return typeof value === "boolean" || value === null;
 }
 
 export function finiteOk<T extends { ok: true }>(

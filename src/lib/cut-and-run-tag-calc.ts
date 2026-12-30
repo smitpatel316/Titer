@@ -29,12 +29,12 @@ export function computeCutRunReactionMix(input: {
   const beadsUlPerSample = input?.beadsUlPerSample ?? 10;
   const enzymeUlPerSample = input?.enzymeUlPerSample ?? 2.5;
   if (
-    !Number.isFinite(samples) || samples <= 0 ||
+    !Number.isFinite(samples) || samples <= 0 || !Number.isInteger(samples) ||
     !Number.isFinite(overagePct) || overagePct < 0 ||
     !Number.isFinite(beadsUlPerSample) || beadsUlPerSample <= 0 ||
     !Number.isFinite(enzymeUlPerSample) || enzymeUlPerSample <= 0
   ) {
-    return { ok: false, error: "Require samples/volumes > 0 and overage % >= 0." };
+    return { ok: false, error: "Require a whole-number sample count, volumes > 0, and overage % >= 0." };
   }
   const effectiveSamples = samples * (1 + overagePct / 100);
   const totalBeadsUl = effectiveSamples * beadsUlPerSample;
@@ -65,11 +65,16 @@ export function computeCutRunSpikeInScale(input: {
   const totalReads = input?.totalReads;
   const scaleConst = input?.scaleConst ?? 10000;
   if (
-    !Number.isFinite(spikeInReads) || spikeInReads <= 0 ||
-    !Number.isFinite(totalReads) || totalReads <= 0 ||
+    !Number.isFinite(spikeInReads) || spikeInReads <= 0 || !Number.isInteger(spikeInReads) ||
+    !Number.isFinite(totalReads) || totalReads <= 0 || !Number.isInteger(totalReads) ||
     !Number.isFinite(scaleConst) || scaleConst <= 0
   ) {
-    return { ok: false, error: "Require spike-in reads, total reads, and scale constant > 0." };
+    return { ok: false, error: "Require whole-number spike-in/total reads and scale constant > 0." };
+  }
+  if (spikeInReads > totalReads) {
+    // Sweep195: spike-in reads are a subset of total reads; the old
+    // code reported spike fractions above 100% as a result.
+    return { ok: false, error: "Spike-in reads cannot exceed total reads." };
   }
   const scaleFactor = scaleConst / spikeInReads;
   const spikePct = (spikeInReads / totalReads) * 100;

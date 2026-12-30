@@ -103,14 +103,21 @@ export function computeHenzeZirklerNormality(input: {
     return { ok: false, error: "Sample size capped at n=200 for pairwise Mahalanobis matrix." };
   }
 
+  // Sweep196: HZ is affine invariant, so scale-normalize each column by
+  // its max |value| first; raw sums/squares overflow at 1e200 and
+  // underflow at 1e-200, falsely reporting zero variance.
+  const colScale = Array.from({ length: p }, (_, j) =>
+    matrix.reduce((m, row) => Math.max(m, Math.abs(row[j])), 0));
+  const scaledMatrix = matrix.map((row) =>
+    row.map((v, j) => (colScale[j] > 0 ? v / colScale[j] : v)));
   // Standardize columns for numerical stability (HZ is affine invariant).
   const means = new Array<number>(p).fill(0);
   const sds = new Array<number>(p).fill(0);
   for (let j = 0; j < p; j++) {
-    for (let i = 0; i < n; i++) means[j] += matrix[i][j];
+    for (let i = 0; i < n; i++) means[j] += scaledMatrix[i][j];
     means[j] /= n;
     for (let i = 0; i < n; i++) {
-      const d = matrix[i][j] - means[j];
+      const d = scaledMatrix[i][j] - means[j];
       sds[j] += d * d;
     }
     sds[j] = Math.sqrt(sds[j] / n);
@@ -118,7 +125,7 @@ export function computeHenzeZirklerNormality(input: {
       return { ok: false, error: `Column ${j + 1} has zero variance; covariance is singular.` };
     }
   }
-  const Z = matrix.map((row) => row.map((v, j) => (v - means[j]) / sds[j]));
+  const Z = scaledMatrix.map((row) => row.map((v, j) => (v - means[j]) / sds[j]));
   // Sample MLE covariance S = (1/n) Z^T Z.
   const S: number[][] = Array.from({ length: p }, () => new Array<number>(p).fill(0));
   for (let r = 0; r < p; r++) {

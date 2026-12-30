@@ -39,20 +39,22 @@ export function parseGroupedMatrixText(raw: string): Result<{ groups: BoxMGroup[
 
 function logDet(mat: number[][]): number | null {
   const m = mat.length;
-  const a = mat.map((r) => [...r]);
-  // Singularity threshold relative to matrix scale: an absolute 1e-18
-  // pivot falsely rejects well-conditioned covariances of small-unit
-  // variables (e.g. SD ~1e-10, variance ~1e-20).
-  const scale = Math.max(...a.flat().map((v) => Math.abs(v)));
-  if (!(scale > 0) || !Number.isFinite(scale)) return null;
-  let sumLog = 0;
+  // Equilibrate to correlation form first: a pivot threshold relative
+  // to the largest entry still falsely rejects well-conditioned
+  // mixed-unit covariances (variances 1 and 1e-20 on the diagonal).
+  // log|Sigma| = log|R| + sum log(diag Sigma).
+  const diag = mat.map((r, i) => r[i]);
+  if (diag.some((d) => !(d > 0) || !Number.isFinite(d))) return null;
+  const a = mat.map((r, i) => r.map((v, j) => v / Math.sqrt(diag[i]) / Math.sqrt(diag[j])));
+  if (a.flat().some((v) => !Number.isFinite(v))) return null;
+  let sumLog = diag.reduce((s, d) => s + Math.log(d), 0);
   for (let col = 0; col < m; col++) {
     let pivRow = col;
     for (let r = col + 1; r < m; r++) {
       if (Math.abs(a[r][col]) > Math.abs(a[pivRow][col])) pivRow = r;
     }
     const piv = a[pivRow][col];
-    if (Math.abs(piv) < 1e-12 * scale) return null;
+    if (Math.abs(piv) < 1e-12) return null;
     if (pivRow !== col) [a[col], a[pivRow]] = [a[pivRow], a[col]];
     sumLog += Math.log(Math.abs(a[col][col]));
     for (let r = col + 1; r < m; r++) {

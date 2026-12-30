@@ -119,7 +119,14 @@ export function computeRoystonMvnNormality(input: {
   const mMean = mScores.reduce((a, b) => a + b, 0) / n;
   const mVar = mScores.reduce((a, b) => a + (b - mMean) ** 2, 0);
 
-  const cols: number[][] = Array.from({ length: p }, (_, j) => matrix.map((r) => r[j]));
+  // Sweep196: W' and pairwise correlations are scale-invariant; normalize
+  // each column by max |value| so squares neither overflow (fabricated
+  // r=0 at 1e150) nor underflow at extreme magnitudes.
+  const cols: number[][] = Array.from({ length: p }, (_, j) => {
+    const raw = matrix.map((r) => r[j]);
+    const scale = raw.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    return scale > 0 ? raw.map((v) => v / scale) : raw;
+  });
   const rVals: number[] = [];
   const u = Math.log(n);
   const muSf = -1.2725 + 1.0521 * (Math.log(u) - u);

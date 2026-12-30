@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.45.0",
+    title: "Titer 2.45.0 \u2014 Scientific Workbench grows to 636 tools (Batches 159-170)",
+    items: [
+      "The Scientific Workbench hub of 636 tools adds 48 new calculators across Batches 159-170 (Roadmap v36-v40) \u2014 Brier skill score, EWMA control limits, Westgard multi-rule QC and CLSI EP18/EP20/EP22/EP33 risk and drift tools; Terry-Hoeffding scores, Bowman-Shenton, Henze-Zirkler and Royston normality tests, Tarone-Ware, Peto-Prentice and Gehan-Breslow-Wilcoxon logrank variants, and Cochran-Armitage exact trend; distribution-distance suite (Bhattacharyya, Hellinger, Wasserstein-1D, Jensen-Shannon, Kullback-Leibler, total variation, energy distance, MMD-RBF, chi-square divergence); spatial Visium, RNA-Scope/smFISH, MERFISH/seqFISH, Ribo-seq, GRO-seq, PRO-seq, MNase-seq, RIP-seq, CAGE-seq, DamID-seq, BrdU-seq and ChIRP-seq planning calculators; and ganciclovir/valganciclovir, colistin, posaconazole/itraconazole, cefepime, daptomycin, piperacillin-tazobactam, flucytosine, isoniazid/rifampin, ceftazidime-avibactam, ethambutol/pyrazinamide, aztreonam and ertapenem PK/TDM calculators \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 195/196 audit fixes ride along: Batches 146-170 calculators fail loudly instead of reporting success with NaN or Infinity at extreme magnitudes, Henze-Zirkler/Royston/Buishand/Harris-Boyd are scale-invariant, Wilcoxon-Pratt exact p, footrule tie moments and scale/sign/PK-warning bundles land, and the phage packaging dialog now takes total PFU instead of a PFU/mL titer.",
+    ],
+  },
+  {
     version: "2.44.0",
     title: "Titer 2.44.0 \u2014 Scientific Workbench grows to 588 tools (Batches 155-158)",
     items: [

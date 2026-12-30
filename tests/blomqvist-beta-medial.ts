@@ -11,7 +11,7 @@ assert.ok(
     r.concordant === 8 &&
     r.discordant === 0 &&
     Math.abs(r.beta - 1) < 1e-9 &&
-    r.se === 0 &&
+    Math.abs(r.se - 1 / Math.sqrt(8)) < 1e-9 &&
     Math.abs(r.zScore - Math.sqrt(8)) < 1e-9 &&
     r.pValue < 0.01,
 );

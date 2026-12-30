@@ -3,6 +3,14 @@ import type { TableData } from "../store/types";
 import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Display helper: a small nonzero value must not render as zero
+// (sweep195 display-zeroing bundle); fall back to 3 significant
+// figures when fixed decimals would erase it.
+function fmt(v: number, digits: number): string {
+  if (v !== 0 && Math.abs(v) < 0.5 * 10 ** -digits) return v.toPrecision(3);
+  return v.toFixed(digits);
+}
+
 
 export function parseStrictFinite(raw: string): number | null {
   const s = raw.trim();
@@ -24,11 +32,12 @@ export function computePegRnaPbsRttTm(input: {
 }): Result<PegRnaTmResult> {
   const { pbsLen, pbsGcPct, rttLen } = input ?? {};
   if (
-    !Number.isFinite(pbsLen) || pbsLen < 5 ||
+    !Number.isFinite(pbsLen) || pbsLen < 5 || !Number.isInteger(pbsLen) ||
     !Number.isFinite(pbsGcPct) || pbsGcPct < 0 || pbsGcPct > 100 ||
-    !Number.isFinite(rttLen) || rttLen < 5
+    !Number.isFinite(rttLen) || rttLen < 5 || !Number.isInteger(rttLen)
   ) {
-    return { ok: false, error: "Require PBS >= 5 nt, GC% in [0, 100], and RTT >= 5 nt." };
+    // Sweep195: fractional nucleotide lengths were accepted.
+    return { ok: false, error: "Require whole-number PBS >= 5 nt, GC% in [0, 100], and whole-number RTT >= 5 nt." };
   }
   const nGc = (pbsLen * pbsGcPct) / 100;
   const nAt = pbsLen - nGc;
@@ -55,8 +64,9 @@ export function computePe3NickDistance(input: {
   nickCutPos: number;
 }): Result<Pe3NickResult> {
   const { pegrnaCutPos, nickCutPos } = input ?? {};
-  if (!Number.isFinite(pegrnaCutPos) || !Number.isFinite(nickCutPos)) {
-    return { ok: false, error: "Cut positions must be finite base-pair coordinates." };
+  if (!Number.isFinite(pegrnaCutPos) || !Number.isFinite(nickCutPos) ||
+      !Number.isInteger(pegrnaCutPos) || !Number.isInteger(nickCutPos)) {
+    return { ok: false, error: "Cut positions must be whole-number base-pair coordinates." };
   }
   const distanceBp = Math.abs(nickCutPos - pegrnaCutPos);
   const optimalWindow = distanceBp >= 40 && distanceBp <= 90;
@@ -96,7 +106,7 @@ export function computePrimePlasmidRatio(input: {
   const tableData: TableData = {
     columns: ["Prime Editing Plasmid Mix", "Value"],
     rows: [
-      ["Total DNA", `${totalDnaNg.toFixed(0)} ng`],
+      ["Total DNA", `${fmt(totalDnaNg, 0)} ng`],
       ["PE : pegRNA : ngRNA (mass)", `${peToPegRatio.toFixed(2)} : 1.00 : ${nickToPegRatio.toFixed(2)}`],
     ],
   };
