@@ -5842,6 +5842,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Omadacycline ABSSSI/CABP IV-PO regimens, 150 mg tablet count, and 4h/2h fasting gate.",
     keywords: ["omadacycline", "absssi", "cabp", "fasting", "tablets", "pk"],
   },
+  {
+    id: "routledge-beta-div",
+    title: "Routledge Beta Diversity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Routledge (1977) beta diversity S^2/(2r + S) - 1 from total species and overlapping pairs.",
+    keywords: ["routledge", "beta", "overlap", "diversity", "ecology"],
+  },
+  {
+    id: "baselga-beta-nes",
+    title: "Baselga Beta Partitioning",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Baselga (2010) pairwise beta partitioning into Sorensen, Simpson turnover, and nestedness.",
+    keywords: ["baselga", "beta", "nestedness", "turnover", "sorensen", "simpson"],
+  },
+  {
+    id: "hm5c-seq-bs-calc",
+    title: "5hmC oxBS Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "oxBS KRuO4 oxidation mix, BS - oxBS 5hmC subtraction, and spike-in oxidation QC.",
+    keywords: ["5hmc", "oxbs", "kruo4", "bisulfite", "epigenetics", "methylation"],
+  },
+  {
+    id: "lefamulin-pk-dosing",
+    title: "Lefamulin PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Lefamulin CABP IV/PO regimens, Child-Pugh C hepatic gate, and course vial/tablet count.",
+    keywords: ["lefamulin", "pleuromutilin", "cabp", "hepatic", "child-pugh", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

@@ -758,6 +758,10 @@ import { computeKvalsethEvenness } from "../stats/column/kvalseth-evenness-calc"
 import { computeLennonBetaSim } from "../stats/column/lennon-beta-sim";
 import { computeIceCyanoMix, computeIceAgRate, computeIceEditQc } from "./inosine-seq-ice-calc";
 import { computeOmadaRegimen, computeOmadaCourseTabs, computeOmadaFastingGate } from "./omadacycline-pk-dosing-calc";
+import { computeRoutledgeBeta } from "../stats/column/routledge-beta-div";
+import { computeBaselgaBeta } from "../stats/column/baselga-beta-nes";
+import { computeHm5cOxbsMix, computeHm5cDiffCalc, computeHm5cConvQc } from "./hm5c-seq-bs-calc";
+import { computeLefaRegimen, computeLefaHepaticGate, computeLefaCourseUnits } from "./lefamulin-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2596,6 +2600,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "lennon-beta-sim": { aShared: 6, bUnique: 2, cUnique: 4 },
   "inosine-seq-ice-calc": { mode: "ice-cyano-mix", nSamples: 4 },
   "omadacycline-pk-dosing": { mode: "omada-regimen", regimen: "absssi_po_only" },
+  "routledge-beta-div": { totalSpeciesS: 10, overlapPairsR: 15 },
+  "baselga-beta-nes": { aShared: 6, bUnique: 2, cUnique: 6 },
+  "hm5c-seq-bs-calc": { mode: "hm5c-oxbs-mix", nSamples: 4 },
+  "lefamulin-pk-dosing": { mode: "lefa-regimen", route: "iv_cabp" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5099,6 +5107,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "omada-course-tabs") return computeOmadaCourseTabs(input as never);
         if (mode === "omada-fasting-gate") return computeOmadaFastingGate(input as never);
         return computeOmadaRegimen(input as never);
+      }
+      case "routledge-beta-div": return computeRoutledgeBeta(input as never);
+      case "baselga-beta-nes": return computeBaselgaBeta(input as never);
+      case "hm5c-seq-bs-calc": {
+        const mode = modeOf(input, ["hm5c-oxbs-mix", "hm5c-diff-calc", "hm5c-conv-qc"], "hm5c-oxbs-mix");
+        if (mode === "hm5c-diff-calc") return computeHm5cDiffCalc(input as never);
+        if (mode === "hm5c-conv-qc") return computeHm5cConvQc(input as never);
+        return computeHm5cOxbsMix(input as never);
+      }
+      case "lefamulin-pk-dosing": {
+        const mode = modeOf(input, ["lefa-regimen", "lefa-hepatic-gate", "lefa-course-units"], "lefa-regimen");
+        if (mode === "lefa-hepatic-gate") return computeLefaHepaticGate(input as never);
+        if (mode === "lefa-course-units") return computeLefaCourseUnits(input as never);
+        return computeLefaRegimen(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
