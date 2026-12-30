@@ -690,6 +690,10 @@ import { computeTsallisDivergenceDiscrete } from "../stats/column/tsallis-diverg
 import { computeGoodTuringCoverage } from "../stats/column/good-turing-coverage";
 import { computeDripIpMix, computeDripRnasehEnrichment, computeDripGcSkew } from "./drip-seq-rloop-calc";
 import { computeCaspofunginAdultDose, computeCaspofunginPedsBsa, computeCaspofunginInfusion } from "./caspofungin-pk-dosing-calc";
+import { computeBergerParkerDominance } from "../stats/column/berger-parker-dominance";
+import { computeCanberraDistance } from "../stats/column/canberra-distance-calc";
+import { computeMedipAbMix, computeMedipSpikeEnrichment, computeMedipAdapterMolar } from "./medip-seq-ip-calc";
+import { computeTmpSmxWeightDose, computeTmpSmxRenalBand, computeTmpSmxTablets } from "./trimethoprim-smx-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2460,6 +2464,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "good-turing-coverage": { counts: [1, 1, 2, 5, 11, 30, 50] },
   "drip-seq-rloop-calc": { mode: "drip-ip-mix", dnaUg: 4.4 },
   "caspofungin-pk-dosing": { mode: "caspofungin-adult-dose", childPugh: "A" },
+  "berger-parker-dominance": { counts: [50, 20, 15, 10, 5] },
+  "canberra-distance-calc": { vecA: [1, 2, 3, 0], vecB: [2, 2, 6, 0] },
+  "medip-seq-ip-calc": { mode: "medip-ab-mix", dnaUg: 1 },
+  "trimethoprim-smx-pk": { mode: "tmpsmx-weight-dose", weightKg: 64 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4725,6 +4733,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "caspofungin-peds-bsa") return computeCaspofunginPedsBsa(input as never);
         if (mode === "caspofungin-infusion-rate") return computeCaspofunginInfusion(input as never);
         return computeCaspofunginAdultDose(input as never);
+      }
+      case "berger-parker-dominance": return computeBergerParkerDominance(input as never);
+      case "canberra-distance-calc": return computeCanberraDistance(input as never);
+      case "medip-seq-ip-calc": {
+        const mode = modeOf(input, ["medip-ab-mix", "medip-spike-enrichment", "medip-adapter-molar"], "medip-ab-mix");
+        if (mode === "medip-spike-enrichment") return computeMedipSpikeEnrichment(input as never);
+        if (mode === "medip-adapter-molar") return computeMedipAdapterMolar(input as never);
+        return computeMedipAbMix(input as never);
+      }
+      case "trimethoprim-smx-pk": {
+        const mode = modeOf(input, ["tmpsmx-weight-dose", "tmpsmx-renal-band", "tmpsmx-tablets"], "tmpsmx-weight-dose");
+        if (mode === "tmpsmx-renal-band") return computeTmpSmxRenalBand(input as never);
+        if (mode === "tmpsmx-tablets") return computeTmpSmxTablets(input as never);
+        return computeTmpSmxWeightDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

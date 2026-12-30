@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeBergerParkerDominance, parseBergerParkerText } from "../src/stats/column/berger-parker-dominance";
+const p = parseBergerParkerText("50 20 15 10 5");
+assert.equal(p.ok, true);
+const r = computeBergerParkerDominance(p);
+assert.equal(r.ok, true);
+assert.ok(Math.abs(r.dominance - 0.5) < 1e-9);
+assert.ok(Math.abs(r.reciprocal - 2) < 1e-9);
+assert.equal(parseBergerParkerText("0 0").ok, false);
+console.log("ok   berger-parker-dominance tests passed");

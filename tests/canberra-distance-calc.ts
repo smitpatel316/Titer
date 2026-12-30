@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeCanberraDistance, parseCanberraText } from "../src/stats/column/canberra-distance-calc";
+const p = parseCanberraText("1 2 3 0\n2 2 6 0");
+assert.equal(p.ok, true);
+const r = computeCanberraDistance(p);
+assert.equal(r.ok, true);
+assert.equal(r.activeBins, 3);
+assert.ok(Math.abs(r.canberra - (1/3 + 0 + 3/9)) < 1e-9);
+assert.equal(computeCanberraDistance({ vecA: [0, 0], vecB: [0, 0] }).ok, false);
+console.log("ok   canberra-distance-calc tests passed");
