@@ -798,6 +798,10 @@ import { computeKulczynskiDist } from "../stats/column/kulczynski-dist-calc";
 import { computeMountfordSim } from "../stats/column/mountford-sim-calc";
 import { computeSmfMtaseMix, computeSmfMethPct, computeSmfCooccQc } from "./smf-seq-footprint-calc";
 import { computeCapWeightDose, computeCapRenalGate, computeCapSafetyGate } from "./capreomycin-pk-dosing-calc";
+import { computeBrayCurtis } from "../stats/column/bray-curtis-dissim";
+import { computeSorensenBeta } from "../stats/column/sorensen-beta-turn";
+import { computeExoDigestMix, computeExoPeakRatio, computeExoBgQc } from "./chip-exo-peak-calc";
+import { computeKanWeightDose, computeKanRenalGate, computeKanPeakTdm } from "./kanamycin-tb-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2676,6 +2680,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "mountford-sim-calc": { a: 10, b: 8, j: 4 },
   "smf-seq-footprint-calc": { mode: "smf-mtase-mix", nSamples: 4 },
   "capreomycin-pk-dosing": { mode: "cap-weight-dose", weightKg: 60 },
+  "bray-curtis-dissim": { groupA: [10, 20, 30], groupB: [10, 20, 30] },
+  "sorensen-beta-turn": { sharedA: 10, uniqueB: 4, uniqueC: 2 },
+  "chip-exo-peak-calc": { mode: "exo-digest-mix", nSamples: 4 },
+  "kanamycin-tb-pk-dosing": { mode: "kan-weight-dose", weightKg: 60 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5319,6 +5327,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "cap-renal-gate") return computeCapRenalGate(input as never);
         if (mode === "cap-safety-gate") return computeCapSafetyGate(input as never);
         return computeCapWeightDose(input as never);
+      }
+      case "bray-curtis-dissim": return computeBrayCurtis(input as never);
+      case "sorensen-beta-turn": return computeSorensenBeta(input as never);
+      case "chip-exo-peak-calc": {
+        const mode = modeOf(input, ["exo-digest-mix", "exo-peak-ratio", "exo-bg-qc"], "exo-digest-mix");
+        if (mode === "exo-peak-ratio") return computeExoPeakRatio(input as never);
+        if (mode === "exo-bg-qc") return computeExoBgQc(input as never);
+        return computeExoDigestMix(input as never);
+      }
+      case "kanamycin-tb-pk-dosing": {
+        const mode = modeOf(input, ["kan-weight-dose", "kan-renal-gate", "kan-peak-tdm"], "kan-weight-dose");
+        if (mode === "kan-renal-gate") return computeKanRenalGate(input as never);
+        if (mode === "kan-peak-tdm") return computeKanPeakTdm(input as never);
+        return computeKanWeightDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

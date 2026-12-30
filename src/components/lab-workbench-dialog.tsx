@@ -638,6 +638,10 @@ import { KulczynskiDistCalcPanel } from "./kulczynski-dist-calc-panel";
 import { MountfordSimCalcPanel } from "./mountford-sim-calc-panel";
 import { SmfSeqFootprintDialog } from "./smf-seq-footprint-dialog";
 import { CapreomycinPkDosingDialog } from "./capreomycin-pk-dosing-dialog";
+import { BrayCurtisDissimPanel } from "./bray-curtis-dissim-panel";
+import { SorensenBetaTurnPanel } from "./sorensen-beta-turn-panel";
+import { ChipExoPeakDialog } from "./chip-exo-peak-dialog";
+import { KanamycinTbPkDosingDialog } from "./kanamycin-tb-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1450,6 +1454,10 @@ export function LabWorkbenchDialog({
         return <KulczynskiDistCalcPanel onCreateTable={createTable("Kulczynski Dist")} />;
       case "mountford-sim-calc":
         return <MountfordSimCalcPanel onCreateTable={createTable("Mountford Sim")} />;
+      case "bray-curtis-dissim":
+        return <BrayCurtisDissimPanel onCreateTable={createTable("Bray-Curtis")} />;
+      case "sorensen-beta-turn":
+        return <SorensenBetaTurnPanel onCreateTable={createTable("Sorensen Beta")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3550,6 +3558,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "capreomycin-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Capreomycin PK")}
+      />
+      <ChipExoPeakDialog
+        open={openDialogId === "chip-exo-peak-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ChIP-exo")}
+      />
+      <KanamycinTbPkDosingDialog
+        open={openDialogId === "kanamycin-tb-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Kanamycin PK")}
       />
     </>
   );

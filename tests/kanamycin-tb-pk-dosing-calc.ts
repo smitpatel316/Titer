@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeKanPeakTdm, computeKanRenalGate, computeKanWeightDose } from "../src/lib/kanamycin-tb-pk-dosing-calc";
+const w = computeKanWeightDose({ weightKg: 60 });
+assert.equal(w.ok, true); assert.ok(Math.abs(w.doseMg - 900) < 1e-9);
+const r = computeKanRenalGate({ crcl: 80 });
+assert.equal(r.ok, true); assert.ok(r.interval.startsWith("DAILY"));
+const t = computeKanPeakTdm({ peakUgMl: 40 });
+assert.equal(t.ok, true); assert.ok(t.status.startsWith("TARGET"));
+assert.equal(computeKanPeakTdm({ peakUgMl: 200 }).ok, false);
+console.log("ok   kanamycin-tb-pk-dosing-calc tests passed");
