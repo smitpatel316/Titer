@@ -458,6 +458,10 @@ import { LillieforsKsNormalPanel } from "./lilliefors-ks-normal-panel";
 import { ClsiEp16UncertaintyPanel } from "./clsi-ep16-uncertainty-panel";
 import { ClipSeqCrosslinkDialog } from "./clip-seq-crosslink-dialog";
 import { AmikacinIntervalPkDialog } from "./amikacin-interval-pk-dialog";
+import { KolmogorovSmirnovTwoPanel } from "./kolmogorov-smirnov-two-panel";
+import { ClsiEp19MethodEvalPanel } from "./clsi-ep19-method-eval-panel";
+import { HiCContactMatrixDialog } from "./hi-c-contact-matrix-dialog";
+import { MeropenemExtendedInfusionDialog } from "./meropenem-extended-infusion-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1090,6 +1094,10 @@ export function LabWorkbenchDialog({
         return <LillieforsKsNormalPanel onCreateTable={createTable("Lilliefors Test")} />;
       case "clsi-ep16-uncertainty":
         return <ClsiEp16UncertaintyPanel onCreateTable={createTable("CLSI EP16 Six-Sigma")} />;
+      case "kolmogorov-smirnov-two":
+        return <KolmogorovSmirnovTwoPanel onCreateTable={createTable("Two-Sample KS")} />;
+      case "clsi-ep19-method-eval":
+        return <ClsiEp19MethodEvalPanel onCreateTable={createTable("CLSI EP19 TEa")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2740,6 +2748,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "amikacin-interval-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Amikacin PK")}
+      />
+      <HiCContactMatrixDialog
+        open={openDialogId === "hi-c-contact-matrix-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Hi-C Matrix")}
+      />
+      <MeropenemExtendedInfusionDialog
+        open={openDialogId === "meropenem-extended-infusion"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Meropenem PK")}
       />
     </>
   );
