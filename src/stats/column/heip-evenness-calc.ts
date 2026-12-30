@@ -25,7 +25,7 @@ export function computeHeipEvenness(input: { counts: number[] }): Result<{
   }
   const pos = counts.filter((v) => v > 0);
   if (pos.length < 2) return { ok: false, error: "At least 2 taxa must be > 0." };
-  const mx = Math.max(...pos);
+  const mx = pos.reduce((m, v) => Math.max(m, v), -Infinity);
   const total = pos.reduce((s, v) => s + v / mx, 0);
   let shannonH = 0; for (const v of pos) { const p = v / mx / total; shannonH -= p * Math.log(p); }
   const expH = Math.exp(shannonH);

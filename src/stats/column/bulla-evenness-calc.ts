@@ -26,7 +26,7 @@ export function computeBullaEvenness(input: { abundances: number[] }): Result<{
   const pos = arr.filter((v) => v > 0);
   const sObs = pos.length;
   if (sObs < 2) return { ok: false, error: "Require at least 2 strictly positive taxa." };
-  const scale = Math.max(...pos);
+  const scale = pos.reduce((m, v) => Math.max(m, v), -Infinity);
   const scaled = pos.map((v) => v / scale);
   const total = scaled.reduce((s, v) => s + v, 0);
   const invS = 1 / sObs;

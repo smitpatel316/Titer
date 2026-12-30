@@ -46,7 +46,7 @@ export function computeTsallisDivergenceDiscrete(input: { distP: number[]; distQ
   if (!Number.isFinite(q) || q <= 0) return { ok: false, error: "Entropic index q must be finite and > 0." };
   // Scale by max first: raw sums overflow to Infinity at ~1e308 weights,
   // zeroing every normalized entry and fabricating Dq=0 (or 2 for q<1).
-  const mp = Math.max(...distP); const mq = Math.max(...distQ);
+  const mp = distP.reduce((m, v) => Math.max(m, v), -Infinity); const mq = distQ.reduce((m, v) => Math.max(m, v), -Infinity);
   const sp = distP.reduce((s, v) => s + v / mp, 0);
   const sq = distQ.reduce((s, v) => s + v / mq, 0);
   const p = distP.map((v) => v / mp / sp);

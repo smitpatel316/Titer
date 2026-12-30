@@ -26,7 +26,7 @@ export function computeIceRichness(input: { incidences: number[]; nSamples?: num
   }
   const pos = arr.filter((v) => v > 0);
   if (pos.length < 1) return { ok: false, error: "Require at least 1 positive incidence." };
-  const maxQ = Math.max(...pos);
+  const maxQ = pos.reduce((m, v) => Math.max(m, v), -Infinity);
   const nSamples = input?.nSamples ?? Math.max(maxQ, 2);
   if (!Number.isFinite(nSamples) || !Number.isInteger(nSamples) || nSamples < 2 || maxQ > nSamples) {
     return { ok: false, error: "Require integer nSamples >= 2 and >= max(incidences)." };
@@ -60,7 +60,7 @@ export function computeIceRichness(input: { incidences: number[]; nSamples?: num
   if (nInfreq <= 1) return { ok: false, error: "Require N_infreq > 1 for ICE CV estimation." };
   let sumQ = 0;
   for (const q of infreq) sumQ += q * (q - 1);
-  const maxInfreqQ = Math.max(...infreq);
+  const maxInfreqQ = infreq.reduce((m, v) => Math.max(m, v), -Infinity);
   if (rInfreq < maxInfreqQ) {
     return { ok: false, error: `rInfreq must be >= max infrequent incidence (${maxInfreqQ}).` };
   }

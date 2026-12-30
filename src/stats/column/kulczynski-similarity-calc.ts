@@ -35,7 +35,7 @@ export function computeKulczynskiSimilarity(input: { sampleA: number[]; sampleB:
       sampleA.some((v) => !Number.isFinite(v) || v < 0) || sampleB.some((v) => !Number.isFinite(v) || v < 0)) {
     return { ok: false, error: "Provide two equal-length arrays (>=2) of non-negative finite values." };
   }
-  const scale = Math.max(...sampleA, ...sampleB);
+  const scale = sampleB.reduce((m, v) => Math.max(m, v), sampleA.reduce((m, v) => Math.max(m, v), -Infinity));
   if (scale <= 0) return { ok: false, error: "Both sample totals must be > 0." };
   const sumA = sampleA.reduce((s, v) => s + v / scale, 0);
   const sumB = sampleB.reduce((s, v) => s + v / scale, 0);

@@ -28,7 +28,7 @@ export function computeMcIntoshDiversity(input: { counts: number[] }): Result<{
   if (pos.length < 2) return { ok: false, error: "Require >=2 positive taxa and total N > 1." };
   // Ratio form so huge weights do not overflow N or sum(n^2):
   // D = (1 - U/N) / (1 - 1/sqrt(N)), E = (1 - U/N) / (1 - 1/sqrt(S)).
-  const scale = Math.max(...pos);
+  const scale = pos.reduce((m, v) => Math.max(m, v), -Infinity);
   const scaled = pos.map((v) => v / scale);
   const scaledTotal = scaled.reduce((s, v) => s + v, 0);
   const totalN = scale * scaledTotal;

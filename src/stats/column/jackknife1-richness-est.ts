@@ -26,7 +26,7 @@ export function computeJackknife1Richness(input: { counts: number[]; nSamples?: 
   if (!Number.isFinite(k) || !Number.isInteger(k) || k < 2) return { ok: false, error: "Sample count k must be an integer >= 2." };
   const pos = counts.filter((c) => c > 0);
   if (pos.length === 0) return { ok: false, error: "At least one taxon must be > 0." };
-  if (Math.max(...pos) > k) return { ok: false, error: `Incidence counts cannot exceed k=${k} samples.` };
+  if (pos.reduce((m, v) => Math.max(m, v), -Infinity) > k) return { ok: false, error: `Incidence counts cannot exceed k=${k} samples.` };
   const sObs = pos.length;
   const uniques = pos.filter((c) => c === 1).length;
   const adj = (uniques * (k - 1)) / k;

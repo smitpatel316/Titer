@@ -25,7 +25,7 @@ export function computeAlataloEvenness(input: { abundances: number[] }): Result<
   }
   const pos = arr.filter((v) => v > 0);
   if (pos.length < 2) return { ok: false, error: "Require at least 2 strictly positive taxa." };
-  const scale = Math.max(...pos);
+  const scale = pos.reduce((m, v) => Math.max(m, v), -Infinity);
   const scaled = pos.map((v) => v / scale);
   const total = scaled.reduce((s, v) => s + v, 0);
   let h = 0; let d = 0;

@@ -25,7 +25,7 @@ export function computeSimpsonEvenness(input: { counts: number[] }): Result<{
   }
   const pos = counts.filter((v) => v > 0);
   if (pos.length < 2) return { ok: false, error: "At least 2 taxa must be > 0." };
-  const mx = Math.max(...pos);
+  const mx = pos.reduce((m, v) => Math.max(m, v), -Infinity);
   const total = pos.reduce((s, v) => s + v / mx, 0);
   let simpsonD = 0;
   for (const v of pos) { const p = v / mx / total; simpsonD += p * p; }
