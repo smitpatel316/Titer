@@ -34,19 +34,19 @@ const NEW_TOOLS = [
   "organ-chip-perfusion", "inhaled-dry-powder-blending",
 ];
 
-check("registry = hub dispatch = MCP cases/examples (592, kind-consistent)", () => {
+check("registry = hub dispatch = MCP cases/examples (596, kind-consistent)", () => {
   const ids = WORKBENCH_TOOLS.map((t) => t.id);
-  assert.equal(ids.length, 592);
-  assert.equal(new Set(ids).size, 592);
+  assert.equal(ids.length, 596);
+  assert.equal(new Set(ids).size, 596);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
   const dialogMounts = [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(panelCases.length, 325, "hub panel cases");
-  assert.equal(dialogMounts.length, 267, "hub dialog mounts");
+  assert.equal(panelCases.length, 327, "hub panel cases");
+  assert.equal(dialogMounts.length, 269, "hub dialog mounts");
   const calc = src("src/lib/workbench-calculator.ts");
   const mcpCases = [...calc.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
-  assert.equal(mcpCases.length, 592, "MCP adapter cases");
-  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 592, "MCP examples");
+  assert.equal(mcpCases.length, 596, "MCP adapter cases");
+  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 596, "MCP examples");
   // Lane A: counts alone let a duplicated case/mount displace an old
   // tool; pin full set-equality against the registry, split by kind.
   const panelIds = WORKBENCH_TOOLS.filter((t) => t.kind === "panel").map((t) => t.id);

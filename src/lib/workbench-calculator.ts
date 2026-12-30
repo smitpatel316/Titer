@@ -626,6 +626,10 @@ import { computeBrierSkillScore } from "../stats/column/brier-skill-score";
 import { computeWestgardMultiRuleQc } from "../stats/column/westgard-multi-rule-qc";
 import { computeVisiumReadBudget, computeVisiumSpotCoverage, computeVisiumTissueArea } from "./spatial-visium-spot-calc";
 import { computeGancIvWeight, computeValganPediatricBsa, computeValganRenalCrcl } from "./ganciclovir-valganciclovir-pk-calc";
+import { computeEwmaControlLimits } from "../stats/column/ewma-control-limits";
+import { computeClsiEp22RiskMitigation } from "../stats/column/clsi-ep22-risk-mitigation";
+import { computeRnaScopeHScore, computeRnaScopeNyquistZ, computeRnaScopeProbeMix } from "./rna-scope-smfish-calc";
+import { computeColistinLoadCba, computeColistinMaintCrcl, computeColistinMuConvert } from "./colistin-cba-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2332,6 +2336,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "westgard-multi-rule-qc": { zScores: [0.2, -0.5, 1.1, 2.3, 2.5, -0.1] },
   "spatial-visium-spot-calc": { mode: "visium-spot-coverage", tissueAreaMm2: 25 },
   "ganciclovir-valganciclovir-pk": { mode: "ganc-iv-weight", weightKg: 70 },
+  "ewma-control-limits": { values: [10, 10.2, 10.5, 11.2, 12.8, 14.5, 15.0] },
+  "clsi-ep22-risk-mitigation": { severity: 4, occurrence: 4, detection: 3, occMitigated: 2, detMitigated: 2 },
+  "rna-scope-smfish-calc": { mode: "rnascope-probe-mix", slides: 8 },
+  "colistin-cba-pk-dosing": { mode: "colistin-load-cba", weightKg: 70 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4373,6 +4381,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "valgan-renal-crcl") return computeValganRenalCrcl(input as never);
         if (mode === "valgan-pediatric-bsa") return computeValganPediatricBsa(input as never);
         return computeGancIvWeight(input as never);
+      }
+      case "ewma-control-limits": return computeEwmaControlLimits(input as never);
+      case "clsi-ep22-risk-mitigation": return computeClsiEp22RiskMitigation(input as never);
+      case "rna-scope-smfish-calc": {
+        const mode = modeOf(input, ["rnascope-probe-mix", "rnascope-hscore", "rnascope-nyquist-z"], "rnascope-probe-mix");
+        if (mode === "rnascope-hscore") return computeRnaScopeHScore(input as never);
+        if (mode === "rnascope-nyquist-z") return computeRnaScopeNyquistZ(input as never);
+        return computeRnaScopeProbeMix(input as never);
+      }
+      case "colistin-cba-pk-dosing": {
+        const mode = modeOf(input, ["colistin-load-cba", "colistin-maint-crcl", "colistin-mu-convert"], "colistin-load-cba");
+        if (mode === "colistin-maint-crcl") return computeColistinMaintCrcl(input as never);
+        if (mode === "colistin-mu-convert") return computeColistinMuConvert(input as never);
+        return computeColistinLoadCba(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

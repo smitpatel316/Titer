@@ -4786,6 +4786,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "IV ganciclovir weight-based dosing, CrCl-stratified valganciclovir schedule, and pediatric 7*BSA*CrCl dose estimator.",
     keywords: ["ganciclovir", "valganciclovir", "cmv", "renal", "crcl", "pediatric", "pk", "dosing"],
   },
+  {
+    id: "ewma-control-limits",
+    title: "EWMA Control Limits Chart",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Exponentially weighted moving average (EWMA) control chart with time-varying UCL/LCL, asymptotic limits, and first OOC index.",
+    keywords: ["ewma", "control", "spc", "drift", "limits", "ucl", "lcl", "ooc"],
+  },
+  {
+    id: "clsi-ep22-risk-mitigation",
+    title: "CLSI EP22 FMEA Risk Priority",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "CLSI EP22 / FMEA risk priority number (S*O*D) before and after mitigation, % risk reduction, and acceptability tier.",
+    keywords: ["clsi", "ep22", "fmea", "rpn", "risk", "mitigation", "alarp", "quality"],
+  },
+  {
+    id: "rna-scope-smfish-calc",
+    title: "RNAscope / smFISH Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "RNAscope slide probe mix dilution, 5-bin ACD 0-400 H-score calculation, and smFISH axial Nyquist z-step sizing.",
+    keywords: ["rnascope", "smfish", "probe", "hscore", "acd", "nyquist", "microscopy", "molecular"],
+  },
+  {
+    id: "colistin-cba-pk-dosing",
+    title: "Colistin (CMS/CBA) PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Colistin loading dose (capped at 300 mg CBA), CrCl-based daily maintenance CBA, and MU-to-CBA/CMS unit conversion.",
+    keywords: ["colistin", "cms", "cba", "polymyxin", "renal", "crcl", "pk", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(

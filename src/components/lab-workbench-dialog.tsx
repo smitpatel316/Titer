@@ -466,6 +466,10 @@ import { BrierSkillScorePanel } from "./brier-skill-score-panel";
 import { WestgardMultiRuleQcPanel } from "./westgard-multi-rule-qc-panel";
 import { SpatialVisiumSpotDialog } from "./spatial-visium-spot-dialog";
 import { GanciclovirValganciclovirPkDialog } from "./ganciclovir-valganciclovir-pk-dialog";
+import { EwmaControlLimitsPanel } from "./ewma-control-limits-panel";
+import { ClsiEp22RiskMitigationPanel } from "./clsi-ep22-risk-mitigation-panel";
+import { RnaScopeSmfishDialog } from "./rna-scope-smfish-dialog";
+import { ColistinCbaPkDosingDialog } from "./colistin-cba-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1106,6 +1110,10 @@ export function LabWorkbenchDialog({
         return <BrierSkillScorePanel onCreateTable={createTable("Brier Skill Score")} />;
       case "westgard-multi-rule-qc":
         return <WestgardMultiRuleQcPanel onCreateTable={createTable("Westgard QC")} />;
+      case "ewma-control-limits":
+        return <EwmaControlLimitsPanel onCreateTable={createTable("EWMA Control")} />;
+      case "clsi-ep22-risk-mitigation":
+        return <ClsiEp22RiskMitigationPanel onCreateTable={createTable("CLSI EP22 FMEA")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2776,6 +2784,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "ganciclovir-valganciclovir-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Ganciclovir PK")}
+      />
+      <RnaScopeSmfishDialog
+        open={openDialogId === "rna-scope-smfish-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("RNAscope smFISH")}
+      />
+      <ColistinCbaPkDosingDialog
+        open={openDialogId === "colistin-cba-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Colistin CBA PK")}
       />
     </>
   );
