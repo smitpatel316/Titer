@@ -68,9 +68,17 @@ export function computeRepeatedMedian(input: { x: number[]; y: number[] }): Resu
   const slopeScaled = median(perPoint.sort((a, b) => a - b));
   // yScale/xScale can overflow (x ~1e-300, y ~1e300); a zero scaled
   // slope must stay 0, not 0 * Infinity (sweep189 E3).
-  const rescaleSlope = (v: number) => v === 0 ? 0
-    : Number.isFinite(v * (yScale / xScale)) ? v * (yScale / xScale)
-    : Math.sign(v) * Math.exp(Math.log(Math.abs(v)) + Math.log(yScale) - Math.log(xScale));
+  const rescaleSlope = (v: number) => {
+    if (v === 0) return 0;
+    // (v * yScale) / xScale with a log fallback, as in BP/White:
+    // v * (yScale / xScale) reads 0 when the ratio underflows to 0
+    // (x ~1e200, y ~1e-130) although v itself is ~1e300 and the
+    // rescaled slope is representable; 0 is finite, so the old
+    // finite-check never reached the log fallback on that side.
+    const direct = (v * yScale) / xScale;
+    return Number.isFinite(direct) && direct !== 0 ? direct
+      : Math.sign(v) * Math.exp(Math.log(Math.abs(v)) + Math.log(yScale) - Math.log(xScale));
+  };
   const slope = rescaleSlope(slopeScaled);
   const interceptScaled = median(ys.map((yi, i) => yi - slopeScaled * xs[i]).sort((a, b) => a - b));
   const intercept = interceptScaled * yScale;

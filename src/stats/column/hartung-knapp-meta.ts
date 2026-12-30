@@ -54,8 +54,10 @@ export function computeHartungKnapp(input: { studies: StudyEffect[] }): Result<H
     return { u: ex.map((x) => x / sum), logSum: mx + Math.log(sum) };
   };
   const effects = studies.map((s) => s.effect);
-  const spread = Math.max(...effects) - Math.min(...effects);
-  const scale = Math.max(spread, Math.max(...studies.map((s) => s.se)));
+  // Half-spread: max - min overflows for effects near +/-1e308 even
+  // when tau^2 = 0 and the pooled effect / intervals are representable.
+  const halfSpread = Math.max(...effects) / 2 - Math.min(...effects) / 2;
+  const scale = Math.max(halfSpread, Math.max(...studies.map((s) => s.se)));
   if (!Number.isFinite(scale) || !(scale > 0)) {
     return { ok: false, error: "Result is not finite; check input magnitudes." };
   }
@@ -65,14 +67,38 @@ export function computeHartungKnapp(input: { studies: StudyEffect[] }): Result<H
   // tau2/scale^2 = [sum u ((e-muFe)/scale)^2 - (k-1)/(sum(w) scale^2)]
   //                / (1 - sum u^2).
   const aTerm = studies.reduce((a, s, i) => a + fe.u[i] * ((s.effect - muFe) / scale) ** 2, 0);
-  const bTerm = 1 - fe.u.reduce((a, u) => a + u * u, 0);
+  // sum u(1-u), not 1 - sum u^2: the latter cancels to 0 when one
+  // study dominates the weights (SE ratio >~1e8), although tau^2 is
+  // then determined by the remaining studies and well-defined.
+  const bTerm = fe.u.reduce((a, u) => a + u * (1 - u), 0);
   const qTerm = Math.exp(Math.log(k - 1) - fe.logSum - 2 * Math.log(scale));
-  if (!(bTerm > 0)) {
-    return { ok: false, error: "Result is not finite; check input magnitudes." };
+  let logTau2: number;
+  if (bTerm > 0) {
+    const tau2Scaled = Math.max(0, (aTerm - qTerm) / bTerm);
+    logTau2 = tau2Scaled > 0 ? Math.log(tau2Scaled) + 2 * Math.log(scale) : -Infinity;
+  } else {
+    // Dominant-study limit: the other normalized weights underflowed
+    // to 0. Recover DL tau^2 = (Q - (k-1)) / C in the log domain,
+    // with C = sum w_i (1 - u_i) evaluated via log-sum-exp.
+    const logW = studies.map((s) => -2 * Math.log(s.se));
+    const logSumExp = (xs: number[]): number => {
+      const mx = Math.max(...xs);
+      return mx + Math.log(xs.reduce((a, x) => a + Math.exp(x - mx), 0));
+    };
+    const logC = logSumExp(studies.map((_, i) => logW[i] + (fe.u[i] > 0.5
+      ? logSumExp(logW.filter((_, j) => j !== i)) - fe.logSum
+      : Math.log1p(-fe.u[i]))));
+    const logQ = logSumExp(studies.map((s, i) => (s.effect === muFe
+      ? -Infinity
+      : logW[i] + 2 * Math.log(Math.abs(s.effect - muFe)))));
+    if (logQ > Math.log(k - 1)) {
+      logTau2 = Math.log(k - 1) - logC
+        + Math.log(Math.expm1(logQ - Math.log(k - 1)));
+    } else {
+      logTau2 = -Infinity;
+    }
   }
-  const tau2Scaled = Math.max(0, (aTerm - qTerm) / bTerm);
-  const tau2 = tau2Scaled * scale * scale;
-  const logTau2 = tau2Scaled > 0 ? Math.log(tau2Scaled) + 2 * Math.log(scale) : -Infinity;
+  const tau2 = logTau2 === -Infinity ? 0 : Math.exp(logTau2);
   const re = normalizeLogWeights(studies.map((s) => {
     const logVarSe = 2 * Math.log(s.se);
     const logVar = logTau2 === -Infinity
@@ -96,7 +122,11 @@ export function computeHartungKnapp(input: { studies: StudyEffect[] }): Result<H
   // Prediction interval uses t with k - 2 df (Higgins-Thompson), matching
   // the HKSJ prediction tool; k - 1 understates it, badly at small k.
   const piCrit = centralTQuantile(0.975, k - 2);
-  const piHalf = piCrit * Math.hypot(Math.sqrt(tau2), seDl);
+  // exp(logTau2 / 2), not sqrt(tau2): tau2 underflows to 0 at tiny
+  // effect scales although sqrt(tau2) and the PI are representable,
+  // which understated the PI by sqrt(k + 1) there.
+  const piHalf = piCrit * Math.hypot(
+    logTau2 === -Infinity ? 0 : Math.exp(logTau2 / 2), seDl);
   const piLo = pooled - piHalf;
   const piHi = pooled + piHalf;
   if (![pooled, tau2, hkSe, ciLo, ciHi, piLo, piHi].every(Number.isFinite)) {

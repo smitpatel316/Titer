@@ -25,36 +25,38 @@ export function parseXyPairText(raw: string): Result<{ x: number[]; y: number[] 
   return { ok: true, x, y };
 }
 
-function olsR2(predictors: number[][], target: number[]): number | null {
-  // Normal equations with intercept; predictors are columns.
-  const cols = [target.map(() => 1), ...predictors];
-  const p = cols.length;
+function olsR2(predictors: number[][], target: number[]):
+  { r2: number; rank: number } | null {
+  // R2 of target on predictors + intercept, via Gram-Schmidt projection
+  // of the centred target onto centred predictor columns (as in
+  // ljung-box-arch). Collinear columns (e.g. White's z^2 when x is a
+  // balanced binary indicator, where z^2 is constant) are skipped
+  // instead of making normal equations singular, R2 stays in [0, 1],
+  // and rank gives the effective auxiliary-regression df.
   const n = target.length;
-  const a: number[][] = Array.from({ length: p }, (_, i) =>
-    Array.from({ length: p + 1 }, (_, j) =>
-      j < p
-        ? cols[i].reduce((s, v, k) => s + v * cols[j][k], 0)
-        : cols[i].reduce((s, v, k) => s + v * target[k], 0)));
-  for (let i = 0; i < p; i++) {
-    let piv = i;
-    for (let r = i + 1; r < p; r++) if (Math.abs(a[r][i]) > Math.abs(a[piv][i])) piv = r;
-    if (Math.abs(a[piv][i]) < 1e-300) return null;
-    [a[i], a[piv]] = [a[piv], a[i]];
-    for (let r = 0; r < p; r++) {
-      if (r === i) continue;
-      const f = a[r][i] / a[i][i];
-      for (let c = i; c <= p; c++) a[r][c] -= f * a[i][c];
-    }
-  }
-  const beta = a.map((row, i) => row[p] / row[i]);
-  const mean = target.reduce((s, v) => s + v, 0) / n;
-  const sst = target.reduce((s, v) => s + (v - mean) ** 2, 0);
+  const mean = target.reduce((a, b) => a + b, 0) / n;
+  const y = target.map((v) => v - mean);
+  const sst = y.reduce((a, v) => a + v * v, 0);
   if (!(sst > 0)) return null;
-  const sse = target.reduce((s, v, k) => {
-    const fit = cols.reduce((f, col, j) => f + beta[j] * col[k], 0);
-    return s + (v - fit) ** 2;
-  }, 0);
-  return 1 - sse / sst;
+  const basis: number[][] = [];
+  let explained = 0;
+  for (const col of predictors) {
+    const cm = col.reduce((a, b) => a + b, 0) / n;
+    let v = col.map((x) => x - cm);
+    const origNorm = Math.sqrt(v.reduce((a, x) => a + x * x, 0));
+    if (!(origNorm > 0)) continue;
+    for (const q of basis) {
+      const d = v.reduce((a, x, k) => a + x * q[k], 0);
+      v = v.map((x, k) => x - d * q[k]);
+    }
+    const norm = Math.sqrt(v.reduce((a, x) => a + x * x, 0));
+    if (!(norm > 1e-12 * origNorm)) continue;
+    const q = v.map((x) => x / norm);
+    basis.push(q);
+    const proj = y.reduce((a, x, k) => a + x * q[k], 0);
+    explained += proj * proj;
+  }
+  return { r2: Math.min(1, Math.max(0, explained / sst)), rank: basis.length };
 }
 
 export interface BpWhiteResult {
@@ -114,10 +116,10 @@ export function computeBreuschPaganWhite(input: { x: number[]; y: number[] }): R
   if (r2Bp === null || r2White === null) {
     return { ok: false, error: "Squared residuals have no variation (perfect fit?)." };
   }
-  const bpLm = n * Math.max(0, r2Bp);
-  const whiteLm = n * Math.max(0, r2White);
-  const bpP = 1 - centralChiSquareCdf(bpLm, 1);
-  const whiteP = 1 - centralChiSquareCdf(whiteLm, 2);
+  const bpLm = n * r2Bp.r2;
+  const whiteLm = n * r2White.r2;
+  const bpP = 1 - centralChiSquareCdf(bpLm, r2Bp.rank);
+  const whiteP = 1 - centralChiSquareCdf(whiteLm, r2White.rank);
   if (![slope, intercept, bpLm, whiteLm].every(Number.isFinite)) {
     return { ok: false, error: "Result is not finite; check input magnitudes." };
   }
@@ -126,8 +128,8 @@ export function computeBreuschPaganWhite(input: { x: number[]; y: number[] }): R
     rows: [
       ["Points", String(n)],
       ["OLS fit", `y = ${intercept.toPrecision(5)} + ${slope.toPrecision(5)} x`],
-      ["Breusch-Pagan LM (df 1)", `${bpLm.toPrecision(5)}, p=${bpP.toPrecision(3)}`],
-      ["White LM (df 2)", `${whiteLm.toPrecision(5)}, p=${whiteP.toPrecision(3)}`],
+      [`Breusch-Pagan LM (df ${r2Bp.rank})`, `${bpLm.toPrecision(5)}, p=${bpP.toPrecision(3)}`],
+      [`White LM (df ${r2White.rank})`, `${whiteLm.toPrecision(5)}, p=${whiteP.toPrecision(3)}`],
     ],
   };
   return { ok: true, n, slope, intercept, bpLm, bpP, whiteLm, whiteP, tableData };

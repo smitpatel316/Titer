@@ -24,16 +24,20 @@ export function computeDagostinoPearson(input: { values: number[] }): Result<DpR
   // Skewness/kurtosis are scale-invariant; compute moments on
   // deviations scaled into [-1, 1] so large-magnitude data (raw
   // m4 overflows past ~1e77) is not spuriously rejected.
-  const scale = v.reduce((a, x) => Math.max(a, Math.abs(x)), 0);
-  if (!(scale > 0)) return { ok: false, error: "Values must vary." };
-  const meanScaled = v.reduce((a, x) => a + x / scale, 0) / n;
-  const devs = v.map((x) => x / scale - meanScaled);
+  // Centre on the first value before scaling (halving only if a
+  // difference overflows): max-scaling alone quantizes large-offset
+  // small-variation data onto the spacing at 1 and distorts the
+  // skewness/kurtosis the scale fix was meant to preserve.
+  const ref = v[0];
+  let devs = v.map((x) => x - ref);
+  if (devs.some((d) => !Number.isFinite(d))) devs = v.map((x) => x / 2 - ref / 2);
   const devScale = devs.reduce((a, d) => Math.max(a, Math.abs(d)), 0);
   if (!(devScale > 0)) return { ok: false, error: "Values must vary." };
   const u = devs.map((d) => d / devScale);
-  const m2 = u.reduce((a, x) => a + x ** 2, 0) / n;
-  const m3 = u.reduce((a, x) => a + x ** 3, 0) / n;
-  const m4 = u.reduce((a, x) => a + x ** 4, 0) / n;
+  const meanU = u.reduce((a, x) => a + x, 0) / n;
+  const m2 = u.reduce((a, x) => a + (x - meanU) ** 2, 0) / n;
+  const m3 = u.reduce((a, x) => a + (x - meanU) ** 3, 0) / n;
+  const m4 = u.reduce((a, x) => a + (x - meanU) ** 4, 0) / n;
   const g1 = m3 / m2 ** 1.5;
   const b2 = m4 / (m2 * m2);
   // Skewness z (D'Agostino 1970).

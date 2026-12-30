@@ -99,7 +99,7 @@ export function computeTotalDeviationIndex(input: { x: number[]; y: number[]; de
       ["Mean bias (B-A)", bias.toPrecision(5)],
       ["SD of differences", sdDiff.toPrecision(5)],
       ["TDI 90% / 95%", `${tdi90.toPrecision(5)} / ${tdi95.toPrecision(5)}`],
-      [`Coverage P(|diff| <= ${delta})`, `${coverage.toPrecision(4)} (95% Wilson CI ${coverageLo.toFixed(3)} to ${coverageHi.toFixed(3)})`],
+      [`Coverage P(|diff| <= ${delta})`, `${coverage.toPrecision(4)} (95% Wilson CI ${coverageLo.toPrecision(4)} to ${coverageHi.toPrecision(4)})`],
     ],
   };
   return { ok: true, n, bias, sdDiff, tdi90, tdi95, delta, coverage, coverageLo, coverageHi, tableData };
