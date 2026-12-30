@@ -5074,6 +5074,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "TB second-pair 2-hr peak checks, renal adjustment flag, and adult weight-band doses.",
     keywords: ["ethambutol", "pyrazinamide", "emb", "pza", "tuberculosis", "tdm", "peak"],
   },
+  {
+    id: "kullback-leibler-discrete",
+    title: "Kullback–Leibler Divergence",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Discrete KL divergence D_KL(P||Q) in bits/nats, reverse KL, and Jeffreys divergence.",
+    keywords: ["kullback", "leibler", "kl", "jeffreys", "divergence", "entropy"],
+  },
+  {
+    id: "mmd-rbf-two-sample",
+    title: "RBF MMD (Two-Sample)",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Unbiased two-sample Gaussian RBF Maximum Mean Discrepancy with median bandwidth.",
+    keywords: ["mmd", "rbf", "kernel", "discrepancy", "distribution", "two-sample"],
+  },
+  {
+    id: "brdu-seq-replication-calc",
+    title: "BrdU Repli-seq Timing",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Repli-seq E/L timing ratio, BrdU pulse-labeling stock dilution, and S-phase cell budget.",
+    keywords: ["brdu", "repliseq", "replication", "timing", "sphase", "facs"],
+  },
+  {
+    id: "aztreonam-renal-pkpd",
+    title: "Aztreonam Renal PK/PD",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Monobactam fT > MIC %, CrCl renal dosing band, and reconstitution/infusion rate.",
+    keywords: ["aztreonam", "monobactam", "pkpd", "mic", "renal", "infusion"],
+  },
 ];
 
 export function searchWorkbenchTools(

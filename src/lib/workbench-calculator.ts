@@ -662,6 +662,10 @@ import { computeEnergyDistanceTwoSample } from "../stats/column/energy-distance-
 import { computeTotalVariationDistance } from "../stats/column/total-variation-distance";
 import { computeDamidEnrichment, computeDamidGatcDensity, computeDamidDpniDigest } from "./damid-seq-lamina-calc";
 import { computeEmbC2hrCheck, computePzaC2hrCheck, computeEmbPzaWeightDose } from "./ethambutol-pyrazinamide-pk-calc";
+import { computeKullbackLeiblerDiscrete } from "../stats/column/kullback-leibler-discrete";
+import { computeMmdRbfTwoSample } from "../stats/column/mmd-rbf-two-sample";
+import { computeRepliseqElRatio, computeRepliseqPulseLabel, computeRepliseqSphaseFractions } from "./brdu-seq-replication-calc";
+import { computeAztreonamFtMic, computeAztreonamRenalDose, computeAztreonamInfusionMix } from "./aztreonam-renal-pkpd-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2404,6 +2408,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "total-variation-distance": { distP: [10, 20, 30, 40], distQ: [40, 30, 20, 10] },
   "damid-seq-lamina-calc": { mode: "damid-enrichment", damPoi: 40, damOnly: 10 },
   "ethambutol-pyrazinamide-pk": { mode: "emb-c2hr-check", c2hrMgL: 4 },
+  "kullback-leibler-discrete": { distP: [10, 20, 30, 40], distQ: [40, 30, 20, 10] },
+  "mmd-rbf-two-sample": { groupA: [1, 2, 3, 4, 5], groupB: [5, 6, 7, 8, 9] },
+  "brdu-seq-replication-calc": { mode: "repliseq-el-ratio", earlyReads: 400, lateReads: 100 },
+  "aztreonam-renal-pkpd": { mode: "aztreonam-ft-mic", doseG: 2, intervalHr: 8, infusionHr: 2, crclMlMin: 70, weightKg: 70, micMgL: 4 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4571,6 +4579,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "pza-c2hr-check") return computePzaC2hrCheck(input as never);
         if (mode === "emb-pza-weight-dose") return computeEmbPzaWeightDose(input as never);
         return computeEmbC2hrCheck(input as never);
+      }
+      case "kullback-leibler-discrete": return computeKullbackLeiblerDiscrete(input as never);
+      case "mmd-rbf-two-sample": return computeMmdRbfTwoSample(input as never);
+      case "brdu-seq-replication-calc": {
+        const mode = modeOf(input, ["repliseq-el-ratio", "repliseq-pulse-label", "repliseq-sphase-fractions"], "repliseq-el-ratio");
+        if (mode === "repliseq-pulse-label") return computeRepliseqPulseLabel(input as never);
+        if (mode === "repliseq-sphase-fractions") return computeRepliseqSphaseFractions(input as never);
+        return computeRepliseqElRatio(input as never);
+      }
+      case "aztreonam-renal-pkpd": {
+        const mode = modeOf(input, ["aztreonam-ft-mic", "aztreonam-renal-dose", "aztreonam-infusion-mix"], "aztreonam-ft-mic");
+        if (mode === "aztreonam-renal-dose") return computeAztreonamRenalDose(input as never);
+        if (mode === "aztreonam-infusion-mix") return computeAztreonamInfusionMix(input as never);
+        return computeAztreonamFtMic(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

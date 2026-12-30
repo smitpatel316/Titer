@@ -502,6 +502,10 @@ import { EnergyDistanceTwoSamplePanel } from "./energy-distance-two-sample-panel
 import { TotalVariationDistancePanel } from "./total-variation-distance-panel";
 import { DamidSeqLaminaDialog } from "./damid-seq-lamina-dialog";
 import { EthambutolPyrazinamidePkDialog } from "./ethambutol-pyrazinamide-pk-dialog";
+import { KullbackLeiblerDiscretePanel } from "./kullback-leibler-discrete-panel";
+import { MmdRbfTwoSamplePanel } from "./mmd-rbf-two-sample-panel";
+import { BrduSeqReplicationDialog } from "./brdu-seq-replication-dialog";
+import { AztreonamRenalPkpdDialog } from "./aztreonam-renal-pkpd-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1178,6 +1182,10 @@ export function LabWorkbenchDialog({
         return <EnergyDistanceTwoSamplePanel onCreateTable={createTable("Energy Distance")} />;
       case "total-variation-distance":
         return <TotalVariationDistancePanel onCreateTable={createTable("Total Variation")} />;
+      case "kullback-leibler-discrete":
+        return <KullbackLeiblerDiscretePanel onCreateTable={createTable("KL Divergence")} />;
+      case "mmd-rbf-two-sample":
+        return <MmdRbfTwoSamplePanel onCreateTable={createTable("RBF MMD")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2938,6 +2946,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "ethambutol-pyrazinamide-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("EMB/PZA TDM")}
+      />
+      <BrduSeqReplicationDialog
+        open={openDialogId === "brdu-seq-replication-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Repli-seq")}
+      />
+      <AztreonamRenalPkpdDialog
+        open={openDialogId === "aztreonam-renal-pkpd"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Aztreonam PK")}
       />
     </>
   );
