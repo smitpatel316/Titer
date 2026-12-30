@@ -3858,6 +3858,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Dialyzer extraction clearance CL_HD, fraction removed during hemodialysis, and post-HD supplemental dose calculation.",
     keywords: ["hemodialysis", "dialysis", "clhd", "extraction", "pk", "renal", "supplement dose"],
   },
+  {
+    id: "clsi-ep15-verification",
+    title: "CLSI EP15-A3 Precision Verification",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Repeatability and within-lab precision Upper Verification Limits (UVL) via Wilson-Hilferty chi-square quantile.",
+    keywords: ["clsi", "ep15", "ep15-a3", "precision", "uvl", "repeatability", "within-lab", "cv"],
+  },
+  {
+    id: "bartlett-box-m-cov",
+    title: "Box's M Covariance Homogeneity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Box's M multivariate test for equality of covariance matrices across groups with c1 correction and chi-square p-value.",
+    keywords: ["box m", "bartlett", "covariance", "homogeneity", "manova", "lda", "multivariate"],
+  },
+  {
+    id: "immunoprecipitation-bead-calc",
+    title: "IP Bead Slurry, Lysate & Elution Prep",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Immunoprecipitation bead slurry sizing from binding capacity, lysate protein input scaling, and Laemmli elution prep.",
+    keywords: ["immunoprecipitation", "ip", "protein a", "protein g", "bead", "slurry", "lysate", "laemmli", "elution"],
+  },
+  {
+    id: "pk-hepatic-well-stirred",
+    title: "Hepatic Clearance & First-Pass PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Well-stirred and parallel-tube hepatic clearance CL_H models plus first-pass F_H and F_G oral bioavailability ceiling.",
+    keywords: ["hepatic", "clearance", "well-stirred", "parallel-tube", "clh", "clint", "first-pass", "bioavailability", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
