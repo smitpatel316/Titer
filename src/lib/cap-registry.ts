@@ -892,6 +892,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/o-brien-rank-sum.ts:parseObrienMatrixText": "one pasted panel table/list",
   "src/lib/phage-lambda-packaging-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/warfarin-inr-maintenance-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/klotz-normal-scores-scale.ts:parseKlotzTwoSampleText": "one pasted panel table/list",
+  "src/stats/column/clsi-ep30-commutable-cal.ts:parseStrictFinite": "one panel field",
+  "src/lib/dna-footprinting-dnase-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/sirolimus-everolimus-pk-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

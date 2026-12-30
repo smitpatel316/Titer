@@ -594,6 +594,10 @@ import { computeTukeyTrimeanMidhinge } from "../stats/column/tukey-trimean-midhi
 import { computeObrienRankSum } from "../stats/column/o-brien-rank-sum";
 import { computeLambdaMoiLysatePrep, computeLambdaPackagingEfficiency, computeLambdaPfuTiter } from "./phage-lambda-packaging-calc";
 import { computeWarfarinSplitDailyRegimen, computeWarfarinTtrRosendaal, computeWarfarinWeeklyAdjPct } from "./warfarin-inr-maintenance-calc";
+import { computeKlotzNormalScoresScale } from "../stats/column/klotz-normal-scores-scale";
+import { computeClsiEp30CommutableCal } from "../stats/column/clsi-ep30-commutable-cal";
+import { computeDnaseTitrationDilution, computeFootprintingSpecificActivity, computeFootprintProtection } from "./dna-footprinting-dnase-calc";
+import { computeMtorStartDose, computeMtorSteadyStateWashout, computeMtorTroughAdjust } from "./sirolimus-everolimus-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2268,6 +2272,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   },
   "phage-lambda-packaging-calc": { mode: "lambda-pfu-titer", plaques: 120, dilutionFactor: 1e6 },
   "warfarin-inr-maintenance": { mode: "warfarin-weekly-adj-pct", currentWeeklyMg: 35, measuredInr: 1.7 },
+  "klotz-normal-scores-scale": { groupX: [9.8, 10.0, 10.1, 9.9, 10.2, 10.0], groupY: [2.0, 18.0, 4.0, 16.0, 1.0, 19.0] },
+  "clsi-ep30-commutable-cal": { calTarget: 100, calMeasured: 101.2, predFromPatients: 100.5, uCal: 0.4, allowableBias: 2.0 },
+  "dna-footprinting-dnase-calc": { mode: "probe-specific-activity", countsCpm: 200000, probeFmol: 100 },
+  "sirolimus-everolimus-pk": { mode: "mtor-start-dose", weightKg: 70 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4197,6 +4205,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "warfarin-split-daily-regimen") return computeWarfarinSplitDailyRegimen(input as never);
         if (mode === "warfarin-ttr-rosendaal") return computeWarfarinTtrRosendaal(input as never);
         return computeWarfarinWeeklyAdjPct(input as never);
+      }
+      case "klotz-normal-scores-scale": return computeKlotzNormalScoresScale(input as never);
+      case "clsi-ep30-commutable-cal": return computeClsiEp30CommutableCal(input as never);
+      case "dna-footprinting-dnase-calc": {
+        const mode = modeOf(input, ["probe-specific-activity", "dnase-titration-dilution", "footprint-protection"], "probe-specific-activity");
+        if (mode === "dnase-titration-dilution") return computeDnaseTitrationDilution(input as never);
+        if (mode === "footprint-protection") return computeFootprintProtection(input as never);
+        return computeFootprintingSpecificActivity(input as never);
+      }
+      case "sirolimus-everolimus-pk": {
+        const mode = modeOf(input, ["mtor-start-dose", "mtor-trough-adjust", "mtor-steady-state-washout"], "mtor-start-dose");
+        if (mode === "mtor-trough-adjust") return computeMtorTroughAdjust(input as never);
+        if (mode === "mtor-steady-state-washout") return computeMtorSteadyStateWashout(input as never);
+        return computeMtorStartDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

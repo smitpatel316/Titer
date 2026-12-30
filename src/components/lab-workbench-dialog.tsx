@@ -434,6 +434,10 @@ import { TukeyTrimeanMidhingePanel } from "./tukey-trimean-midhinge-panel";
 import { OBrienRankSumPanel } from "./o-brien-rank-sum-panel";
 import { PhageLambdaPackagingDialog } from "./phage-lambda-packaging-dialog";
 import { WarfarinInrMaintenanceDialog } from "./warfarin-inr-maintenance-dialog";
+import { KlotzNormalScoresScalePanel } from "./klotz-normal-scores-scale-panel";
+import { ClsiEp30CommutableCalPanel } from "./clsi-ep30-commutable-cal-panel";
+import { DnaFootprintingDnaseDialog } from "./dna-footprinting-dnase-dialog";
+import { SirolimusEverolimusPkDialog } from "./sirolimus-everolimus-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1042,6 +1046,10 @@ export function LabWorkbenchDialog({
         return <TukeyTrimeanMidhingePanel onCreateTable={createTable("Tukey Trimean")} />;
       case "o-brien-rank-sum":
         return <OBrienRankSumPanel onCreateTable={createTable("O'Brien Rank-Sum")} />;
+      case "klotz-normal-scores-scale":
+        return <KlotzNormalScoresScalePanel onCreateTable={createTable("Klotz Scale")} />;
+      case "clsi-ep30-commutable-cal":
+        return <ClsiEp30CommutableCalPanel onCreateTable={createTable("CLSI EP30 Calibrator")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2632,6 +2640,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "warfarin-inr-maintenance"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Warfarin INR")}
+      />
+      <DnaFootprintingDnaseDialog
+        open={openDialogId === "dna-footprinting-dnase-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DNase Footprinting")}
+      />
+      <SirolimusEverolimusPkDialog
+        open={openDialogId === "sirolimus-everolimus-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("mTOR Inhibitor PK")}
       />
     </>
   );
