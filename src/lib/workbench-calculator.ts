@@ -502,6 +502,10 @@ import { computeKappasPrevalencePabak } from "../stats/contingency/kappas-preval
 import { computeKendallWConcordance } from "../stats/grouped/kendall-w-concordance";
 import { computeKnockdownPctDdct, computeLipidRnaRatioPrep, computeSirnaStockNmMix } from "./sirna-knockdown-transfect-calc";
 import { computeBbbEffluxErRisk, computeBrainKpuuUnbound, computePfizerCnsMpo } from "./cns-mpo-bbb-score-calc";
+import { computeSavageExponentialScores } from "../stats/column/savage-exponential-scores";
+import { computeClsiEp09BiasLimits } from "../stats/xy/clsi-ep09-bias-limits";
+import { computeChoFeedEnhancer, computePeiDnaComplexMix, computeTiterSpecificQp } from "./mammalian-cho-transient-calc";
+import { computeFitQualityFq, computeLeBeSeiMetrics, computeLleLipeLelp } from "./ligand-efficiency-metrics-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2040,6 +2044,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "kendall-w-concordance": { matrix: [[1, 2, 1], [2, 1, 2], [3, 3, 4], [4, 5, 3], [5, 4, 5], [6, 6, 6]] },
   "sirna-knockdown-transfect": { mode: "sirna-stock-nm-mix", finalNm: 25, wellVolMl: 0.5, wells: 12 },
   "cns-mpo-bbb-score": { mode: "pfizer-cns-mpo", clogP: 2.5, clogD: 1.8, mw: 350, tpsa: 65, hbd: 1, pKa: 7.5 },
+  "savage-exponential-scores": { a: [1.2, 2.4, 3.1, 4.5, 5.2], b: [4.8, 6.9, 8.3, 11.2, 15.7] },
+  "clsi-ep09-bias-limits": { ref: [50, 80, 100, 125, 160, 200], test: [51, 82, 103, 127, 165, 204], mdl: 125, cvPct: 3, teaPct: 15 },
+  "mammalian-cho-transient": { mode: "pei-dna-complex-mix", cultureVolL: 1 },
+  "ligand-efficiency-metrics": { mode: "le-be-sei-metrics", pIc50: 7.5, heavyAtoms: 25, mwDa: 350, tpsaA2: 75 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3644,6 +3652,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "brain-kpuu-unbound") return computeBrainKpuuUnbound(input as never);
         if (mode === "bbb-efflux-er-risk") return computeBbbEffluxErRisk(input as never);
         return computePfizerCnsMpo(input as never);
+      }
+      case "savage-exponential-scores": return computeSavageExponentialScores(input as never);
+      case "clsi-ep09-bias-limits": return computeClsiEp09BiasLimits(input as never);
+      case "mammalian-cho-transient": {
+        const mode = modeOf(input, ["pei-dna-complex-mix", "cho-feed-enhancer", "titer-specific-qp"], "pei-dna-complex-mix");
+        if (mode === "cho-feed-enhancer") return computeChoFeedEnhancer(input as never);
+        if (mode === "titer-specific-qp") return computeTiterSpecificQp(input as never);
+        return computePeiDnaComplexMix(input as never);
+      }
+      case "ligand-efficiency-metrics": {
+        const mode = modeOf(input, ["le-be-sei-metrics", "lle-lipe-lelp", "fit-quality-fq"], "le-be-sei-metrics");
+        if (mode === "lle-lipe-lelp") return computeLleLipeLelp(input as never);
+        if (mode === "fit-quality-fq") return computeFitQualityFq(input as never);
+        return computeLeBeSeiMetrics(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

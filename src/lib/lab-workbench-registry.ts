@@ -3794,6 +3794,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Pfizer CNS MPO 6-component desirability score (0-6.0), brain Kp,uu unbound ratio, and BBB efflux ratio risk band.",
     keywords: ["cns mpo", "bbb", "brain", "kpuu", "efflux", "pgp", "wager", "desirability"],
   },
+  {
+    id: "savage-exponential-scores",
+    title: "Savage Exponential-Scores Two-Sample Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Nonparametric Savage two-sample exponential-scores test with tie-averaged scores, exact permutation mean/variance, Z and two-sided p.",
+    keywords: ["savage", "exponential scores", "nonparametric", "two-sample", "survival", "right tail", "ranks"],
+  },
+  {
+    id: "clsi-ep09-bias-limits",
+    title: "CLSI EP09 Bias at MDL & Six Sigma",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "CLSI EP09 OLS predicted bias at medical decision level X_c with 95% CI, total error vs TEa%, and Six Sigma metric.",
+    keywords: ["clsi", "ep09", "bias", "mdl", "total error", "tea", "six sigma", "method comparison"],
+  },
+  {
+    id: "mammalian-cho-transient",
+    title: "Mammalian CHO Transient Transfection",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "PEI/DNA complex sizing, CHO feed and VPA enhancer bolus volumes, and specific productivity q_P (pg/cell/day).",
+    keywords: ["cho", "transient", "pei", "transfection", "feed", "vpa", "qp", "titer", "biologics"],
+  },
+  {
+    id: "ligand-efficiency-metrics",
+    title: "Ligand Efficiency (LE, BEI, SEI, LLE, FQ)",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Medicinal chemistry efficiency metrics: LE, BEI, SEI, lipophilic efficiency LLE/LipE, LELP, and Reynolds fit quality FQ.",
+    keywords: ["ligand efficiency", "le", "bei", "sei", "lle", "lipe", "lelp", "fit quality", "medchem"],
+  },
 ];
 
 export function searchWorkbenchTools(
