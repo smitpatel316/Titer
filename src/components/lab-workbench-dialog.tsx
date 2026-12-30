@@ -486,6 +486,10 @@ import { RoystonMvnNormalityPanel } from "./royston-mvn-normality-panel";
 import { BhattacharyyaDistanceCalcPanel } from "./bhattacharyya-distance-calc-panel";
 import { GroSeqNascentRnaDialog } from "./gro-seq-nascent-rna-dialog";
 import { PiperacillinTazoPkpdDialog } from "./piperacillin-tazo-pkpd-dialog";
+import { GehanBreslowWilcoxonPanel } from "./gehan-breslow-wilcoxon-panel";
+import { HellingerDistanceCalcPanel } from "./hellinger-distance-calc-panel";
+import { RipSeqRnaIpDialog } from "./rip-seq-rna-ip-dialog";
+import { FlucytosineTdmPkDialog } from "./flucytosine-tdm-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1146,6 +1150,10 @@ export function LabWorkbenchDialog({
         return <RoystonMvnNormalityPanel onCreateTable={createTable("Royston MVN")} />;
       case "bhattacharyya-distance-calc":
         return <BhattacharyyaDistanceCalcPanel onCreateTable={createTable("Bhattacharyya")} />;
+      case "gehan-breslow-wilcoxon":
+        return <GehanBreslowWilcoxonPanel onCreateTable={createTable("Gehan-Breslow")} />;
+      case "hellinger-distance-calc":
+        return <HellingerDistanceCalcPanel onCreateTable={createTable("Hellinger")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2866,6 +2874,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "piperacillin-tazo-pkpd"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Pip-Tazo PK/PD")}
+      />
+      <RipSeqRnaIpDialog
+        open={openDialogId === "rip-seq-rna-ip-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("RIP-seq IP")}
+      />
+      <FlucytosineTdmPkDialog
+        open={openDialogId === "flucytosine-tdm-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Flucytosine TDM")}
       />
     </>
   );

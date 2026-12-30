@@ -4946,6 +4946,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Extended-infusion fT > MIC %, CrCl renal dosing band, and pump infusion rate.",
     keywords: ["piperacillin", "tazobactam", "piptazo", "pkpd", "mic", "renal", "infusion"],
   },
+  {
+    id: "gehan-breslow-wilcoxon",
+    title: "Gehan–Breslow Wilcoxon",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Early-weighted generalized Wilcoxon survival test (w_i = n_i) with hypergeometric variance.",
+    keywords: ["gehan", "breslow", "wilcoxon", "survival", "weighted", "early"],
+  },
+  {
+    id: "hellinger-distance-calc",
+    title: "Hellinger Distance",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Discrete Hellinger distance, Bhattacharyya fidelity, and total-variation bounds.",
+    keywords: ["hellinger", "distance", "divergence", "fidelity", "distribution", "variation"],
+  },
+  {
+    id: "rip-seq-rna-ip-calc",
+    title: "RIP-seq RNA IP Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "RIP-seq fold enrichment, % Input qPCR recovery, and Protein A/G bead slurry prep.",
+    keywords: ["ripseq", "rna", "immunoprecipitation", "enrichment", "input", "beads"],
+  },
+  {
+    id: "flucytosine-tdm-pk",
+    title: "Flucytosine TDM PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Flucytosine 2-hr peak check, CrCl-stratified dosing interval, and daily weight-based split.",
+    keywords: ["flucytosine", "5fc", "antifungal", "tdm", "peak", "renal", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
