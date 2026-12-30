@@ -450,6 +450,10 @@ import { DoornikHansenNormalityPanel } from "./doornik-hansen-normality-panel";
 import { ClsiEp39SurrogateSamplePanel } from "./clsi-ep39-surrogate-sample-panel";
 import { LongReadN50NanoporeDialog } from "./long-read-n50-nanopore-dialog";
 import { LinezolidTdmPkDialog } from "./linezolid-tdm-pk-dialog";
+import { KendallTauAExactPanel } from "./kendall-tau-a-exact-panel";
+import { ClsiEp31VerificationPanel } from "./clsi-ep31-verification-panel";
+import { InSituHybridizationIshDialog } from "./in-situ-hybridization-ish-dialog";
+import { MycophenolateMpaAucDialog } from "./mycophenolate-mpa-auc-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1074,6 +1078,10 @@ export function LabWorkbenchDialog({
         return <DoornikHansenNormalityPanel onCreateTable={createTable("Doornik-Hansen")} />;
       case "clsi-ep39-surrogate-sample":
         return <ClsiEp39SurrogateSamplePanel onCreateTable={createTable("CLSI EP39 Surrogate")} />;
+      case "kendall-tau-a-exact":
+        return <KendallTauAExactPanel onCreateTable={createTable("Kendall Tau-a")} />;
+      case "clsi-ep31-verification":
+        return <ClsiEp31VerificationPanel onCreateTable={createTable("CLSI EP31 Verification")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2704,6 +2712,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "linezolid-tdm-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Linezolid PK")}
+      />
+      <InSituHybridizationIshDialog
+        open={openDialogId === "in-situ-hybridization-ish"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ISH FISH")}
+      />
+      <MycophenolateMpaAucDialog
+        open={openDialogId === "mycophenolate-mpa-auc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Mycophenolate AUC")}
       />
     </>
   );

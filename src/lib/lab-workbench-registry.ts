@@ -4658,6 +4658,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Linezolid weight-based pediatric/adult dosing, proportional trough adjustment (2-8 mg/L), and AUC24/MIC target check.",
     keywords: ["linezolid", "oxazolidinone", "trough", "tdm", "auc", "mic", "pk", "dosing"],
   },
+  {
+    id: "kendall-tau-a-exact",
+    title: "Kendall Tau-a Concordance",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Kendall's tau-a paired concordance metric without tie adjustment, disclosing X/Y ties and normal z-test inference.",
+    keywords: ["kendall", "tau-a", "concordance", "rank", "ties", "nonparametric", "qc"],
+  },
+  {
+    id: "clsi-ep31-verification",
+    title: "CLSI EP31 Verification Check",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "CLSI EP31 comparative method verification reporting mean bias, SD of differences, 95% limits of agreement, and % within tolerance.",
+    keywords: ["clsi", "ep31", "verification", "drift", "loa", "tolerance", "bias"],
+  },
+  {
+    id: "in-situ-hybridization-ish",
+    title: "ISH / FISH Probe & Stringency",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "In situ hybridization (ISH/FISH) probe dilution mix, formamide-adjusted stringency wash Tm, and signal-to-noise ratio (SNR).",
+    keywords: ["ish", "fish", "hybridization", "probe", "formamide", "tm", "snr", "molecular"],
+  },
+  {
+    id: "mycophenolate-mpa-auc",
+    title: "Mycophenolate (MPA) AUC0-12",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Mycophenolate limited-sampling AUC0-12 (C0/C0.5/C2), proportional dose adjustment (30-60 mg·h/L), and MMF to EC-MPS conversion.",
+    keywords: ["mycophenolate", "mpa", "mmf", "ec-mps", "auc", "tdm", "transplant", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

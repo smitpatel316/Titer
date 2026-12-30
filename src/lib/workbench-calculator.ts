@@ -610,6 +610,10 @@ import { computeDoornikHansenNormality } from "../stats/column/doornik-hansen-no
 import { computeClsiEp39SurrogateSample } from "../stats/column/clsi-ep39-surrogate-sample";
 import { computeLongReadCoverage, computeLongReadLibraryPool, computeLongReadN50Summary } from "./long-read-n50-nanopore-calc";
 import { computeLinezolidAucMic, computeLinezolidStartDose, computeLinezolidTroughAdjust } from "./linezolid-tdm-pk-calc";
+import { computeKendallTauAExact } from "../stats/column/kendall-tau-a-exact";
+import { computeClsiEp31Verification } from "../stats/column/clsi-ep31-verification";
+import { computeIshFormamideTm, computeIshProbeDilution, computeIshSnr } from "./in-situ-hybridization-ish-calc";
+import { computeMpaDoseAdjust, computeMpaLssAuc, computeMpaSaltConvert } from "./mycophenolate-mpa-auc-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2300,6 +2304,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "clsi-ep39-surrogate-sample": { nativePredicted: 100, surrogateMeasured: 102.5, allowablePctBias: 5.0 },
   "long-read-n50-nanopore": { mode: "longread-n50-summary", lengthsBp: [1000, 2000, 5000, 8000, 12000] },
   "linezolid-tdm-pk": { mode: "lzd-start-dose", weightKg: 70 },
+  "kendall-tau-a-exact": { x: [1, 2, 3, 4, 5, 6, 7, 8], y: [2, 4, 5, 7, 9, 11, 13, 15] },
+  "clsi-ep31-verification": { ref: [100, 120, 140, 160, 180, 200], test: [101, 119, 142, 161, 179, 202] },
+  "in-situ-hybridization-ish": { mode: "ish-probe-dilution", stockNm: 1000, targetNm: 50, finalVolUl: 200 },
+  "mycophenolate-mpa-auc": { mode: "mpa-lss-auc", c0MgL: 2.0, c05MgL: 8.0, c2MgL: 6.0 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4285,6 +4293,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "lzd-trough-adjust") return computeLinezolidTroughAdjust(input as never);
         if (mode === "lzd-auc-mic") return computeLinezolidAucMic(input as never);
         return computeLinezolidStartDose(input as never);
+      }
+      case "kendall-tau-a-exact": return computeKendallTauAExact(input as never);
+      case "clsi-ep31-verification": return computeClsiEp31Verification(input as never);
+      case "in-situ-hybridization-ish": {
+        const mode = modeOf(input, ["ish-probe-dilution", "ish-formamide-tm", "ish-snr-calc"], "ish-probe-dilution");
+        if (mode === "ish-formamide-tm") return computeIshFormamideTm(input as never);
+        if (mode === "ish-snr-calc") return computeIshSnr(input as never);
+        return computeIshProbeDilution(input as never);
+      }
+      case "mycophenolate-mpa-auc": {
+        const mode = modeOf(input, ["mpa-lss-auc", "mpa-dose-adjust", "mpa-salt-convert"], "mpa-lss-auc");
+        if (mode === "mpa-dose-adjust") return computeMpaDoseAdjust(input as never);
+        if (mode === "mpa-salt-convert") return computeMpaSaltConvert(input as never);
+        return computeMpaLssAuc(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
