@@ -1,5 +1,6 @@
 // Meropenem extended-infusion fT>MIC, renal CrCl dosing & pump rate (Roadmap D4-267).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -48,7 +49,7 @@ export function computeMeroFtMic(input: {
       [`fT > MIC (${micMgL} mg/L)`, `${fTAboveMicPct.toFixed(1)}%`],
     ],
   };
-  return { ok: true, kePerHr, c0UnboundMgL, fTAboveMicPct, tableData };
+  return finiteOk({ ok: true, kePerHr, c0UnboundMgL, fTAboveMicPct, tableData });
 }
 
 export interface MeroRenalResult {
@@ -84,7 +85,7 @@ export function computeMeroRenalCrcl(input: {
       ["Suggested Regimen", recommendedRegimen],
     ],
   };
-  return { ok: true, recommendedRegimen, doseMg, tableData };
+  return finiteOk({ ok: true, recommendedRegimen, doseMg, tableData });
 }
 
 export interface MeroInfusionResult {
@@ -117,5 +118,5 @@ export function computeMeroInfusionRate(input: {
       ["Infusion Rate", `${rateMlHr.toFixed(1)} mL/h`],
     ],
   };
-  return { ok: true, rateMlHr, concMgMl, tableData };
+  return finiteOk({ ok: true, rateMlHr, concMgMl, tableData });
 }

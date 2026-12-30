@@ -18,3 +18,7 @@ assert.ok(!computeAmikStartDose({ weightKg: 0 }).ok);
 assert.ok(!computeAmikTwoPointKe({ c1: 6, t1Hr: 2, c2: 24, t2Hr: 8 }).ok);
 assert.ok(!computeAmikCmaxMic({ cMaxMgL: 40, micMgL: 0 }).ok);
 console.log("1/1 amikacin-interval-pk-calc tests passed.");
+// Sweep195: ke via log-difference, ratio overflow must not fabricate Infinity.
+import { computeAmikTwoPointKe as amik195 } from "../src/lib/amikacin-interval-pk-calc";
+const amikBig = amik195({ c1: 1e308, t1Hr: 0, c2: 1e-308, t2Hr: 1 });
+assert.ok(amikBig.ok && Number.isFinite(amikBig.kePerHr), "ke finite at extreme ratio");

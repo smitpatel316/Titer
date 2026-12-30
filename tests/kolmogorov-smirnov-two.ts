@@ -10,3 +10,5 @@ assert.ok(same.ok && same.dStat === 0 && same.pValue === 1);
 assert.ok(!parseKsTwoSampleText("1 2 3 4").ok);
 assert.ok(!parseKsTwoSampleText("1 2 3\n4 5 6 7").ok);
 console.log("1/1 kolmogorov-smirnov-two tests passed.");
+// Sweep195: extra input lines are rejected, never silently dropped.
+assert.ok(!parseKsTwoSampleText("1 2 3 4\n5 6 7 8\n9 10 11 12").ok);

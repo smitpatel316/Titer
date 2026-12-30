@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.44.0",
+    title: "Titer 2.44.0 \u2014 Scientific Workbench grows to 588 tools (Batches 155-158)",
+    items: [
+      "The Scientific Workbench hub of 588 tools adds 16 new calculators across Batches 155-158 (Roadmap v35-v36) \u2014 Doornik-Hansen and Lilliefors normality tests, Kendall tau-a concordance and the two-sample Kolmogorov-Smirnov EDF test; CLSI EP16 Six-Sigma/biological-variation, EP19 total-error, EP31 verification and EP39 surrogate-sample tools; long-read N50/flowcell QC, ISH/FISH probe stringency, CLIP-seq/eCLIP workflow and Hi-C contact-matrix planning; and linezolid, mycophenolate MPA, amikacin and meropenem extended-infusion PK/TDM calculators \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 195 audit fixes ride along: every Batch 155-158 calculator now fails loudly instead of reporting success with NaN or Infinity at extreme magnitudes, Hi-C cis fraction no longer fabricates 0% when read counts overflow, Doornik-Hansen and Lilliefors are scale-invariant at 1e200/1e-200 magnitudes, and the two-sample KS parser rejects extra input lines instead of silently dropping them.",
+    ],
+  },
+  {
     version: "2.43.0",
     title: "Titer 2.43.0 \u2014 Scientific Workbench grows to 572 tools (Batches 128-154)",
     items: [

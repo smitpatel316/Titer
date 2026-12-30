@@ -1,5 +1,6 @@
 // CLSI EP16 / biological-variability imprecision, bias & Six-Sigma metric (Roadmap S2-328).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -33,7 +34,7 @@ export function computeClsiEp16Uncertainty(input: {
     return { ok: false, error: "Require cvI, TEa, and measured CV > 0, and cvG >= 0." };
   }
   const desirableCvPct = 0.5 * cvI;
-  const desirableBiasPct = 0.25 * Math.sqrt(cvI * cvI + cvG * cvG);
+  const desirableBiasPct = 0.25 * Math.hypot(cvI, cvG);
   const sigmaMetric = (teaPct - Math.abs(measuredBiasPct)) / measuredCv;
   const tier =
     sigmaMetric >= 6
@@ -56,5 +57,5 @@ export function computeClsiEp16Uncertainty(input: {
     ],
   };
 
-  return { ok: true, desirableCvPct, desirableBiasPct, sigmaMetric, tier, tableData };
+  return finiteOk({ ok: true, desirableCvPct, desirableBiasPct, sigmaMetric, tier, tableData });
 }

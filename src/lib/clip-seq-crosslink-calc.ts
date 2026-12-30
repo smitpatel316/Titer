@@ -1,5 +1,6 @@
 // CLIP-seq / eCLIP RNase I dilution, UV fluence & IP enrichment (Roadmap D4-264).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -41,7 +42,7 @@ export function computeClipRnaseDilution(input: {
       [`Stock Volume (${rxnVolUl} µL total)`, `${stockVolUl.toFixed(2)} µL`],
     ],
   };
-  return { ok: true, dilutionFactor, stockVolUl, tableData };
+  return finiteOk({ ok: true, dilutionFactor, stockVolUl, tableData });
 }
 
 export interface ClipUvResult {
@@ -65,7 +66,7 @@ export function computeClipUvFluence(input: {
       ["Exposure Duration", `${exposureSec.toFixed(1)} s`],
     ],
   };
-  return { ok: true, exposureSec, tableData };
+  return finiteOk({ ok: true, exposureSec, tableData });
 }
 
 export interface ClipIpResult {
@@ -91,5 +92,5 @@ export function computeClipIpEnrichment(input: {
       ["log₂ Fold Enrichment", log2Fold.toFixed(2)],
     ],
   };
-  return { ok: true, foldEnrichment, log2Fold, tableData };
+  return finiteOk({ ok: true, foldEnrichment, log2Fold, tableData });
 }

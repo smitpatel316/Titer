@@ -1,6 +1,7 @@
 // Doornik-Hansen (2008) small-sample omnibus normality test (Roadmap S2-323).
 import type { TableData } from "../../store/types";
 import { centralChiSquareCdf } from "../distributions";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -17,7 +18,7 @@ export function parseDoornikSeriesText(raw: string): Result<{ values: number[] }
     }
     values.push(n);
   }
-  return { ok: true, values };
+  return finiteOk({ ok: true, values });
 }
 
 export interface DoornikHansenResult {
@@ -42,11 +43,16 @@ export function computeDoornikHansenNormality(input: {
     return { ok: false, error: "All observations must be finite numbers." };
   }
   const n = values.length;
-  const mean = values.reduce((s, v) => s + v, 0) / n;
+  // Scale-normalize by max |value| so moments neither overflow at
+  // 1e200 magnitudes nor underflow at 1e-200 (skewness/kurtosis are
+  // scale-invariant).
+  const scale = Math.max(...values.map((v) => Math.abs(v)));
+  const scaled = values.map((v) => v / scale);
+  const mean = scaled.reduce((s, v) => s + v, 0) / n;
   let m2 = 0;
   let m3 = 0;
   let m4 = 0;
-  for (const v of values) {
+  for (const v of scaled) {
     const d = v - mean;
     const d2 = d * d;
     m2 += d2;
@@ -56,7 +62,7 @@ export function computeDoornikHansenNormality(input: {
   m2 /= n;
   m3 /= n;
   m4 /= n;
-  if (m2 <= 1e-15) {
+  if (!(m2 > 0)) {
     return { ok: false, error: "Sample variance is zero; normality test is undefined." };
   }
   const skewness = m3 / Math.pow(m2, 1.5);
@@ -94,5 +100,5 @@ export function computeDoornikHansenNormality(input: {
     ],
   };
 
-  return { ok: true, n, skewness, kurtosis, z1, z2, statisticE, pValue, tableData };
+  return finiteOk({ ok: true, n, skewness, kurtosis, z1, z2, statisticE, pValue, tableData });
 }

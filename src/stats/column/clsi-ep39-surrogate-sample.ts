@@ -1,5 +1,6 @@
 // CLSI EP39 surrogate sample matrix-effect validation (Roadmap S2-324).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -46,5 +47,5 @@ export function computeClsiEp39SurrogateSample(input: {
     ],
   };
 
-  return { ok: true, surrogateBias, pctBias, pass, verdict, tableData };
+  return finiteOk({ ok: true, surrogateBias, pctBias, pass, verdict, tableData });
 }

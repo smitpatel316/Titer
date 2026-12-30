@@ -1,5 +1,6 @@
 // Hi-C chromatin contact matrix planning & cis/trans QC (Roadmap D4-266).
 import type { TableData } from "../store/types";
+import { finiteOk } from "./finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -33,7 +34,7 @@ export function computeHicMatrixBins(input: {
       ["Upper-Triangular Bin Pairs", upperPairs.toExponential(2)],
     ],
   };
-  return { ok: true, binCount, upperPairs, tableData };
+  return finiteOk({ ok: true, binCount, upperPairs, tableData });
 }
 
 export interface HicDepthResult {
@@ -66,7 +67,7 @@ export function computeHicReadDepth(input: {
       [`Valid Pairs for ${targetPerBinPair}×`, `${requiredPairsM.toFixed(0)}M`],
     ],
   };
-  return { ok: true, avgPairsPerBinPair, requiredPairsM, tableData };
+  return finiteOk({ ok: true, avgPairsPerBinPair, requiredPairsM, tableData });
 }
 
 export interface HicCisTransResult {
@@ -84,7 +85,8 @@ export function computeHicCisTransQc(input: {
   if (!Number.isFinite(cisReads) || cisReads < 0 || !Number.isFinite(transReads) || transReads <= 0) {
     return { ok: false, error: "Require cis reads >= 0 and trans reads > 0." };
   }
-  const cisPct = (cisReads / (cisReads + transReads)) * 100;
+  const scale = Math.max(cisReads, transReads);
+  const cisPct = ((cisReads / scale) / (cisReads / scale + transReads / scale)) * 100;
   const cisTransRatio = cisReads / transReads;
   const passQc = cisPct >= 60;
   const tableData: TableData = {
@@ -94,5 +96,5 @@ export function computeHicCisTransQc(input: {
       ["Cis / Trans Ratio", cisTransRatio.toFixed(2)],
     ],
   };
-  return { ok: true, cisPct, cisTransRatio, passQc, tableData };
+  return finiteOk({ ok: true, cisPct, cisTransRatio, passQc, tableData });
 }

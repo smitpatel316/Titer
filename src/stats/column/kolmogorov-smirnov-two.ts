@@ -1,5 +1,6 @@
 // Two-sample Kolmogorov-Smirnov EDF test (Roadmap S2-329).
 import type { TableData } from "../../store/types";
+import { finiteOk } from "../../lib/finite-result";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -8,8 +9,8 @@ export function parseKsTwoSampleText(raw: string): Result<{ groupX: number[]; gr
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0);
-  if (lines.length < 2) {
-    return { ok: false, error: "Enter 2 lines: Sample X on line 1, Sample Y on line 2." };
+  if (lines.length !== 2) {
+    return { ok: false, error: "Enter exactly 2 lines: Sample X on line 1, Sample Y on line 2." };
   }
   const parseLine = (line: string, label: string): Result<{ vals: number[] }> => {
     const tokens = line.split(/[\s,;]+/).filter(Boolean);
@@ -24,13 +25,13 @@ export function parseKsTwoSampleText(raw: string): Result<{ groupX: number[]; gr
       }
       vals.push(n);
     }
-    return { ok: true, vals };
+    return finiteOk({ ok: true, vals });
   };
   const px = parseLine(lines[0], "Sample X");
   if (!px.ok) return px;
   const py = parseLine(lines[1], "Sample Y");
   if (!py.ok) return py;
-  return { ok: true, groupX: px.vals, groupY: py.vals };
+  return finiteOk({ ok: true, groupX: px.vals, groupY: py.vals });
 }
 
 function kolmogorovSurvival(lambda: number): number {
@@ -95,5 +96,5 @@ export function computeKolmogorovSmirnovTwo(input: {
     ],
   };
 
-  return { ok: true, m, n, dStat, nEff, lambda, pValue, tableData };
+  return finiteOk({ ok: true, m, n, dStat, nEff, lambda, pValue, tableData });
 }
