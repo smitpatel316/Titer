@@ -36,13 +36,18 @@ export function computeBatemanTmaxCmax(input: {
     return { ok: false, error: "Require Dose, Vd, ka, ke > 0 and bioavailability F in (0, 1]." };
   }
   const same = Math.abs(kaPerHr - kePerHr) < 1e-9 * Math.max(kaPerHr, kePerHr);
-  const tMax = same ? 1 / kePerHr : Math.log(kaPerHr / kePerHr) / (kaPerHr - kePerHr);
+  // log(ka) - log(ke), not log(ka/ke): the ratio over/underflows to
+  // Inf/0 for extreme-but-finite rate pairs, fabricating t_max.
+  const tMax = same ? 1 / kePerHr : (Math.log(kaPerHr) - Math.log(kePerHr)) / (kaPerHr - kePerHr);
   const cMax = same
     ? ((fBio * doseMg) / vdL) * Math.exp(-1)
-    : ((fBio * doseMg * kaPerHr) / (vdL * (kaPerHr - kePerHr))) * (Math.exp(-kePerHr * tMax) - Math.exp(-kaPerHr * tMax));
+    : ((fBio * doseMg) / vdL) * (kaPerHr / (kaPerHr - kePerHr)) * (Math.exp(-kePerHr * tMax) - Math.exp(-kaPerHr * tMax));
   const flipFlop = kaPerHr < kePerHr;
   const halfLifeAbs = Math.LN2 / kaPerHr;
   const halfLifeElim = Math.LN2 / kePerHr;
+  if (![tMax, cMax, halfLifeAbs, halfLifeElim].every(Number.isFinite)) {
+    return { ok: false, error: "Bateman t_max/C_max overflowed (inputs too disparate to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["Bateman Oral PK", "Value"],
@@ -76,6 +81,9 @@ export function computeOralAucClearance(input: {
   }
   const aucMgHrL = doseMg / clOverFLHr;
   const mrtOralHr = 1 / kaPerHr + 1 / kePerHr;
+  if (!Number.isFinite(aucMgHrL) || !Number.isFinite(mrtOralHr)) {
+    return { ok: false, error: "AUC/MRT overflowed (inputs too disparate to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["Oral AUC & Apparent CL/F", "Value"],
@@ -123,8 +131,11 @@ export function computeAbsorptionLagProfile(input: {
     const same = Math.abs(kaPerHr - kePerHr) < 1e-9 * Math.max(kaPerHr, kePerHr);
     concMgL = same
       ? ((fBio * doseMg * kaPerHr) / vdL) * postLagHr * Math.exp(-kePerHr * postLagHr)
-      : ((fBio * doseMg * kaPerHr) / (vdL * (kaPerHr - kePerHr))) *
+      : ((fBio * doseMg) / vdL) * (kaPerHr / (kaPerHr - kePerHr)) *
         (Math.exp(-kePerHr * postLagHr) - Math.exp(-kaPerHr * postLagHr));
+  }
+  if (!Number.isFinite(concMgL)) {
+    return { ok: false, error: "Predicted concentration overflowed (inputs too disparate to represent)." };
   }
 
   const tableData: TableData = {

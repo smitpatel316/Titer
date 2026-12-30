@@ -141,17 +141,21 @@ export function computeMantelHaenszelBreslowDay(input: { strata: Stratum2x2[] })
     rows.push([m.name, `${m.a} (exp ${eA.toFixed(2)})`, `${v.toFixed(3)}`]);
   }
   const taroneChi2 = Math.max(0, bdChi2 - (sumDiff * sumDiff) / sumVar);
+  if (![bdChi2, taroneChi2].every(Number.isFinite)) {
+    return { ok: false, error: "Breslow-Day statistic overflowed (counts too large to represent)." };
+  }
   const df = strata.length - 1;
   const pValue = regularizedIncompleteGammaQ(df / 2, bdChi2 / 2);
   const taronePValue = regularizedIncompleteGammaQ(df / 2, taroneChi2 / 2);
   const homogeneous = taronePValue >= 0.05;
+  const fmtP = (p: number) => (p === 0 ? "<1e-300" : p < 0.0001 ? p.toExponential(2) : p.toFixed(4));
 
   const tableData: TableData = {
     columns: ["Metric / Stratum", "Observed / Stat", "Variance / p-value"],
     rows: [
       ["MH Common OR", orMh.toFixed(4), `df = ${df}`],
-      ["Breslow-Day χ²", bdChi2.toFixed(4), `p = ${pValue.toFixed(4)}`],
-      ["Breslow-Day-Tarone χ²", taroneChi2.toFixed(4), `p = ${taronePValue.toFixed(4)}`],
+      ["Breslow-Day χ²", bdChi2.toFixed(4), `p = ${fmtP(pValue)}`],
+      ["Breslow-Day-Tarone χ²", taroneChi2.toFixed(4), `p = ${fmtP(taronePValue)}`],
       ["Homogeneity (α=0.05)", homogeneous ? "Consistent ORs" : "Heterogeneous ORs", `${strata.length} strata`],
       ...rows,
     ],

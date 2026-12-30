@@ -28,7 +28,7 @@ export function computeAntibodyCocktailMix(input: {
   const overagePct = input?.overagePct ?? 15;
   const ulPerTest = input?.ulPerTest;
   const stainingVolUl = input?.stainingVolUl ?? 100;
-  if (!Number.isFinite(samples) || samples < 1 || !Number.isFinite(overagePct) || overagePct < 0 || overagePct > 100 ||
+  if (!Number.isInteger(samples) || samples < 1 || !Number.isFinite(overagePct) || overagePct < 0 || overagePct > 100 ||
       !Number.isFinite(ulPerTest) || ulPerTest <= 0 || !Number.isFinite(stainingVolUl) || stainingVolUl <= ulPerTest) {
     return { ok: false, error: "Require samples >= 1, overage 0–100%, and 0 < µL/test < staining volume." };
   }
@@ -36,6 +36,9 @@ export function computeAntibodyCocktailMix(input: {
   const antibodyVolUl = effectiveSamples * ulPerTest;
   const totalMixVolUl = effectiveSamples * stainingVolUl;
   const bufferTopUpUl = totalMixVolUl - antibodyVolUl;
+  if (![effectiveSamples, antibodyVolUl, bufferTopUpUl, totalMixVolUl].every(Number.isFinite)) {
+    return { ok: false, error: "Cocktail volumes overflowed (inputs too large to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["Antibody Cocktail Mix", "Value"],
@@ -103,13 +106,16 @@ export function computeBeadEventsAcquisition(input: {
   const positiveEventsTarget = input?.positiveEventsTarget ?? 10000;
   const positiveFractionPct = input?.positiveFractionPct;
   const flowRateEventsPerSec = input?.flowRateEventsPerSec ?? 1500;
-  if (!Number.isFinite(positiveEventsTarget) || positiveEventsTarget < 100 ||
+  if (!Number.isInteger(positiveEventsTarget) || positiveEventsTarget < 100 ||
       !Number.isFinite(positiveFractionPct) || positiveFractionPct <= 0 || positiveFractionPct > 100 ||
       !Number.isFinite(flowRateEventsPerSec) || flowRateEventsPerSec <= 0) {
     return { ok: false, error: "Require target >= 100 events, positive fraction in (0, 100]%, and flow rate > 0." };
   }
   const totalEventsNeeded = Math.ceil(positiveEventsTarget / (positiveFractionPct / 100));
   const acquisitionTimeMin = totalEventsNeeded / flowRateEventsPerSec / 60;
+  if (!Number.isFinite(totalEventsNeeded) || !Number.isFinite(acquisitionTimeMin)) {
+    return { ok: false, error: "Acquisition size/time overflowed (fraction or flow rate too small to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["Comp-Bead Acquisition", "Value"],

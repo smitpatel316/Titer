@@ -128,7 +128,7 @@ export function UltrafiltrationMwcoConcDialog({
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="mwco-output">
             {tab === "fold-concentration" && fcRes.ok && <span>Fold={fcRes.foldFactor.toFixed(1)}× · C={fcRes.finalConcMgMl.toFixed(2)}</span>}
             {tab === "diafiltration-exchange" && dfRes.ok && <span>Exchanged={dfRes.bufferExchangedPct.toFixed(1)}%</span>}
-            {tab === "mwco-retention-sizing" && mwRes.ok && <span>Filter={mwRes.standardFilterKda} kDa</span>}
+            {tab === "mwco-retention-sizing" && mwRes.ok && <span>Filter={mwRes.standardFilterKda === null ? "none ≤ max" : `${mwRes.standardFilterKda} kDa`}</span>}
           </div>
         )}
       </div>

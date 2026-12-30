@@ -26,6 +26,9 @@ export function computeKpTotalPartition(input: {
   }
   const kp = aucBrain / aucPlasma;
   const logKp = Math.log10(kp);
+  if (!Number.isFinite(kp) || !Number.isFinite(logKp)) {
+    return { ok: false, error: "Kp overflowed (exposures too disparate to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["CNS Total Partition K_p", "Value"],
@@ -54,7 +57,12 @@ export function computeKpuuUnboundBrain(input: {
       !Number.isFinite(fuPlasma) || fuPlasma <= 0 || fuPlasma > 1) {
     return { ok: false, error: "Require K_p > 0 and unbound fractions fu_brain, fu_plasma in (0, 1]." };
   }
-  const kpuu = (kp * fuBrain) / fuPlasma;
+  // kp * (fuBrain/fuPlasma): kp*fuBrain alone can overflow/underflow
+  // even when the unbound ratio itself is representable.
+  const kpuu = kp * (fuBrain / fuPlasma);
+  if (!Number.isFinite(kpuu)) {
+    return { ok: false, error: "Kp,uu overflowed (inputs too disparate to represent)." };
+  }
   const bbbTier = kpuu >= 0.5 ? "Free passive / CNS-penetrant (≥0.5)" : kpuu >= 0.1 ? "Moderate efflux (0.1–0.5)" : "Strong efflux / restricted (<0.1)";
 
   const tableData: TableData = {
@@ -85,8 +93,13 @@ export function computeCsfUnboundRatio(input: {
     return { ok: false, error: "Require C_CSF >= 0, C_plasma > 0, and fu_plasma in (0, 1]." };
   }
   const cuPlasma = cPlasmaTotal * fuPlasma;
-  const csfToCuPlasma = cCsf / cuPlasma;
+  // (cCsf/cPlasma)/fu, not cCsf/(cPlasma*fu): the product underflows
+  // to 0 for tiny-but-finite plasma/fu, fabricating Inf/NaN ratios.
+  const csfToCuPlasma = cCsf / cPlasmaTotal / fuPlasma;
   const pctEquilibrium = csfToCuPlasma * 100;
+  if (!Number.isFinite(csfToCuPlasma) || !Number.isFinite(pctEquilibrium)) {
+    return { ok: false, error: "CSF ratio overflowed (inputs too disparate to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["CSF-to-Unbound-Plasma Ratio", "Value"],

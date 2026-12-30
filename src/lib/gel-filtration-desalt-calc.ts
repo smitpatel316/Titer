@@ -31,10 +31,13 @@ export function computeDesaltSampleLoad(input: {
       !Number.isFinite(maxLoadPct) || maxLoadPct <= 0 || maxLoadPct > 50) {
     return { ok: false, error: "Require sample/bed volumes > 0 mL and max load in (0, 50]%." };
   }
-  const maxLoadMl = (columnBedVolMl * maxLoadPct) / 100;
+  const maxLoadMl = columnBedVolMl * (maxLoadPct / 100);
   const pctCapacityUsed = (sampleVolMl / columnBedVolMl) * 100;
   const withinSpec = sampleVolMl <= maxLoadMl;
   const chaseBufferMl = Math.max(0, maxLoadMl - sampleVolMl);
+  if (![maxLoadMl, pctCapacityUsed, chaseBufferMl].every(Number.isFinite)) {
+    return { ok: false, error: "Load quantities overflowed (volumes too disparate to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["Desalting Sample Load", "Value"],
@@ -69,7 +72,10 @@ export function computeDilutionRecoveryFactor(input: {
     return { ok: false, error: "Require positive volumes/concentration and recovery in (0, 100]%." };
   }
   const dilutionFactor = elutionVolMl / sampleVolMl;
-  const finalConcMgMl = (initialConcMgMl * (recoveryPct / 100)) / dilutionFactor;
+  const finalConcMgMl = initialConcMgMl * (recoveryPct / 100) * (sampleVolMl / elutionVolMl);
+  if (!Number.isFinite(dilutionFactor) || !Number.isFinite(finalConcMgMl)) {
+    return { ok: false, error: "Dilution quantities overflowed (volumes too disparate to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["Elution Dilution & Recovery", "Value"],
@@ -104,7 +110,12 @@ export function computeBufferSaltRemoval(input: {
   const fracRemain = Math.pow(1 - saltRemovalPct / 100, passes);
   const finalSaltMm = initialSaltMm * fracRemain;
   const saltRemovedPct = (1 - fracRemain) * 100;
-  const logReduction = -Math.log10(fracRemain);
+  // Log form: fracRemain underflows to 0 at high removal x passes,
+  // which fabricated logReduction = Infinity.
+  const logReduction = -passes * Math.log10(1 - saltRemovalPct / 100);
+  if (!Number.isFinite(logReduction)) {
+    return { ok: false, error: "Log reduction overflowed (removal too close to 100% to represent)." };
+  }
 
   const tableData: TableData = {
     columns: ["Salt Removal", "Value"],
