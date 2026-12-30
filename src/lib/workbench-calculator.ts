@@ -762,6 +762,10 @@ import { computeRoutledgeBeta } from "../stats/column/routledge-beta-div";
 import { computeBaselgaBeta } from "../stats/column/baselga-beta-nes";
 import { computeHm5cOxbsMix, computeHm5cDiffCalc, computeHm5cConvQc } from "./hm5c-seq-bs-calc";
 import { computeLefaRegimen, computeLefaHepaticGate, computeLefaCourseUnits } from "./lefamulin-pk-dosing-calc";
+import { computeCodyBeta } from "../stats/column/cody-beta-turn";
+import { computePiankaOverlap } from "../stats/column/pianka-niche-overlap";
+import { computeM6amFtoMix, computeM6amCapRatio, computeM6amDeltaQc } from "./m6am-seq-calc";
+import { computeBedaqRegimen, computeBedaqCourseTabs, computeBedaqQtcfGate } from "./bedaquiline-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2604,6 +2608,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "baselga-beta-nes": { aShared: 6, bUnique: 2, cUnique: 6 },
   "hm5c-seq-bs-calc": { mode: "hm5c-oxbs-mix", nSamples: 4 },
   "lefamulin-pk-dosing": { mode: "lefa-regimen", route: "iv_cabp" },
+  "cody-beta-turn": { gains: 6, losses: 4 },
+  "pianka-niche-overlap": { groupA: [10, 20, 30], groupB: [10, 20, 30] },
+  "m6am-seq-calc": { mode: "m6am-fto-mix", nSamples: 4 },
+  "bedaquiline-pk-dosing": { mode: "bedaq-regimen", phase: "loading" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5121,6 +5129,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "lefa-hepatic-gate") return computeLefaHepaticGate(input as never);
         if (mode === "lefa-course-units") return computeLefaCourseUnits(input as never);
         return computeLefaRegimen(input as never);
+      }
+      case "cody-beta-turn": return computeCodyBeta(input as never);
+      case "pianka-niche-overlap": return computePiankaOverlap(input as never);
+      case "m6am-seq-calc": {
+        const mode = modeOf(input, ["m6am-fto-mix", "m6am-cap-ratio", "m6am-delta-qc"], "m6am-fto-mix");
+        if (mode === "m6am-cap-ratio") return computeM6amCapRatio(input as never);
+        if (mode === "m6am-delta-qc") return computeM6amDeltaQc(input as never);
+        return computeM6amFtoMix(input as never);
+      }
+      case "bedaquiline-pk-dosing": {
+        const mode = modeOf(input, ["bedaq-regimen", "bedaq-course-tabs", "bedaq-qtcf-gate"], "bedaq-regimen");
+        if (mode === "bedaq-course-tabs") return computeBedaqCourseTabs(input as never);
+        if (mode === "bedaq-qtcf-gate") return computeBedaqQtcfGate(input as never);
+        return computeBedaqRegimen(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

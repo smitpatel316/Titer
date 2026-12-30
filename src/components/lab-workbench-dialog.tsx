@@ -602,6 +602,10 @@ import { RoutledgeBetaDivPanel } from "./routledge-beta-div-panel";
 import { BaselgaBetaNesPanel } from "./baselga-beta-nes-panel";
 import { Hm5cSeqBsDialog } from "./hm5c-seq-bs-dialog";
 import { LefamulinPkDosingDialog } from "./lefamulin-pk-dosing-dialog";
+import { CodyBetaTurnPanel } from "./cody-beta-turn-panel";
+import { PiankaNicheOverlapPanel } from "./pianka-niche-overlap-panel";
+import { M6amSeqDialog } from "./m6am-seq-dialog";
+import { BedaquilinePkDosingDialog } from "./bedaquiline-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1378,6 +1382,10 @@ export function LabWorkbenchDialog({
         return <RoutledgeBetaDivPanel onCreateTable={createTable("Routledge Beta")} />;
       case "baselga-beta-nes":
         return <BaselgaBetaNesPanel onCreateTable={createTable("Baselga Beta")} />;
+      case "cody-beta-turn":
+        return <CodyBetaTurnPanel onCreateTable={createTable("Cody Beta")} />;
+      case "pianka-niche-overlap":
+        return <PiankaNicheOverlapPanel onCreateTable={createTable("Pianka Overlap")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3388,6 +3396,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "lefamulin-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Lefamulin PK")}
+      />
+      <M6amSeqDialog
+        open={openDialogId === "m6am-seq-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("m6Am-seq FTO")}
+      />
+      <BedaquilinePkDosingDialog
+        open={openDialogId === "bedaquiline-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Bedaquiline PK")}
       />
     </>
   );

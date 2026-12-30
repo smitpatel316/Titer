@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeBedaqCourseTabs, computeBedaqQtcfGate, computeBedaqRegimen } from "../src/lib/bedaquiline-pk-dosing-calc";
+const r = computeBedaqRegimen({ phase: "loading" });
+assert.equal(r.ok, true); assert.equal(r.doseMg, 400);
+const t = computeBedaqCourseTabs({ maintWeeks: 22 });
+assert.equal(t.ok, true); assert.equal(t.tablets100, 188);
+const q = computeBedaqQtcfGate({ qtcfMs: 510 });
+assert.equal(q.ok, true); assert.equal(q.safe, false);
+assert.equal(computeBedaqQtcfGate({ qtcfMs: 100 }).ok, false);
+console.log("ok   bedaquiline-pk-dosing-calc tests passed");

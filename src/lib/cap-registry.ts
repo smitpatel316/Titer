@@ -1060,6 +1060,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/baselga-beta-nes.ts:parseBaselgaText": "one pasted panel table/list",
   "src/lib/hm5c-seq-bs-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/lefamulin-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/cody-beta-turn.ts:parseCodyText": "one pasted panel table/list",
+  "src/stats/column/pianka-niche-overlap.ts:parsePiankaText": "one pasted panel table/list",
+  "src/lib/m6am-seq-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/bedaquiline-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
