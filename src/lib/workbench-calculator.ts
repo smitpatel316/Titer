@@ -530,6 +530,10 @@ import { computeClsiEp25ReagentStability } from "../stats/xy/clsi-ep25-reagent-s
 import { computeCucconiLocationScale } from "../stats/column/cucconi-location-scale";
 import { computeBlockSectionCount, computeBufferWashBatch, computeSlideAntibodyVolume } from "./cryostat-section-slide-plan-calc";
 import { computeCsfUnboundRatio, computeKpTotalPartition, computeKpuuUnboundBrain } from "./pk-brain-kp-uu-unbound-calc";
+import { computePowerNoninferiorityMeans } from "../stats/column/power-noninferiority-means";
+import { computeConoverSquaredRanks } from "../stats/grouped/conover-squared-ranks";
+import { computeBufferSaltRemoval, computeDesaltSampleLoad, computeDilutionRecoveryFactor } from "./gel-filtration-desalt-calc";
+import { computeFineParticleDose, computeLungDepositedDose, computePulmonaryAbsorptionSplit } from "./pk-pulmonary-inhaled-fp-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2122,6 +2126,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "cucconi-location-scale": { x: [1, 2, 3, 4, 5, 6], y: [10, 11, 12, 13, 14, 15] },
   "cryostat-section-slide-plan": { mode: "block-section-count", blockDepthUm: 300 },
   "pk-brain-kp-uu-unbound": { mode: "kp-total-partition", aucBrain: 200, aucPlasma: 100 },
+  "power-noninferiority-means": { sd: 10, marginDelta: 5, trueDiff: 0, alpha: 0.025, power: 0.8 },
+  "conover-squared-ranks": { groups: [[10, 10.1, 9.9, 10.2, 9.8, 10], [1, 5, 10, 15, 20, 25]] },
+  "gel-filtration-desalt-calc": { mode: "desalt-sample-load", sampleVolMl: 2 },
+  "pk-pulmonary-inhaled-fp": { mode: "fine-particle-dose", emittedDoseUg: 100, fpfPct: 40 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3824,6 +3832,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "kpuu-unbound-brain") return computeKpuuUnboundBrain(input as never);
         if (mode === "csf-unbound-ratio") return computeCsfUnboundRatio(input as never);
         return computeKpTotalPartition(input as never);
+      }
+      case "power-noninferiority-means": return computePowerNoninferiorityMeans(input as never);
+      case "conover-squared-ranks": return computeConoverSquaredRanks(input as never);
+      case "gel-filtration-desalt-calc": {
+        const mode = modeOf(input, ["desalt-sample-load", "dilution-recovery-factor", "buffer-salt-removal"], "desalt-sample-load");
+        if (mode === "dilution-recovery-factor") return computeDilutionRecoveryFactor(input as never);
+        if (mode === "buffer-salt-removal") return computeBufferSaltRemoval(input as never);
+        return computeDesaltSampleLoad(input as never);
+      }
+      case "pk-pulmonary-inhaled-fp": {
+        const mode = modeOf(input, ["fine-particle-dose", "lung-deposited-dose", "pulmonary-absorption-split"], "fine-particle-dose");
+        if (mode === "lung-deposited-dose") return computeLungDepositedDose(input as never);
+        if (mode === "pulmonary-absorption-split") return computePulmonaryAbsorptionSplit(input as never);
+        return computeFineParticleDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

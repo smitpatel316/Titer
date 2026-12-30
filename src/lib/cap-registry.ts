@@ -828,6 +828,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/cucconi-location-scale.ts:parseCucconiGroupsText": "one pasted panel table/list",
   "src/lib/cryostat-section-slide-plan-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/pk-brain-kp-uu-unbound-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/power-noninferiority-means.ts:parseStrictFinite": "one panel field",
+  "src/stats/grouped/conover-squared-ranks.ts:parseConoverGroupsText": "one pasted panel table/list",
+  "src/lib/gel-filtration-desalt-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/pk-pulmonary-inhaled-fp-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

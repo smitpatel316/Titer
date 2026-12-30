@@ -370,6 +370,10 @@ import { ClsiEp25ReagentStabilityPanel } from "./clsi-ep25-reagent-stability-pan
 import { CucconiLocationScalePanel } from "./cucconi-location-scale-panel";
 import { CryostatSectionSlidePlanDialog } from "./cryostat-section-slide-plan-dialog";
 import { PkBrainKpUuUnboundDialog } from "./pk-brain-kp-uu-unbound-dialog";
+import { PowerNoninferiorityMeansPanel } from "./power-noninferiority-means-panel";
+import { ConoverSquaredRanksPanel } from "./conover-squared-ranks-panel";
+import { GelFiltrationDesaltDialog } from "./gel-filtration-desalt-dialog";
+import { PkPulmonaryInhaledFpDialog } from "./pk-pulmonary-inhaled-fp-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -914,6 +918,10 @@ export function LabWorkbenchDialog({
         return <ClsiEp25ReagentStabilityPanel onCreateTable={createTable("CLSI EP25 Stability")} />;
       case "cucconi-location-scale":
         return <CucconiLocationScalePanel onCreateTable={createTable("Cucconi Test")} />;
+      case "power-noninferiority-means":
+        return <PowerNoninferiorityMeansPanel onCreateTable={createTable("Non-Inferiority Means Power")} />;
+      case "conover-squared-ranks":
+        return <ConoverSquaredRanksPanel onCreateTable={createTable("Conover Squared-Ranks")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2344,6 +2352,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pk-brain-kp-uu-unbound"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("CNS Kp,uu PK")}
+      />
+      <GelFiltrationDesaltDialog
+        open={openDialogId === "gel-filtration-desalt-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Desalting Prep")}
+      />
+      <PkPulmonaryInhaledFpDialog
+        open={openDialogId === "pk-pulmonary-inhaled-fp"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Pulmonary Inhaled PK")}
       />
     </>
   );
