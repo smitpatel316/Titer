@@ -446,6 +446,10 @@ import { AbbeVonNeumannRatioPanel } from "./abbe-von-neumann-ratio-panel";
 import { BlomqvistBetaMedialPanel } from "./blomqvist-beta-medial-panel";
 import { CutAndRunTagDialog } from "./cut-and-run-tag-dialog";
 import { BusulfanAucConditioningDialog } from "./busulfan-auc-conditioning-dialog";
+import { DoornikHansenNormalityPanel } from "./doornik-hansen-normality-panel";
+import { ClsiEp39SurrogateSamplePanel } from "./clsi-ep39-surrogate-sample-panel";
+import { LongReadN50NanoporeDialog } from "./long-read-n50-nanopore-dialog";
+import { LinezolidTdmPkDialog } from "./linezolid-tdm-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1066,6 +1070,10 @@ export function LabWorkbenchDialog({
         return <AbbeVonNeumannRatioPanel onCreateTable={createTable("Abbe von Neumann")} />;
       case "blomqvist-beta-medial":
         return <BlomqvistBetaMedialPanel onCreateTable={createTable("Blomqvist Beta")} />;
+      case "doornik-hansen-normality":
+        return <DoornikHansenNormalityPanel onCreateTable={createTable("Doornik-Hansen")} />;
+      case "clsi-ep39-surrogate-sample":
+        return <ClsiEp39SurrogateSamplePanel onCreateTable={createTable("CLSI EP39 Surrogate")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2686,6 +2694,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "busulfan-auc-conditioning"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Busulfan AUC")}
+      />
+      <LongReadN50NanoporeDialog
+        open={openDialogId === "long-read-n50-nanopore"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Long-Read N50")}
+      />
+      <LinezolidTdmPkDialog
+        open={openDialogId === "linezolid-tdm-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Linezolid PK")}
       />
     </>
   );

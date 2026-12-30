@@ -606,6 +606,10 @@ import { computeAbbeVonNeumannRatio } from "../stats/column/abbe-von-neumann-rat
 import { computeBlomqvistBetaMedial } from "../stats/column/blomqvist-beta-medial";
 import { computeCutRunLibraryNm, computeCutRunReactionMix, computeCutRunSpikeInScale } from "./cut-and-run-tag-calc";
 import { computeBuAucAdjust, computeBuCumulativeExposure, computeBuStartDose } from "./busulfan-auc-conditioning-calc";
+import { computeDoornikHansenNormality } from "../stats/column/doornik-hansen-normality";
+import { computeClsiEp39SurrogateSample } from "../stats/column/clsi-ep39-surrogate-sample";
+import { computeLongReadCoverage, computeLongReadLibraryPool, computeLongReadN50Summary } from "./long-read-n50-nanopore-calc";
+import { computeLinezolidAucMic, computeLinezolidStartDose, computeLinezolidTroughAdjust } from "./linezolid-tdm-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2292,6 +2296,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "blomqvist-beta-medial": { x: [1, 2, 3, 4, 5, 6, 7, 8], y: [2, 3, 4, 5, 6, 7, 8, 9] },
   "cut-and-run-tag-calc": { mode: "cutrun-reaction-mix", samples: 8 },
   "busulfan-auc-conditioning": { mode: "bu-start-dose", weightKg: 70 },
+  "doornik-hansen-normality": { values: [1, 1, 1, 1, 2, 2, 3, 10, 25, 50] },
+  "clsi-ep39-surrogate-sample": { nativePredicted: 100, surrogateMeasured: 102.5, allowablePctBias: 5.0 },
+  "long-read-n50-nanopore": { mode: "longread-n50-summary", lengthsBp: [1000, 2000, 5000, 8000, 12000] },
+  "linezolid-tdm-pk": { mode: "lzd-start-dose", weightKg: 70 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4263,6 +4271,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "bu-auc-adjust") return computeBuAucAdjust(input as never);
         if (mode === "bu-cumulative-exposure") return computeBuCumulativeExposure(input as never);
         return computeBuStartDose(input as never);
+      }
+      case "doornik-hansen-normality": return computeDoornikHansenNormality(input as never);
+      case "clsi-ep39-surrogate-sample": return computeClsiEp39SurrogateSample(input as never);
+      case "long-read-n50-nanopore": {
+        const mode = modeOf(input, ["longread-n50-summary", "longread-coverage", "longread-library-pool"], "longread-n50-summary");
+        if (mode === "longread-coverage") return computeLongReadCoverage(input as never);
+        if (mode === "longread-library-pool") return computeLongReadLibraryPool(input as never);
+        return computeLongReadN50Summary(input as never);
+      }
+      case "linezolid-tdm-pk": {
+        const mode = modeOf(input, ["lzd-start-dose", "lzd-trough-adjust", "lzd-auc-mic"], "lzd-start-dose");
+        if (mode === "lzd-trough-adjust") return computeLinezolidTroughAdjust(input as never);
+        if (mode === "lzd-auc-mic") return computeLinezolidAucMic(input as never);
+        return computeLinezolidStartDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
