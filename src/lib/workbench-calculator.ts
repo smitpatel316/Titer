@@ -738,6 +738,10 @@ import { computeHurlbertPie } from "../stats/column/hurlbert-pie-calc";
 import { computeAceRichness } from "../stats/column/ace-richness-est";
 import { computeMeripFragMix, computeMeripIpSplit, computeMeripEnrichQc } from "./merip-m6a-peak-calc";
 import { computeOritaRegimen, computeOritaInfusion, computeOritaFaucMic } from "./oritavancin-pk-dosing-calc";
+import { computeBullaEvenness } from "../stats/column/bulla-evenness-calc";
+import { computeIceRichness } from "../stats/column/ice-incidence-est";
+import { computeAc4cRedMix, computeAc4cCtRate, computeAc4cDeltaQc } from "./ac4c-seq-red-calc";
+import { computeRifaxRegimen, computeRifaxCourseTabs, computeRifaxFecalMic } from "./rifaximin-he-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2556,6 +2560,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "ace-richness-est": { counts: [1, 1, 2, 2, 3, 5, 12, 25, 40] },
   "merip-m6a-peak-calc": { mode: "merip-frag-mix", nSamples: 4 },
   "oritavancin-pk-dosing": { mode: "orita-regimen", product: "orbactiv" },
+  "bulla-evenness-calc": { abundances: [10, 10, 10, 10] },
+  "ice-incidence-est": { incidences: [1, 1, 2, 2, 3, 5, 11, 12], nSamples: 12 },
+  "ac4c-seq-red-calc": { mode: "ac4c-red-mix", nSamples: 4 },
+  "rifaximin-he-pk": { mode: "rifax-regimen", indication: "he" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4989,6 +4997,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "orita-infusion-rate") return computeOritaInfusion(input as never);
         if (mode === "orita-fauc-mic") return computeOritaFaucMic(input as never);
         return computeOritaRegimen(input as never);
+      }
+      case "bulla-evenness-calc": return computeBullaEvenness(input as never);
+      case "ice-incidence-est": return computeIceRichness(input as never);
+      case "ac4c-seq-red-calc": {
+        const mode = modeOf(input, ["ac4c-red-mix", "ac4c-ct-rate", "ac4c-delta-qc"], "ac4c-red-mix");
+        if (mode === "ac4c-ct-rate") return computeAc4cCtRate(input as never);
+        if (mode === "ac4c-delta-qc") return computeAc4cDeltaQc(input as never);
+        return computeAc4cRedMix(input as never);
+      }
+      case "rifaximin-he-pk": {
+        const mode = modeOf(input, ["rifax-regimen", "rifax-course-tabs", "rifax-fecal-mic"], "rifax-regimen");
+        if (mode === "rifax-course-tabs") return computeRifaxCourseTabs(input as never);
+        if (mode === "rifax-fecal-mic") return computeRifaxFecalMic(input as never);
+        return computeRifaxRegimen(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

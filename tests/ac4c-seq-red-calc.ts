@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeAc4cCtRate, computeAc4cDeltaQc, computeAc4cRedMix } from "../src/lib/ac4c-seq-red-calc";
+const m = computeAc4cRedMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 440) < 1e-9);
+const c = computeAc4cCtRate({ ctReads: 36, totalReads: 200 });
+assert.equal(c.ok, true); assert.ok(Math.abs(c.ctPct - 18) < 1e-9);
+const d = computeAc4cDeltaQc({ treatedPct: 18, mockPct: 2 });
+assert.equal(d.ok, true); assert.ok(Math.abs(d.deltaPct - 16) < 1e-9);
+assert.equal(computeAc4cCtRate({ ctReads: 250, totalReads: 200 }).ok, false);
+console.log("ok   ac4c-seq-red-calc tests passed");

@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeRifaxCourseTabs, computeRifaxFecalMic, computeRifaxRegimen } from "../src/lib/rifaximin-he-pk-calc";
+const r = computeRifaxRegimen({ indication: "he" });
+assert.equal(r.ok, true); assert.equal(r.dailyMg, 1100);
+const t = computeRifaxCourseTabs({ indication: "ibs_d", days: 14 });
+assert.equal(t.ok, true); assert.equal(t.tablets, 42);
+const f = computeRifaxFecalMic({ fecalConcUgG: 4000, micUgMl: 32 });
+assert.equal(f.ok, true); assert.ok(Math.abs(f.ratio - 125) < 1e-9);
+assert.equal(computeRifaxFecalMic({ fecalConcUgG: 100, micUgMl: 0 }).ok, false);
+console.log("ok   rifaximin-he-pk-calc tests passed");
