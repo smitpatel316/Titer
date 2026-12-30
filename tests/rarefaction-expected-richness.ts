@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeRarefactionRichness, parseRarefactionText } from "../src/stats/column/rarefaction-expected-richness";
+const p = parseRarefactionText("10 20 30 40");
+assert.equal(p.ok, true);
+const r = computeRarefactionRichness({ ...p, subsampleM: 50 });
+assert.equal(r.ok, true);
+assert.ok(r.expectedRichness > 3.9 && r.expectedRichness <= 4);
+const rFull = computeRarefactionRichness({ ...p, subsampleM: 100 });
+assert.equal(rFull.ok, true);
+assert.ok(Math.abs(rFull.expectedRichness - 4) < 1e-9);
+assert.equal(computeRarefactionRichness({ counts: [10, 10], subsampleM: 25 }).ok, false);
+console.log("ok   rarefaction-expected-richness tests passed");

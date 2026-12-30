@@ -5554,6 +5554,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Macrocyclic C. diff standard/extended-pulsed regimens, course tablet count, and fecal/MIC ratio.",
     keywords: ["fidaxomicin", "cdiff", "macrocyclic", "fecal", "mic", "pk"],
   },
+  {
+    id: "rarefaction-expected-richness",
+    title: "Hurlbert Rarefaction Richness",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Log-gamma Hurlbert rarefaction expected species richness E(S_m) at subsample depth m.",
+    keywords: ["rarefaction", "hurlbert", "richness", "subsample", "diversity", "ecology"],
+  },
+  {
+    id: "jackknife1-richness-est",
+    title: "Jackknife-1 Richness Estimator",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "First-order Jackknife richness estimator S_obs + f1·(k-1)/k with SE and completeness %.",
+    keywords: ["jackknife", "richness", "uniques", "completeness", "estimator", "qc"],
+  },
+  {
+    id: "eclip-seq-input-calc",
+    title: "eCLIP-seq SMInput Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "eCLIP 254 nm UV crosslink time, size-matched input split, and log2 IP/SMInput enrichment.",
+    keywords: ["eclip", "sminput", "uv254", "rbp", "enrichment", "crosslink"],
+  },
+  {
+    id: "nitrofurantoin-renal-pk",
+    title: "Nitrofurantoin Renal PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Nitrofurantoin Macrobid/Macrodantin regimens, CrCl >=30 safety gate, and urine/MIC ratio.",
+    keywords: ["nitrofurantoin", "macrobid", "uti", "renal", "crcl", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

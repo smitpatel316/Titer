@@ -722,6 +722,10 @@ import { computeMcIntoshDiversity } from "../stats/column/mcintosh-diversity-cal
 import { computeCamargoEvenness } from "../stats/column/camargo-evenness-calc";
 import { computeParclip4suPulse, computeParclipUv365, computeParclipT2cQc } from "./par-clip-t2c-calc";
 import { computeFidaxoRegimen, computeFidaxoCourseTabs, computeFidaxoFecalMic } from "./fidaxomicin-pk-dosing-calc";
+import { computeRarefactionRichness } from "../stats/column/rarefaction-expected-richness";
+import { computeJackknife1Richness } from "../stats/column/jackknife1-richness-est";
+import { computeEclipUv254, computeEclipInputSplit, computeEclipEnrichFc } from "./eclip-seq-input-calc";
+import { computeNitroRegimen, computeNitroCrclGate, computeNitroUrineMic } from "./nitrofurantoin-renal-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2524,6 +2528,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "camargo-evenness-calc": { counts: [25, 25, 25, 25] },
   "par-clip-t2c-calc": { mode: "parclip-4su-pulse", cultureMl: 10 },
   "fidaxomicin-pk-dosing": { mode: "fidaxo-regimen", regimen: "standard" },
+  "rarefaction-expected-richness": { counts: [10, 20, 30, 40], subsampleM: 50 },
+  "jackknife1-richness-est": { counts: [1, 1, 2, 5, 10], nSamples: 10 },
+  "eclip-seq-input-calc": { mode: "eclip-uv-254", targetMjCm2: 400 },
+  "nitrofurantoin-renal-pk": { mode: "nitro-regimen", formulation: "macrobid" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -4901,6 +4909,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "fidaxo-course-tabs") return computeFidaxoCourseTabs(input as never);
         if (mode === "fidaxo-fecal-mic") return computeFidaxoFecalMic(input as never);
         return computeFidaxoRegimen(input as never);
+      }
+      case "rarefaction-expected-richness": return computeRarefactionRichness(input as never);
+      case "jackknife1-richness-est": return computeJackknife1Richness(input as never);
+      case "eclip-seq-input-calc": {
+        const mode = modeOf(input, ["eclip-uv-254", "eclip-input-split", "eclip-enrich-fc"], "eclip-uv-254");
+        if (mode === "eclip-input-split") return computeEclipInputSplit(input as never);
+        if (mode === "eclip-enrich-fc") return computeEclipEnrichFc(input as never);
+        return computeEclipUv254(input as never);
+      }
+      case "nitrofurantoin-renal-pk": {
+        const mode = modeOf(input, ["nitro-regimen", "nitro-crcl-gate", "nitro-urine-mic"], "nitro-regimen");
+        if (mode === "nitro-crcl-gate") return computeNitroCrclGate(input as never);
+        if (mode === "nitro-urine-mic") return computeNitroUrineMic(input as never);
+        return computeNitroRegimen(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

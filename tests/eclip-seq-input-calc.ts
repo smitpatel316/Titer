@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { computeEclipEnrichFc, computeEclipInputSplit, computeEclipUv254 } from "../src/lib/eclip-seq-input-calc";
+const u = computeEclipUv254({ targetMjCm2: 400, intensityMwCm2: 4 });
+assert.equal(u.ok, true);
+assert.equal(u.seconds, 100);
+const s = computeEclipInputSplit({ lysateUl: 1000, smInputPct: 2 });
+assert.equal(s.ok, true);
+assert.equal(s.smInputUl, 20);
+const e = computeEclipEnrichFc({ ipRpm: 80, smInputRpm: 10 });
+assert.equal(e.ok, true);
+assert.ok(Math.abs(e.log2Fc - 3) < 1e-9);
+assert.equal(computeEclipEnrichFc({ ipRpm: 0, smInputRpm: 10 }).ok, false);
+console.log("ok   eclip-seq-input-calc tests passed");

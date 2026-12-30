@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeJackknife1Richness, parseJackknife1Text } from "../src/stats/column/jackknife1-richness-est";
+const p = parseJackknife1Text("1 1 2 5 10");
+assert.equal(p.ok, true);
+const r = computeJackknife1Richness({ ...p, nSamples: 10 });
+assert.equal(r.ok, true);
+assert.equal(r.sObs, 5);
+assert.equal(r.uniques, 2);
+assert.ok(Math.abs(r.jack1 - 6.8) < 1e-9);
+assert.equal(parseJackknife1Text("0 0").ok, false);
+console.log("ok   jackknife1-richness-est tests passed");

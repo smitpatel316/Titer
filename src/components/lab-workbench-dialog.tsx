@@ -562,6 +562,10 @@ import { McIntoshDiversityCalcPanel } from "./mcintosh-diversity-calc-panel";
 import { CamargoEvennessCalcPanel } from "./camargo-evenness-calc-panel";
 import { ParClipT2cDialog } from "./par-clip-t2c-dialog";
 import { FidaxomicinPkDosingDialog } from "./fidaxomicin-pk-dosing-dialog";
+import { RarefactionExpectedRichnessPanel } from "./rarefaction-expected-richness-panel";
+import { Jackknife1RichnessEstPanel } from "./jackknife1-richness-est-panel";
+import { EclipSeqInputDialog } from "./eclip-seq-input-dialog";
+import { NitrofurantoinRenalPkDialog } from "./nitrofurantoin-renal-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1298,6 +1302,10 @@ export function LabWorkbenchDialog({
         return <McIntoshDiversityCalcPanel onCreateTable={createTable("McIntosh Diversity")} />;
       case "camargo-evenness-calc":
         return <CamargoEvennessCalcPanel onCreateTable={createTable("Camargo Evenness")} />;
+      case "rarefaction-expected-richness":
+        return <RarefactionExpectedRichnessPanel onCreateTable={createTable("Hurlbert Rarefaction")} />;
+      case "jackknife1-richness-est":
+        return <Jackknife1RichnessEstPanel onCreateTable={createTable("Jackknife-1")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -3208,6 +3216,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "fidaxomicin-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Fidaxomicin PK")}
+      />
+      <EclipSeqInputDialog
+        open={openDialogId === "eclip-seq-input-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("eCLIP SMInput")}
+      />
+      <NitrofurantoinRenalPkDialog
+        open={openDialogId === "nitrofurantoin-renal-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Nitrofurantoin PK")}
       />
     </>
   );
