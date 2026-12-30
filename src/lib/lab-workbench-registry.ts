@@ -4914,6 +4914,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Two-point AUC/MIC estimator, adjusted weight-based dosing, and Cmin CPK myopathy alert.",
     keywords: ["daptomycin", "auc", "mic", "pk", "dosing", "cpk", "myopathy", "trough"],
   },
+  {
+    id: "royston-mvn-normality",
+    title: "Royston H MVN Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Multivariate normality test aggregating Shapiro–Francia W' with correlation-adjusted df.",
+    keywords: ["royston", "multivariate", "normality", "shapiro", "francia", "mvn"],
+  },
+  {
+    id: "bhattacharyya-distance-calc",
+    title: "Bhattacharyya Distance",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Gaussian Bhattacharyya distance, overlap coefficient BC, and Bayes error upper bound.",
+    keywords: ["bhattacharyya", "distance", "overlap", "bayes", "error", "separation"],
+  },
+  {
+    id: "gro-seq-nascent-rna",
+    title: "GRO-seq Nascent RNA Planner",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Calculate GRO-seq pausing index, Br-UTP run-on reaction mix, and sense/antisense ratio.",
+    keywords: ["groseq", "nascent", "rna", "pausing", "runon", "brutp", "antisense"],
+  },
+  {
+    id: "piperacillin-tazo-pkpd",
+    title: "Piperacillin-Tazobactam PK/PD",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Extended-infusion fT > MIC %, CrCl renal dosing band, and pump infusion rate.",
+    keywords: ["piperacillin", "tazobactam", "piptazo", "pkpd", "mic", "renal", "infusion"],
+  },
 ];
 
 export function searchWorkbenchTools(

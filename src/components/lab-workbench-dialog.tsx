@@ -482,6 +482,10 @@ import { HenzeZirklerNormalityPanel } from "./henze-zirkler-normality-panel";
 import { PetoPrenticeLogrankPanel } from "./peto-prentice-logrank-panel";
 import { MnaseSeqNucleosomeDialog } from "./mnase-seq-nucleosome-dialog";
 import { DaptomycinAucPkDosingDialog } from "./daptomycin-auc-pk-dosing-dialog";
+import { RoystonMvnNormalityPanel } from "./royston-mvn-normality-panel";
+import { BhattacharyyaDistanceCalcPanel } from "./bhattacharyya-distance-calc-panel";
+import { GroSeqNascentRnaDialog } from "./gro-seq-nascent-rna-dialog";
+import { PiperacillinTazoPkpdDialog } from "./piperacillin-tazo-pkpd-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1138,6 +1142,10 @@ export function LabWorkbenchDialog({
         return <HenzeZirklerNormalityPanel onCreateTable={createTable("Henze-Zirkler")} />;
       case "peto-prentice-logrank":
         return <PetoPrenticeLogrankPanel onCreateTable={createTable("Peto-Prentice")} />;
+      case "royston-mvn-normality":
+        return <RoystonMvnNormalityPanel onCreateTable={createTable("Royston MVN")} />;
+      case "bhattacharyya-distance-calc":
+        return <BhattacharyyaDistanceCalcPanel onCreateTable={createTable("Bhattacharyya")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2848,6 +2856,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "daptomycin-auc-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Daptomycin PK")}
+      />
+      <GroSeqNascentRnaDialog
+        open={openDialogId === "gro-seq-nascent-rna"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("GRO-seq RNA")}
+      />
+      <PiperacillinTazoPkpdDialog
+        open={openDialogId === "piperacillin-tazo-pkpd"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Pip-Tazo PK/PD")}
       />
     </>
   );
