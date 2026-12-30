@@ -510,6 +510,10 @@ import { CochranArmitageExactPanel } from "./cochran-armitage-exact-panel";
 import { ChiSquareDivergencePanel } from "./chi-square-divergence-panel";
 import { ChripSeqRnaChromatinDialog } from "./chrip-seq-rna-chromatin-dialog";
 import { ErtapenemRenalPkpdDialog } from "./ertapenem-renal-pkpd-dialog";
+import { RenyiEntropyDiscretePanel } from "./renyi-entropy-discrete-panel";
+import { ClsiEp08LinearityCheckPanel } from "./clsi-ep08-linearity-check-panel";
+import { DrpSeqRnaPolDialog } from "./drp-seq-rna-pol-dialog";
+import { CeftolozaneTazoPkpdDialog } from "./ceftolozane-tazo-pkpd-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1194,6 +1198,10 @@ export function LabWorkbenchDialog({
         return <CochranArmitageExactPanel onCreateTable={createTable("Cochran-Armitage")} />;
       case "chi-square-divergence":
         return <ChiSquareDivergencePanel onCreateTable={createTable("Chi-Sq Divergence")} />;
+      case "renyi-entropy-discrete":
+        return <RenyiEntropyDiscretePanel onCreateTable={createTable("Renyi Entropy")} />;
+      case "clsi-ep08-linearity-check":
+        return <ClsiEp08LinearityCheckPanel onCreateTable={createTable("CLSI EP08")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2974,6 +2982,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "ertapenem-renal-pkpd"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Ertapenem PK")}
+      />
+      <DrpSeqRnaPolDialog
+        open={openDialogId === "drp-seq-rna-pol-calc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DRB-seq Pol II")}
+      />
+      <CeftolozaneTazoPkpdDialog
+        open={openDialogId === "ceftolozane-tazo-pkpd"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("C/T PK/PD")}
       />
     </>
   );

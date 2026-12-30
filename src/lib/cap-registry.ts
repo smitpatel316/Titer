@@ -968,6 +968,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/chi-square-divergence.ts:parseChiSqDivText": "one pasted panel table/list",
   "src/lib/chrip-seq-rna-chromatin-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/ertapenem-renal-pkpd-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/renyi-entropy-discrete.ts:parseRenyiText": "one pasted panel table/list",
+  "src/stats/column/clsi-ep08-linearity-check.ts:parseEp08PairsText": "one pasted panel table/list",
+  "src/lib/drp-seq-rna-pol-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/ceftolozane-tazo-pkpd-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
