@@ -5906,6 +5906,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Bedaquiline MDR-TB loading/maintenance regimens, 100 mg tablet count, and QTcF >=500 hold gate.",
     keywords: ["bedaquiline", "mdr-tb", "qtcf", "ecg", "tablets", "pk"],
   },
+  {
+    id: "schoener-niche-overlap",
+    title: "Schoener Niche Overlap",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Schoener (1968) niche overlap D = 1 - 0.5 sum |p_ij - p_ik| from paired vectors.",
+    keywords: ["schoener", "niche", "overlap", "l1", "ecology"],
+  },
+  {
+    id: "renkonen-percent-sim",
+    title: "Renkonen Percent Similarity",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Renkonen (1938) percentage similarity P = 100 sum min(p_ij, p_ik).",
+    keywords: ["renkonen", "similarity", "percentage", "overlap", "ecology"],
+  },
+  {
+    id: "f5c-seq-red-calc",
+    title: "f5C-seq redBS Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "f5C-seq redBS NaBH4 reduction mix, C>T conversion %, and 5fC spike-in QC.",
+    keywords: ["f5c", "redbs", "nabh4", "formylcytosine", "epigenetics", "seq"],
+  },
+  {
+    id: "delamanid-pk-dosing",
+    title: "Delamanid PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Delamanid MDR-TB adult/pediatric dosing, 50 mg tablet count, and albumin <2.8 QTc gate.",
+    keywords: ["delamanid", "mdr-tb", "albumin", "qtc", "tablets", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
