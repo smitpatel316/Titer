@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.52.0",
+    title: "Titer 2.52.0 \u2014 Scientific Workbench grows to 872 tools (Batch 220)",
+    items: [
+      "The Scientific Workbench hub of 872 tools adds 16 new calculators in Batch 220 \u2014 molecular and wet-lab (centrifuge RCF/RPM, Beer-Lambert absorbance, PCR mastermix volume, titration molarity), pharmacology (infusion rate mL/h, weight-based dose mg/kg, extraction ratio, therapeutic index), clinical (albumin-corrected calcium, glucose-corrected sodium, cardiac output/stroke volume, target heart rate), and statistics (standard error of the mean, signed percent error, weighted mean, linear interpolation) \u2014 each with two modes, visible labels on every input, and finite/range guards, runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 201 audit fixes ride along: odds/risk ratios survive extreme 2x2 cells in log form with an honest >1.79e308 bound and integer cell counts; harm-direction risk difference reads NNH (equal rates: no finite NNT, shown not crashed), NNT rounded up to whole people without float-ceiling error; CI for a mean warns at small n and keeps endpoint precision; Devine/Mifflin constants are exact-value checked and adjusted BW warns at/below ideal; zero colonies read as a detection limit in the dialog; solute/stock arithmetic preserves representable results at magnitude extremes; small nonzero half-life/loading/maintenance/percent-solution/BSA values are not display-zeroed, the waist-height band label has no 0.59-0.6 gap, drop factor shows the whole-drop rate, and the sweep 199 overflow sentinel is the true >1.79e308 bound.",
+    ],
+  },
+  {
     version: "2.51.0",
     title: "Titer 2.51.0 \u2014 Scientific Workbench grows to 856 tools (Batch 219)",
     items: [

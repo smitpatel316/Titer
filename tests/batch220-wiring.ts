@@ -1,8 +1,8 @@
 // Batch 220 pins: hub grows 856 -> 872 (adds 16), registry = hub
 // dialog mounts = MCP cases/examples set-equal, every new example
 // computes, mode typos fail loudly, every dialog input is labeled.
-// What's New history stays exactly as shipped (2.51.0 = 856);
-// 872 is unreleased, so no entry may claim it yet.
+// What's New history stays exactly as shipped (2.51.0 = 856,
+// 2.52.0 = 872).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { WORKBENCH_TOOLS } from "../src/lib/lab-workbench-registry";
@@ -61,8 +61,8 @@ for (const id of NEW_TOOLS) {
   assert.ok(inputs > 0 && labels >= inputs && aria >= inputs, `${id} every input visibly labeled (${labels}/${inputs})`);
 }
 const whatsNew = readFileSync("src/lib/whats-new.ts", "utf8");
-for (const claim of ["grows to 716 tools", "grows to 788 tools", "grows to 824 tools", "stays at 824 tools", "grows to 840 tools", "grows to 856 tools"])
+for (const claim of ["grows to 716 tools", "grows to 788 tools", "grows to 824 tools", "stays at 824 tools", "grows to 840 tools", "grows to 856 tools", "grows to 872 tools"])
   assert.ok(whatsNew.includes(claim), `whats-new history claim missing: ${claim}`);
 assert.ok(whatsNew.includes('version: "2.51.0"'), "whats-new 2.51.0 entry ships the 856 claim");
-assert.ok(!whatsNew.includes("872 tools"), "whats-new must not claim unreleased 872");
+assert.ok(whatsNew.includes('version: "2.52.0"'), "whats-new 2.52.0 entry ships the 872 claim");
 console.log("ok   batch220 wiring tests passed (872 tools, adds 16)");
