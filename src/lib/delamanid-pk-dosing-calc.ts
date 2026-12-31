@@ -5,11 +5,13 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 
 export type DelaBand = "adult" | "pediatric_30_50kg" | "pediatric_20_30kg" | "pediatric_10_20kg";
-export function computeDelaRegimen(input: { band?: DelaBand }): Result<{ doseMgBid: number; morningMg: number; eveningMg: number; dailyMg: number; schedule: string; tableData: TableData }> {
+export function computeDelaRegimen(input: { band?: DelaBand }): Result<{ doseMgBid: number | null; morningMg: number; eveningMg: number; dailyMg: number; schedule: string; tableData: TableData }> {
   const b = input?.band ?? "adult";
   if (b === "adult") return finiteOk({ ok: true, doseMgBid: 100, morningMg: 100, eveningMg: 100, dailyMg: 200, schedule: "100 mg PO BID \u00d7 24 weeks", tableData: { columns: ["Delamanid", "Regimen"], rows: [["Adult / >=50 kg", "100 mg PO BID"]] } });
   if (b === "pediatric_30_50kg") return finiteOk({ ok: true, doseMgBid: 50, morningMg: 50, eveningMg: 50, dailyMg: 100, schedule: "50 mg PO BID \u00d7 24 weeks (30 to <50 kg)", tableData: { columns: ["Delamanid", "Regimen"], rows: [["Pediatric 30 to <50 kg", "50 mg PO BID"]] } });
-  if (b === "pediatric_20_30kg") return finiteOk({ ok: true, doseMgBid: 50, morningMg: 50, eveningMg: 25, dailyMg: 75, schedule: "50 mg PO morning + 25 mg PO evening \u00d7 24 weeks (20 to <30 kg)", tableData: { columns: ["Delamanid", "Regimen"], rows: [["Pediatric 20 to <30 kg", "50 mg morning + 25 mg evening"]] } });
+  // Asymmetric 50+25 band: doseMgBid null so no consumer doses
+  // 50 mg BID (100 mg/day) off the legacy field; use morning/evening.
+  if (b === "pediatric_20_30kg") return finiteOk({ ok: true, doseMgBid: null, morningMg: 50, eveningMg: 25, dailyMg: 75, schedule: "50 mg PO morning + 25 mg PO evening \u00d7 24 weeks (20 to <30 kg)", tableData: { columns: ["Delamanid", "Regimen"], rows: [["Pediatric 20 to <30 kg", "50 mg morning + 25 mg evening"]] } });
   if (b === "pediatric_10_20kg") return finiteOk({ ok: true, doseMgBid: 25, morningMg: 25, eveningMg: 25, dailyMg: 50, schedule: "25 mg PO BID \u00d7 24 weeks (10 to <20 kg)", tableData: { columns: ["Delamanid", "Regimen"], rows: [["Pediatric 10 to <20 kg", "25 mg PO BID"]] } });
   return { ok: false, error: `Unknown weight band "${String(b)}".` };
 }

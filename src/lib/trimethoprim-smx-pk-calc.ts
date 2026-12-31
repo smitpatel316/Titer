@@ -66,10 +66,19 @@ export function computeTmpSmxTablets(input: { dailyTmpMg: number; tabletStrength
   const perTab = str === "ds" ? 160 : 80;
   const tabletsPerDay = d / perTab;
   const nearestHalf = (x: number) => Math.round(x * 2) / 2;
-  const nearestHalfTabletsPerDay = nearestHalf(tabletsPerDay);
   const tabletsPerDose = div === undefined ? null : tabletsPerDay / div;
   const nearestHalfTabletsPerDose = tabletsPerDose === null ? null : nearestHalf(tabletsPerDose);
-  const roundingNote = `Exact ${tabletsPerDay.toFixed(2)} tabs/day${tabletsPerDose === null ? "" : ` (${tabletsPerDose.toFixed(2)} tabs/dose)`}; nearest half-tablet is ${nearestHalfTabletsPerDay.toFixed(1)} tabs/day${nearestHalfTabletsPerDose === null ? "" : ` (${nearestHalfTabletsPerDose.toFixed(1)} tabs/dose)`} — fractional tablets must be rounded to a whole/half tablet by the prescriber, the exact fraction is not directly dispensable.`;
+  // When a schedule is known the dispensable unit is the per-dose
+  // half-tablet, so the daily nearest must be per-dose x doses/day
+  // (independent rounding gave e.g. 2.5 tabs/day nearest but
+  // 1.5 tabs/dose x2 = 3/day for the same regimen).
+  const nearestHalfTabletsPerDay = nearestHalfTabletsPerDose !== null && div !== undefined
+    ? nearestHalfTabletsPerDose * div
+    : nearestHalf(tabletsPerDay);
+  const belowHalf = nearestHalfTabletsPerDay === 0
+    ? " WARNING: exact dose is below one half-tablet/day — nearest half-tablet arithmetic rounds to 0, do NOT dispense zero; prescriber must choose an alternative strength/formulation."
+    : "";
+  const roundingNote = `Exact ${tabletsPerDay.toFixed(2)} tabs/day${tabletsPerDose === null ? "" : ` (${tabletsPerDose.toFixed(2)} tabs/dose)`}; nearest half-tablet is ${nearestHalfTabletsPerDay.toFixed(1)} tabs/day${nearestHalfTabletsPerDose === null ? "" : ` (${nearestHalfTabletsPerDose.toFixed(1)} tabs/dose)`} — fractional tablets must be rounded to a whole/half tablet by the prescriber, the exact fraction is not directly dispensable.${belowHalf}`;
   const rows: string[][] = [[str === "ds" ? "DS (160/800 mg)" : "SS (80/400 mg)", `${tabletsPerDay.toFixed(1)} tabs/day exact ${tabletsPerDay.toFixed(2)}`], ["Nearest half-tablet", `${nearestHalfTabletsPerDay.toFixed(1)} tabs/day`]];
   if (tabletsPerDose !== null && nearestHalfTabletsPerDose !== null) rows.push(["Per dose", `${tabletsPerDose.toFixed(2)} tabs exact, nearest half ${nearestHalfTabletsPerDose.toFixed(1)} tabs`]);
   rows.push(["Rounding", roundingNote]);
