@@ -16,7 +16,9 @@ export function computeRdnRd(input: { controlPct?: number; treatmentPct?: number
   const direction = arrPct > 0 ? "benefit (NNT)" : arrPct < 0 ? "harm (NNH)" : "no difference";
   const nntRaw = arrPct === 0 ? null : 100 / Math.abs(arrPct);
   const nnt = nntRaw !== null && Number.isFinite(nntRaw) ? nntRaw : null;
-  const nntRoundedUp = nnt === null ? null : Math.ceil(nnt);
+  // Precision-aware ceiling: 20-19.8 gives nnt=500.00000000000176
+  // from subtraction error; that is 500 people, not 501 (CR #1031).
+  const nntRoundedUp = nnt === null ? null : Math.ceil(nnt - 1e-9 * Math.max(1, nnt));
   const label = arrPct < 0 ? "NNH" : "NNT";
   return finiteOk({ ok: true, arrPct, nnt, nntRoundedUp, direction, tableData: { columns: ["Risk Difference & NNT", "Value"], rows: [["ARR (pp)", String(Number(arrPct.toPrecision(6)))], ["Direction", direction], [label, nnt === null ? "no finite value" : String(Number(nnt.toPrecision(6)))], [`${label} rounded up (whole people)`, nntRoundedUp === null ? "no finite value" : String(nntRoundedUp)]] } });
 }
@@ -26,5 +28,5 @@ export function computeRdnNnt(input: { arrPct?: number }): Result<{ nnt: number;
     return { ok: false, error: "Require arrPct in (0, 100]." };
   const nnt = 100 / arrPct;
   const eventsPer1000 = arrPct * 10;
-  return finiteOk({ ok: true, nnt, eventsPer1000, tableData: { columns: ["NNT from ARR", "Value"], rows: [["NNT", String(Number(nnt.toPrecision(6)))], ["NNT rounded up (whole people)", String(Math.ceil(nnt))], ["Events prevented per 1000", String(Number(eventsPer1000.toPrecision(6)))]] } });
+  return finiteOk({ ok: true, nnt, eventsPer1000, tableData: { columns: ["NNT from ARR", "Value"], rows: [["NNT", String(Number(nnt.toPrecision(6)))], ["NNT rounded up (whole people)", String(Math.ceil(nnt - 1e-9 * Math.max(1, nnt)))], ["Events prevented per 1000", String(Number(eventsPer1000.toPrecision(6)))]] } });
 }

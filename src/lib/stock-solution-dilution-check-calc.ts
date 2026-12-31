@@ -11,7 +11,11 @@ export function computeStkVolume(input: { stockConc?: number; targetConc?: numbe
     return { ok: false, error: "Require concentrations in (0, 1e12] with target <= stock, targetVolumeMl in (0, 1e6]." };
   // Ratio first: target<=stock so the ratio is <=1 and the volume
   // is representable even when target*volume overflows.
-  const stockVolumeMl = (targetConc / stockConc) * targetVolumeMl;
+  const ratioFirst = (targetConc / stockConc) * targetVolumeMl;
+  // Ratio can underflow to 0 for a representable volume (CR
+  // #1031); target*volume is bounded by 1e12*1e6=1e18, so the
+  // multiplication-first fallback cannot overflow.
+  const stockVolumeMl = ratioFirst !== 0 ? ratioFirst : (targetConc * targetVolumeMl) / stockConc;
   const diluentMl = targetVolumeMl - stockVolumeMl;
   return finiteOk({ ok: true, stockVolumeMl, diluentMl, tableData: { columns: ["Stock Solution Dilution", "Value"], rows: [["Stock volume (mL)", String(Number(stockVolumeMl.toPrecision(6)))], ["Diluent (mL)", String(Number(diluentMl.toPrecision(6)))]] } });
 }

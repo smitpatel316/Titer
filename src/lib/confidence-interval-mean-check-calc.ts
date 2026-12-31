@@ -16,7 +16,16 @@ export function computeCimCi(input: { mean?: number; sd?: number; n?: number; zV
   // z is the normal critical value; at small n a t-based CI is
   // wider (same caveat as the SEM tool, sweep 200).
   const warning = n < 30 ? `Normal approximation: at n=${n} a t-based CI is wider (t critical > z); treat this interval as a lower bound on width.` : null;
-  const rows: string[][] = [["Lower", String(Number(lower.toPrecision(6)))], ["Upper", String(Number(upper.toPrecision(6)))], ["Margin of error", String(Number(margin.toPrecision(6)))]];
+  // Endpoint precision must resolve the margin: 6 sig figs
+  // collapses a narrow interval around a large mean to zero width
+  // in the exported table (CR #1031). Use enough digits that the
+  // last place is well below the margin.
+  const fmtEndpoint = (x: number) => {
+    if (margin === 0 || x === 0) return String(Number(x.toPrecision(6)));
+    const digits = Math.min(17, Math.max(6, Math.ceil(Math.log10(Math.abs(x) / margin)) + 3));
+    return String(Number(x.toPrecision(digits)));
+  };
+  const rows: string[][] = [["Lower", fmtEndpoint(lower)], ["Upper", fmtEndpoint(upper)], ["Margin of error", String(Number(margin.toPrecision(6)))]];
   if (warning) rows.push(["Warning", warning]);
   return finiteOk({ ok: true, lower, upper, margin, warning, tableData: { columns: ["Confidence Interval (Mean)", "Value"], rows } });
 }

@@ -19,7 +19,7 @@ export function computeIbwAdjusted(input: { actualKg?: number; idealKg?: number 
   const adjustedKg = idealKg + 0.4 * (actualKg - idealKg);
   // Adjusted BW is defined for actual > ideal; below that it
   // exceeds the actual weight and is not a dosing weight.
-  const warning = actualKg <= idealKg ? "Actual weight is at/below ideal: adjusted BW exceeds actual weight and is not normally used; use actual weight." : null;
+  const warning = actualKg < idealKg ? "Actual weight is below ideal: adjusted BW exceeds actual weight and is not normally used; use actual weight." : actualKg === idealKg ? "Actual weight equals ideal: adjusted BW equals actual weight; use actual weight." : null;
   const rows: string[][] = [["Adjusted BW (kg)", adjustedKg.toFixed(1)]];
   if (warning) rows.push(["Warning", warning]);
   return finiteOk({ ok: true, adjustedKg, warning, tableData: { columns: ["Adjusted Body Weight", "Value"], rows } });

@@ -17,8 +17,13 @@ export function computeSmmMolarity(input: { massG?: number; molecularWeight?: nu
   const massG = input?.massG ?? 5.844, molecularWeight = input?.molecularWeight ?? 58.44, volumeL = input?.volumeL ?? 1;
   if (!Number.isFinite(massG) || massG < 0 || massG > 1e12 || !mwOk(molecularWeight) || !volOk(volumeL))
     return { ok: false, error: "Require massG in [0, 1e12], molecularWeight in (0, 1e7], volumeL in (0, 1e6]." };
-  // Divide sequentially: mw*volume can underflow to 0 for tiny
-  // inputs whose molarity is representable.
-  const molarityMolL = (massG / molecularWeight) / volumeL;
+  // Magnitude-aware order (CR #1031): mw*volume can underflow,
+  // mass/mw can overflow/underflow, mass/volume can too -- but at
+  // most one order loses a representable result, so try both
+  // sequential orders and keep a finite nonzero one. Zero mass is
+  // a true zero.
+  const byMw = (massG / molecularWeight) / volumeL;
+  const byVol = (massG / volumeL) / molecularWeight;
+  const molarityMolL = massG === 0 ? 0 : Number.isFinite(byMw) && byMw !== 0 ? byMw : byVol;
   return finiteOk({ ok: true, molarityMolL, tableData: { columns: ["Molarity", "Value"], rows: [["Molarity (mol/L)", String(Number(molarityMolL.toPrecision(6)))]] } });
 }
