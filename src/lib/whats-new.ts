@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.53.0",
+    title: "Titer 2.53.0 \u2014 Scientific Workbench grows to 888 tools (Batch 221)",
+    items: [
+      "The Scientific Workbench hub of 888 tools adds 16 new calculators in Batch 221 \u2014 wet-lab (antibiotic stock volume, cell seeding density, DNA amount in pmol, gel agarose mass), pharmacology (free drug concentration, percent inhibition, receptor occupancy, steady-state concentration), clinical (BUN/creatinine ratio, shock index, urine output rate, weight change percent), and statistics (coefficient of determination, geometric mean, harmonic mean, root mean square) \u2014 each with two modes, visible labels on every input, and finite/range guards, runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 202 audit fixes ride along: glucose-corrected sodium no longer errors below 100 mg/dL glucose (no correction instead), negative corrected/implied calcium is rejected while exact-zero boundary results are kept, percent error handles negative true values and its inverse cannot fabricate a zero true value, PCR mastermix reports whole reactions supported with the exact quotient unrounded, SEM requires integer n of at least 2, Beer-Lambert and titration arithmetic preserve representable results at magnitude extremes, the NNT overflow bound reads >1.79e308, and small nonzero Batch 220 results are no longer display-zeroed in tables or dialogs (significant-figure formatting throughout).",
+    ],
+  },
+  {
     version: "2.52.0",
     title: "Titer 2.52.0 \u2014 Scientific Workbench grows to 872 tools (Batch 220)",
     items: [

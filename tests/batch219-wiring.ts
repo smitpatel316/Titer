@@ -59,8 +59,9 @@ for (const id of NEW_TOOLS) {
   assert.ok(inputs > 0 && labels >= inputs && aria >= inputs, `${id} every input visibly labeled (${labels}/${inputs})`);
 }
 const whatsNew = readFileSync("src/lib/whats-new.ts", "utf8");
-for (const claim of ["grows to 716 tools", "grows to 788 tools", "grows to 824 tools", "stays at 824 tools", "grows to 840 tools", "grows to 856 tools", "grows to 872 tools"])
+for (const claim of ["grows to 716 tools", "grows to 788 tools", "grows to 824 tools", "stays at 824 tools", "grows to 840 tools", "grows to 856 tools", "grows to 872 tools", "grows to 888 tools"])
   assert.ok(whatsNew.includes(claim), `whats-new history claim missing: ${claim}`);
 assert.ok(whatsNew.includes('version: "2.51.0"'), "whats-new 2.51.0 entry ships the 856 claim");
 assert.ok(whatsNew.includes('version: "2.52.0"'), "whats-new 2.52.0 entry ships the 872 claim");
+assert.ok(whatsNew.includes('version: "2.53.0"'), "whats-new 2.53.0 entry ships the 888 claim");
 console.log("ok   batch219 wiring tests passed (888 tools, adds 16)");
