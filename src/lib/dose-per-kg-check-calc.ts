@@ -9,12 +9,12 @@ export function computeDpkTotal(input: { doseMgPerKg?: number, weightKg?: number
   if (!Number.isFinite(doseMgPerKg) || doseMgPerKg < 0 || doseMgPerKg > 1000000 || !Number.isFinite(weightKg) || weightKg < 0 || weightKg > 10000)
     return { ok: false, error: "Require doseMgPerKg in [0, 1000000], weightKg in [0, 10000]." };
   const totalDoseMg = doseMgPerKg * weightKg;
-  return finiteOk({ ok: true, totalDoseMg, tableData: { columns: ["Total Dose", "Value"], rows: [["Total dose (mg)", totalDoseMg.toFixed(2)]] } });
+  return finiteOk({ ok: true, totalDoseMg, tableData: { columns: ["Total Dose", "Value"], rows: [["Total dose (mg)", String(Number(totalDoseMg.toPrecision(6)))]] } });
 }
 export function computeDpkPerKg(input: { totalDoseMg?: number, weightKg?: number }): Result<{ doseMgPerKg: number; tableData: TableData }> {
   const totalDoseMg = input?.totalDoseMg ?? 1050, weightKg = input?.weightKg ?? 70;
   if (!Number.isFinite(totalDoseMg) || totalDoseMg < 0 || totalDoseMg > 1000000000000 || !Number.isFinite(weightKg) || weightKg <= 0 || weightKg > 10000)
     return { ok: false, error: "Require totalDoseMg in [0, 1000000000000], weightKg in (0, 10000]." };
   const doseMgPerKg = totalDoseMg / weightKg;
-  return finiteOk({ ok: true, doseMgPerKg, tableData: { columns: ["mg/kg", "Value"], rows: [["Dose (mg/kg)", doseMgPerKg.toFixed(3)]] } });
+  return finiteOk({ ok: true, doseMgPerKg, tableData: { columns: ["mg/kg", "Value"], rows: [["Dose (mg/kg)", String(Number(doseMgPerKg.toPrecision(6)))]] } });
 }

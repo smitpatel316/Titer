@@ -9,12 +9,12 @@ export function computeCosOutput(input: { strokeVolumeMl?: number, heartRateBpm?
   if (!Number.isFinite(strokeVolumeMl) || strokeVolumeMl < 0 || strokeVolumeMl > 10000 || !Number.isFinite(heartRateBpm) || heartRateBpm < 0 || heartRateBpm > 1000)
     return { ok: false, error: "Require strokeVolumeMl in [0, 10000], heartRateBpm in [0, 1000]." };
   const cardiacOutputLMin = (strokeVolumeMl * heartRateBpm) / 1000;
-  return finiteOk({ ok: true, cardiacOutputLMin, tableData: { columns: ["Cardiac Output", "Value"], rows: [["Cardiac output (L/min)", cardiacOutputLMin.toFixed(3)]] } });
+  return finiteOk({ ok: true, cardiacOutputLMin, tableData: { columns: ["Cardiac Output", "Value"], rows: [["Cardiac output (L/min)", String(Number(cardiacOutputLMin.toPrecision(6)))]] } });
 }
 export function computeCosStroke(input: { cardiacOutputLMin?: number, heartRateBpm?: number }): Result<{ strokeVolumeMl: number; tableData: TableData }> {
   const cardiacOutputLMin = input?.cardiacOutputLMin ?? 5.04, heartRateBpm = input?.heartRateBpm ?? 72;
   if (!Number.isFinite(cardiacOutputLMin) || cardiacOutputLMin < 0 || cardiacOutputLMin > 10000 || !Number.isFinite(heartRateBpm) || heartRateBpm <= 0 || heartRateBpm > 1000)
     return { ok: false, error: "Require cardiacOutputLMin in [0, 10000], heartRateBpm in (0, 1000]." };
   const strokeVolumeMl = (cardiacOutputLMin * 1000) / heartRateBpm;
-  return finiteOk({ ok: true, strokeVolumeMl, tableData: { columns: ["Stroke Volume", "Value"], rows: [["Stroke volume (mL)", strokeVolumeMl.toFixed(2)]] } });
+  return finiteOk({ ok: true, strokeVolumeMl, tableData: { columns: ["Stroke Volume", "Value"], rows: [["Stroke volume (mL)", String(Number(strokeVolumeMl.toPrecision(6)))]] } });
 }

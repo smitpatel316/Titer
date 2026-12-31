@@ -9,7 +9,7 @@ export function computeCsnCorrected(input: { measuredSodiumMeqL?: number, glucos
   if (!Number.isFinite(measuredSodiumMeqL) || measuredSodiumMeqL < 0 || measuredSodiumMeqL > 300 || !Number.isFinite(glucoseMgDl) || glucoseMgDl < 100 || glucoseMgDl > 100000)
     return { ok: false, error: "Require measuredSodiumMeqL in [0, 300], glucoseMgDl in [100, 100000]." };
   const correctedSodiumMeqL = measuredSodiumMeqL + 1.6 * ((glucoseMgDl - 100) / 100);
-  return finiteOk({ ok: true, correctedSodiumMeqL, tableData: { columns: ["Corrected Sodium", "Value"], rows: [["Corrected sodium (mEq/L)", correctedSodiumMeqL.toFixed(2)]] } });
+  return finiteOk({ ok: true, correctedSodiumMeqL, tableData: { columns: ["Corrected Sodium", "Value"], rows: [["Corrected sodium (mEq/L)", String(Number(correctedSodiumMeqL.toPrecision(6)))]] } });
 }
 export function computeCsnGlucose(input: { correctedSodiumMeqL?: number, measuredSodiumMeqL?: number }): Result<{ glucoseMgDl: number; tableData: TableData }> {
   const correctedSodiumMeqL = input?.correctedSodiumMeqL ?? 134.8, measuredSodiumMeqL = input?.measuredSodiumMeqL ?? 130;
@@ -17,5 +17,5 @@ export function computeCsnGlucose(input: { correctedSodiumMeqL?: number, measure
     return { ok: false, error: "Require correctedSodiumMeqL in [0, 300], measuredSodiumMeqL in [0, 300]." };
   if (correctedSodiumMeqL < measuredSodiumMeqL) return { ok: false, error: "Corrected sodium cannot be below measured sodium in this correction." };
   const glucoseMgDl = 100 + ((correctedSodiumMeqL - measuredSodiumMeqL) / 1.6) * 100;
-  return finiteOk({ ok: true, glucoseMgDl, tableData: { columns: ["Implied Glucose", "Value"], rows: [["Glucose (mg/dL)", glucoseMgDl.toFixed(1)]] } });
+  return finiteOk({ ok: true, glucoseMgDl, tableData: { columns: ["Implied Glucose", "Value"], rows: [["Glucose (mg/dL)", String(Number(glucoseMgDl.toPrecision(6)))]] } });
 }

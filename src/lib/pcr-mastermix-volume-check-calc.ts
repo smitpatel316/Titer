@@ -9,12 +9,12 @@ export function computePmvTotal(input: { volumePerReactionUl?: number, reactions
   if (!Number.isFinite(volumePerReactionUl) || volumePerReactionUl <= 0 || volumePerReactionUl > 1000000 || !Number.isFinite(reactions) || reactions < 0 || reactions > 1000000 || !Number.isFinite(overagePercent) || overagePercent < 0 || overagePercent > 1000)
     return { ok: false, error: "Require volumePerReactionUl in (0, 1000000], reactions in [0, 1000000], overagePercent in [0, 1000]." };
   const totalVolumeUl = volumePerReactionUl * reactions * (1 + overagePercent / 100);
-  return finiteOk({ ok: true, totalVolumeUl, tableData: { columns: ["Total Volume", "Value"], rows: [["Total volume (\u00b5L)", totalVolumeUl.toFixed(1)]] } });
+  return finiteOk({ ok: true, totalVolumeUl, tableData: { columns: ["Total Volume", "Value"], rows: [["Total volume (\u00b5L)", String(Number(totalVolumeUl.toPrecision(6)))]] } });
 }
 export function computePmvReactions(input: { totalVolumeUl?: number, volumePerReactionUl?: number, overagePercent?: number }): Result<{ reactions: number; tableData: TableData }> {
   const totalVolumeUl = input?.totalVolumeUl ?? 528, volumePerReactionUl = input?.volumePerReactionUl ?? 20, overagePercent = input?.overagePercent ?? 10;
   if (!Number.isFinite(totalVolumeUl) || totalVolumeUl < 0 || totalVolumeUl > 1000000000 || !Number.isFinite(volumePerReactionUl) || volumePerReactionUl <= 0 || volumePerReactionUl > 1000000 || !Number.isFinite(overagePercent) || overagePercent < 0 || overagePercent > 1000)
     return { ok: false, error: "Require totalVolumeUl in [0, 1000000000], volumePerReactionUl in (0, 1000000], overagePercent in [0, 1000]." };
   const reactions = totalVolumeUl / (volumePerReactionUl * (1 + overagePercent / 100));
-  return finiteOk({ ok: true, reactions, tableData: { columns: ["Reactions Supported", "Value"], rows: [["Reactions", reactions.toFixed(2)]] } });
+  return finiteOk({ ok: true, reactions, tableData: { columns: ["Reactions Supported", "Value"], rows: [["Reactions", String(Number(reactions.toPrecision(6)))]] } });
 }

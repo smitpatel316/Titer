@@ -10,12 +10,12 @@ export function computeExrRatio(input: { inletConcentration?: number, outletConc
     return { ok: false, error: "Require inletConcentration in (0, 1000000000000], outletConcentration in [0, 1000000000000]." };
   if (outletConcentration > inletConcentration) return { ok: false, error: "Outlet concentration cannot exceed inlet concentration for an extraction ratio in [0, 1]." };
   const extractionRatio = (inletConcentration - outletConcentration) / inletConcentration;
-  return finiteOk({ ok: true, extractionRatio, tableData: { columns: ["Extraction Ratio", "Value"], rows: [["Extraction ratio", extractionRatio.toFixed(4)]] } });
+  return finiteOk({ ok: true, extractionRatio, tableData: { columns: ["Extraction Ratio", "Value"], rows: [["Extraction ratio", String(Number(extractionRatio.toPrecision(6)))]] } });
 }
 export function computeExrOutlet(input: { inletConcentration?: number, extractionRatio?: number }): Result<{ outletConcentration: number; tableData: TableData }> {
   const inletConcentration = input?.inletConcentration ?? 100, extractionRatio = input?.extractionRatio ?? 0.6;
   if (!Number.isFinite(inletConcentration) || inletConcentration < 0 || inletConcentration > 1000000000000 || !Number.isFinite(extractionRatio) || extractionRatio < 0 || extractionRatio > 1)
     return { ok: false, error: "Require inletConcentration in [0, 1000000000000], extractionRatio in [0, 1]." };
   const outletConcentration = inletConcentration * (1 - extractionRatio);
-  return finiteOk({ ok: true, outletConcentration, tableData: { columns: ["Outlet Concentration", "Value"], rows: [["Outlet concentration", outletConcentration.toFixed(3)]] } });
+  return finiteOk({ ok: true, outletConcentration, tableData: { columns: ["Outlet Concentration", "Value"], rows: [["Outlet concentration", String(Number(outletConcentration.toPrecision(6)))]] } });
 }
