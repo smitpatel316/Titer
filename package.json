@@ -1,6 +1,6 @@
 {
   "name": "titer",
-  "version": "2.48.0",
+  "version": "2.49.0",
   "description": "Scientific data analysis, simplified \u2014 an open-source alternative to GraphPad Prism.",
   "private": true,
   "license": "GPL-3.0-or-later",
@@ -1005,7 +1005,7 @@
     "test:start-seq-tss-qc-calc": "node --import tsx tests/start-seq-tss-qc-calc.ts",
     "test:imipenem-ntm-pk-dosing-calc": "node --import tsx tests/imipenem-ntm-pk-dosing-calc.ts",
     "test:sweep197": "node --import tsx tests/sweep197/audit-fixes.ts && node --import tsx tests/sweep197/a-wiring.ts && node --import tsx tests/sweep197/b191-197.ts && node --import tsx tests/sweep197/c198-204.ts && node --import tsx tests/sweep197/d205-211.ts && node --import tsx tests/sweep197/e212-217.ts",
-    "test:sweep198": "node --import tsx tests/sweep198/audit-fixes.ts"
+    "test:sweep198": "node --import tsx tests/sweep198/audit-fixes.ts && node --import tsx tests/sweep198/pins.ts && node --import tsx tests/sweep198/claims.ts && node --import tsx tests/sweep198/caspo-tmp.ts && node --import tsx tests/sweep198/clinda-doxy.ts && node --import tsx tests/sweep198/cr-minors.ts"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",

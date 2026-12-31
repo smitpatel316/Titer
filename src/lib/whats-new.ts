@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.49.0",
+    title: "Titer 2.49.0 \u2014 Scientific Workbench stays at 824 tools, sweep 198 clinical fixes",
+    items: [
+      "The Scientific Workbench hub of 824 tools gets a clinical-wiring pass (142 MCP tools, 96 on by default): caspofungin weight and enzyme-inducer inputs now drive the maintenance dose with EU SmPC / US label rules named per Child-Pugh band; TMP-SMX tablets derive from the current renal-adjusted weight dose (no stale tablet state, renal factor combined or explicitly not applied, fractional-tablet rounding shown); clindamycin and doxycycline adult regimens ignore stale pediatric weight, cap verdicts and capped-dose flags show in the dialog, and formerly silent second inputs (IV dose, fAUC daily dose/CL/fu) are real labeled inputs.",
+      "Sweep 198 audit fixes ride along: Sorensen-Dice binary note carries its factor 2, Cole/Forbes/Gilbert/Sokal-Sneath-3/5 stay finite and correct at extreme count ratios, ethionamide/prothionamide supply counts match the finalized whole-tablet dose with the rounded dose and warning shown in the dialog, visible labels on assay and TB dialog second inputs, and historical What's New hub counts pinned exactly as shipped (2.47.0 = 788 tools, 2.48.0 = 824).",
+    ],
+  },
+  {
     version: "2.48.0",
     title: "Titer 2.48.0 \u2014 Scientific Workbench grows to 824 tools (Batches 209-217)",
     items: [

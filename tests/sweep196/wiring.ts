@@ -222,7 +222,7 @@ check("whats-new newest entry never overclaims the registry; MCP counts honest",
   const firstEntry = whatsNew.indexOf('version: "');
   const secondEntry = whatsNew.indexOf('version: "', firstEntry + 1);
   const newest = whatsNew.slice(0, secondEntry);
-  const titleCount = newest.match(/grows to (\d+) tools/);
+  const titleCount = newest.match(/(?:grows to|stays at) (\d+) tools/);
   const hubCount = newest.match(/hub of (\d+) tools/);
   assert.ok(titleCount && hubCount, "newest whats-new hub count claim missing");
   assert.equal(Number(hubCount[1]), Number(titleCount[1]));

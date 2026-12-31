@@ -25,9 +25,21 @@ export function computeColeAssoc(input: { a: number; b: number; c: number; d: nu
   if (r1 <= 0 || r2 <= 0 || c1 <= 0 || c2 <= 0) {
     return { ok: false, error: "All 4 marginals (a+b, c+d, a+c, b+d) must be > 0." };
   }
-  const det = A * D - B * C;
-  const denom = det >= 0 ? Math.min(r1 * c2, c1 * r2) : Math.min(r1 * c1, r2 * c2);
-  const coleC7 = Math.max(-1, Math.min(1, det / denom));
+  // Factorized det/marginal-product ratios: forming A*D or r1*c2
+  // directly underflows to 0/0 when cells span >~150 orders of
+  // magnitude (e.g. a=1,b=0,c=1e200,d=1 must give C7=1). Each
+  // factor below is in [0,1]. det>=0: C7 = det/min(r1*c2, c1*r2)
+  // = max of the two ratios; det<0: C7 = det/min(r1*c1, r2*c2)
+  // = min of the two (negative) ratios.
+  const detOver = (x: number, y: number, u: number, v: number) =>
+    (A / x) * (D / y) - (B / u) * (C / v);
+  const detSign = Math.sign(
+    (a > 0 && d > 0 ? Math.log(a) + Math.log(d) : -Infinity) -
+    (b > 0 && c > 0 ? Math.log(b) + Math.log(c) : -Infinity),
+  );
+  const coleC7 = Math.max(-1, Math.min(1, detSign >= 0
+    ? Math.max(detOver(r1, c2, r1, c2), detOver(c1, r2, c1, r2))
+    : Math.min(detOver(r1, c1, r1, c1), detOver(r2, c2, r2, c2))));
   return finiteOk({
     ok: true, coleC7,
     tableData: {

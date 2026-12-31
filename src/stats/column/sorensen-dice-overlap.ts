@@ -54,7 +54,7 @@ export function computeSorensenDiceOverlap(input: { sampleA: number[]; sampleB: 
     columns: ["Sorensen-Dice Metric", "Value", "Notes"],
     rows: [
       ["Quantitative Dice", quantDice.toFixed(4), "2·Σmin/(Σa+Σb)"],
-      ["Binary Dice (Presence)", binaryDice.toFixed(4), `Shared=${sharedFeatures}/(${presentA}+${presentB})`],
+      ["Binary Dice (Presence)", binaryDice.toFixed(4), `2*Shared/(${presentA}+${presentB}), Shared=${sharedFeatures}`],
     ],
   }});
 }
