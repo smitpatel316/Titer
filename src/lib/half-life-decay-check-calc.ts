@@ -11,12 +11,12 @@ export function computeHldRemaining(input: { initialAmount?: number; halfLifeHou
     return { ok: false, error: "Require initialAmount in [0, 1e15], halfLifeHours in (0, 1e6], elapsedHours in [0, 1e7]." };
   const fractionRemaining = Math.pow(0.5, elapsedHours / halfLifeHours);
   const remaining = initialAmount * fractionRemaining;
-  return finiteOk({ ok: true, remaining, fractionRemaining, tableData: { columns: ["Half-Life Decay", "Value"], rows: [["Remaining amount", remaining.toFixed(4)], ["Fraction remaining", fractionRemaining.toFixed(5)]] } });
+  return finiteOk({ ok: true, remaining, fractionRemaining, tableData: { columns: ["Half-Life Decay", "Value"], rows: [["Remaining amount", String(Number(remaining.toPrecision(6)))], ["Fraction remaining", String(Number(fractionRemaining.toPrecision(6)))]] } });
 }
 export function computeHldTime(input: { halfLifeHours?: number; targetFractionPct?: number }): Result<{ hours: number; tableData: TableData }> {
   const halfLifeHours = input?.halfLifeHours ?? 6, targetFractionPct = input?.targetFractionPct ?? 25;
   if (!hlOk(halfLifeHours) || !Number.isFinite(targetFractionPct) || targetFractionPct <= 0 || targetFractionPct > 100)
     return { ok: false, error: "Require halfLifeHours in (0, 1e6], targetFractionPct in (0, 100]." };
-  const hours = -halfLifeHours * Math.log2(targetFractionPct / 100);
-  return finiteOk({ ok: true, hours, tableData: { columns: ["Time to Target", "Value"], rows: [["Time (h)", hours.toFixed(3)]] } });
+  const hours = halfLifeHours * -Math.log2(targetFractionPct / 100) + 0; // +0 normalizes -0 at 100%
+  return finiteOk({ ok: true, hours, tableData: { columns: ["Time to Target", "Value"], rows: [["Time (h)", String(Number(hours.toPrecision(6)))]] } });
 }
