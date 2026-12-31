@@ -10,7 +10,10 @@ export function computeOxySfRatio(input: { spo2Pct?: number; fio2Pct?: number })
   if (!pct(spo2) || !pct(fio2) || fio2 < 21)
     return { ok: false, error: "Require spo2Pct in (0, 100] and fio2Pct in [21, 100]." };
   const sfRatio = spo2 / (fio2 / 100);
-  const status = sfRatio > 315 ? "ABOVE 315 (mild/no ARDS band)" : sfRatio > 235 ? "235-315 band" : sfRatio > 150 ? "150-235 band" : "<= 150 band";
+  const band = sfRatio > 315 ? "ABOVE 315 (mild/no ARDS band)" : sfRatio > 235 ? "235-315 band" : sfRatio > 150 ? "150-235 band" : "<= 150 band";
+  // S/F is validated against P/F only at SpO2 <= 97%; above that the
+  // dissociation curve plateaus and S/F overstates oxygenation.
+  const status = spo2 > 97 ? `${band} — CAUTION: SpO2 > 97%, S/F not validated on the plateau; use P/F` : band;
   return finiteOk({ ok: true, sfRatio, status, tableData: { columns: ["S/F Ratio", "Value"], rows: [["S/F ratio", sfRatio.toFixed(0)], ["Band", status]] } });
 }
 
