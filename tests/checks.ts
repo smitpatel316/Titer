@@ -73576,14 +73576,14 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   // base 2.23.0 entries: when a newer entry lands on top, the
   // successor rolls these versions forward with it.
   deepStrictEqual(
-    visibleWhatsNewEntries("2.46.0").map((e) => e.version),
-    ["2.47.0"],
-    "seen 2.46.0: only the 2.47.0 entry shows",
+    visibleWhatsNewEntries("2.47.0").map((e) => e.version),
+    ["2.48.0"],
+    "seen 2.47.0: only the 2.48.0 entry shows",
   );
   deepStrictEqual(
-    visibleWhatsNewEntries("2.45.0").map((e) => e.version),
-    ["2.47.0", "2.46.0"],
-    "seen 2.45.0 (skipped 2.46.0): both missed entries show, newest first",
+    visibleWhatsNewEntries("2.46.0").map((e) => e.version),
+    ["2.48.0", "2.47.0"],
+    "seen 2.46.0 (skipped 2.47.0): both missed entries show, newest first",
   );
   // Pin (2.0.21 parity count): the 2.0.21 entry must state the verified
   // release-tip count, 451 of 470 — the recount verified 451 HAS / 3 PARTIAL /
@@ -73722,50 +73722,50 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.47.0", "2.46.0", "2.45.0"],
+    ["2.48.0", "2.47.0", "2.46.0"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.47.0", "2.46.0", "2.45.0"],
+    ["2.48.0", "2.47.0", "2.46.0"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.47.0", "2.46.0", "2.45.0"],
+    ["2.48.0", "2.47.0", "2.46.0"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.47.0", "2.46.0", "2.45.0"],
+    ["2.48.0", "2.47.0", "2.46.0"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.47.0", "2.46.0", "2.45.0"],
+    ["2.48.0", "2.47.0", "2.46.0"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.47.0", "2.46.0", "2.45.0"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.47.0", "2.46.0", "2.45.0"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.47.0", "2.46.0", "2.45.0"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.47.0", "2.46.0", "2.45.0"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.47.0", "2.46.0", "2.45.0"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.47.0", "2.46.0", "2.45.0"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.47.0", "2.46.0", "2.45.0"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.48.0", "2.47.0", "2.46.0"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.48.0", "2.47.0", "2.46.0"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.48.0", "2.47.0", "2.46.0"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.48.0", "2.47.0", "2.46.0"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.48.0", "2.47.0", "2.46.0"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.48.0", "2.47.0", "2.46.0"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.48.0", "2.47.0", "2.46.0"], "prev 2.0.12 sees the three newer entries");
   // Sweep 122: the every-release updater and one-skip cases on real
   // data — the 2.0.41 roll replaced the prev-release case instead of
   // adding these.
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.15.1")), ["2.47.0", "2.46.0", "2.45.0"], "prev 2.15.1 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.15.1")), ["2.48.0", "2.47.0", "2.46.0"], "prev 2.15.1 sees the three newer entries");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.15.0")),
-    ["2.47.0", "2.46.0", "2.45.0"],
+    ["2.48.0", "2.47.0", "2.46.0"],
     "prev 2.15.0 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.47.0")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.47.0"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.48.0")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.48.0"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.47.0"],
+    ["2.48.0"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
