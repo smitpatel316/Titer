@@ -30,7 +30,7 @@ export function computeHamannSim(input: { a: number; b: number; c: number; d: nu
       columns: ["Hamann Coefficient", "Value", "Notes"],
       rows: [
         ["Hamann (H)", hamannH.toFixed(4), "((a + d) - (b + c)) / n in [-1, 1]"],
-        ["Total N", n === null ? ">1.8e308" : String(n), `Counts (${a}, ${b}, ${c}, ${d})`],
+        ["Total N", n === null ? ">1.79e308" : String(n), `Counts (${a}, ${b}, ${c}, ${d})`],
       ],
     },
   });

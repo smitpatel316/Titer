@@ -25,17 +25,17 @@ const NEW_TOOLS = [
   "confidence-interval-mean-check",
 ];
 
-assert.equal(WORKBENCH_TOOLS.length, 856);
-assert.equal(840 + 16, WORKBENCH_TOOLS.length);
+assert.equal(WORKBENCH_TOOLS.length, 872);
+assert.equal(856 + 16, WORKBENCH_TOOLS.length);
 const ids = WORKBENCH_TOOLS.map((t) => t.id);
-assert.equal(new Set(ids).size, 856);
+assert.equal(new Set(ids).size, 872);
 const hub = readFileSync("src/components/lab-workbench-dialog.tsx", "utf8");
 const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
 const dialogMounts = [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]);
 const calc = readFileSync("src/lib/workbench-calculator.ts", "utf8");
 const mcpCases = [...calc.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
-assert.equal(mcpCases.length, 856, "MCP adapter cases");
-assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 856, "MCP examples");
+assert.equal(mcpCases.length, 872, "MCP adapter cases");
+assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 872, "MCP examples");
 const panelIds = WORKBENCH_TOOLS.filter((t) => t.kind === "panel").map((t) => t.id);
 const dialogIds = WORKBENCH_TOOLS.filter((t) => t.kind === "dialog").map((t) => t.id);
 assert.deepEqual([...panelCases].sort(), [...panelIds].sort(), "hub panels set-equal registry panels");
@@ -62,4 +62,4 @@ const whatsNew = readFileSync("src/lib/whats-new.ts", "utf8");
 for (const claim of ["grows to 716 tools", "grows to 788 tools", "grows to 824 tools", "stays at 824 tools", "grows to 840 tools", "grows to 856 tools"])
   assert.ok(whatsNew.includes(claim), `whats-new history claim missing: ${claim}`);
 assert.ok(whatsNew.includes('version: "2.51.0"'), "whats-new 2.51.0 entry ships the 856 claim");
-console.log("ok   batch219 wiring tests passed (856 tools, adds 16)");
+console.log("ok   batch219 wiring tests passed (872 tools, adds 16)");

@@ -890,6 +890,22 @@ import { computeOrrOr, computeOrrRisk } from "./odds-ratio-2x2-check-calc";
 import { computeRdnRd, computeRdnNnt } from "./risk-difference-nnt-check-calc";
 import { computePlvPooled, computePlvD } from "./pooled-variance-check-calc";
 import { computeCimCi, computeCimMargin } from "./confidence-interval-mean-check-calc";
+import { computeCrcRcf, computeCrcRpm } from "./centrifuge-rcf-rpm-check-calc";
+import { computeBlaAbs, computeBlaConc } from "./beer-lambert-absorbance-check-calc";
+import { computePmvTotal, computePmvReactions } from "./pcr-mastermix-volume-check-calc";
+import { computeTitMolarity, computeTitVolume } from "./titration-molarity-check-calc";
+import { computeIfrRate, computeIfrDuration } from "./infusion-rate-mlhr-check-calc";
+import { computeDpkTotal, computeDpkPerKg } from "./dose-per-kg-check-calc";
+import { computeExrRatio, computeExrOutlet } from "./extraction-ratio-check-calc";
+import { computeThiIndex, computeThiEd50 } from "./therapeutic-index-check-calc";
+import { computeCcaCorrected, computeCcaMeasured } from "./corrected-calcium-check-calc";
+import { computeCsnCorrected, computeCsnGlucose } from "./corrected-sodium-glucose-check-calc";
+import { computeCosOutput, computeCosStroke } from "./cardiac-output-stroke-volume-check-calc";
+import { computeThrTarget, computeThrIntensity } from "./target-heart-rate-check-calc";
+import { computeSemSem, computeSemSd } from "./standard-error-mean-check-calc";
+import { computePerError, computePerTrue } from "./percent-error-check-calc";
+import { computeWmeMean, computeWmeValue2 } from "./weighted-mean-check-calc";
+import { computeLinY, computeLinX } from "./linear-interpolation-check-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2860,6 +2876,22 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "risk-difference-nnt-check": { mode: "rdn-rd", controlPct: 20, treatmentPct: 10 },
   "pooled-variance-check": { mode: "plv-pooled", sd1: 10, n1: 30, sd2: 12, n2: 30 },
   "confidence-interval-mean-check": { mode: "cim-ci", mean: 100, sd: 15, n: 36, zValue: 1.96 },
+  "centrifuge-rcf-rpm-check": { mode: "crc-rcf", radiusCm: 10, rpm: 3000 },
+  "beer-lambert-absorbance-check": { mode: "bla-abs", molarAbsorptivity: 10000, concentrationM: 0.00005, pathLengthCm: 1 },
+  "pcr-mastermix-volume-check": { mode: "pmv-total", volumePerReactionUl: 20, reactions: 24, overagePercent: 10 },
+  "titration-molarity-check": { mode: "tit-molarity", titrantMolarity: 0.1, titrantVolumeMl: 25, analyteVolumeMl: 20 },
+  "infusion-rate-mlhr-check": { mode: "ifr-rate", volumeMl: 500, durationHours: 4 },
+  "dose-per-kg-check": { mode: "dpk-total", doseMgPerKg: 15, weightKg: 70 },
+  "extraction-ratio-check": { mode: "exr-ratio", inletConcentration: 100, outletConcentration: 40 },
+  "therapeutic-index-check": { mode: "thi-index", td50: 100, ed50: 10 },
+  "corrected-calcium-check": { mode: "cca-corrected", measuredCalciumMgDl: 8.5, albuminGDl: 2.5 },
+  "corrected-sodium-glucose-check": { mode: "csn-corrected", measuredSodiumMeqL: 130, glucoseMgDl: 400 },
+  "cardiac-output-stroke-volume-check": { mode: "cos-output", strokeVolumeMl: 70, heartRateBpm: 72 },
+  "target-heart-rate-check": { mode: "thr-target", ageYears: 40, intensityPercent: 70 },
+  "standard-error-mean-check": { mode: "sem-sem", standardDeviation: 15, sampleSize: 25 },
+  "percent-error-check": { mode: "per-error", experimentalValue: 95, trueValue: 100 },
+  "weighted-mean-check": { mode: "wme-mean", value1: 80, weight1: 2, value2: 90, weight2: 3 },
+  "linear-interpolation-check": { mode: "lin-y", x1: 0, y1: 10, x2: 10, y2: 30, x: 5 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5873,6 +5905,86 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         const mode = modeOf(input, ["cim-ci", "cim-margin"], "cim-ci");
         if (mode === "cim-margin") return computeCimMargin(input as never);
         return computeCimCi(input as never);
+      }
+      case "centrifuge-rcf-rpm-check": {
+        const mode = modeOf(input, ["crc-rcf", "crc-rpm"], "crc-rcf");
+        if (mode === "crc-rpm") return computeCrcRpm(input as never);
+        return computeCrcRcf(input as never);
+      }
+      case "beer-lambert-absorbance-check": {
+        const mode = modeOf(input, ["bla-abs", "bla-conc"], "bla-abs");
+        if (mode === "bla-conc") return computeBlaConc(input as never);
+        return computeBlaAbs(input as never);
+      }
+      case "pcr-mastermix-volume-check": {
+        const mode = modeOf(input, ["pmv-total", "pmv-reactions"], "pmv-total");
+        if (mode === "pmv-reactions") return computePmvReactions(input as never);
+        return computePmvTotal(input as never);
+      }
+      case "titration-molarity-check": {
+        const mode = modeOf(input, ["tit-molarity", "tit-volume"], "tit-molarity");
+        if (mode === "tit-volume") return computeTitVolume(input as never);
+        return computeTitMolarity(input as never);
+      }
+      case "infusion-rate-mlhr-check": {
+        const mode = modeOf(input, ["ifr-rate", "ifr-duration"], "ifr-rate");
+        if (mode === "ifr-duration") return computeIfrDuration(input as never);
+        return computeIfrRate(input as never);
+      }
+      case "dose-per-kg-check": {
+        const mode = modeOf(input, ["dpk-total", "dpk-perkg"], "dpk-total");
+        if (mode === "dpk-perkg") return computeDpkPerKg(input as never);
+        return computeDpkTotal(input as never);
+      }
+      case "extraction-ratio-check": {
+        const mode = modeOf(input, ["exr-ratio", "exr-outlet"], "exr-ratio");
+        if (mode === "exr-outlet") return computeExrOutlet(input as never);
+        return computeExrRatio(input as never);
+      }
+      case "therapeutic-index-check": {
+        const mode = modeOf(input, ["thi-index", "thi-ed50"], "thi-index");
+        if (mode === "thi-ed50") return computeThiEd50(input as never);
+        return computeThiIndex(input as never);
+      }
+      case "corrected-calcium-check": {
+        const mode = modeOf(input, ["cca-corrected", "cca-measured"], "cca-corrected");
+        if (mode === "cca-measured") return computeCcaMeasured(input as never);
+        return computeCcaCorrected(input as never);
+      }
+      case "corrected-sodium-glucose-check": {
+        const mode = modeOf(input, ["csn-corrected", "csn-glucose"], "csn-corrected");
+        if (mode === "csn-glucose") return computeCsnGlucose(input as never);
+        return computeCsnCorrected(input as never);
+      }
+      case "cardiac-output-stroke-volume-check": {
+        const mode = modeOf(input, ["cos-output", "cos-stroke"], "cos-output");
+        if (mode === "cos-stroke") return computeCosStroke(input as never);
+        return computeCosOutput(input as never);
+      }
+      case "target-heart-rate-check": {
+        const mode = modeOf(input, ["thr-target", "thr-intensity"], "thr-target");
+        if (mode === "thr-intensity") return computeThrIntensity(input as never);
+        return computeThrTarget(input as never);
+      }
+      case "standard-error-mean-check": {
+        const mode = modeOf(input, ["sem-sem", "sem-sd"], "sem-sem");
+        if (mode === "sem-sd") return computeSemSd(input as never);
+        return computeSemSem(input as never);
+      }
+      case "percent-error-check": {
+        const mode = modeOf(input, ["per-error", "per-true"], "per-error");
+        if (mode === "per-true") return computePerTrue(input as never);
+        return computePerError(input as never);
+      }
+      case "weighted-mean-check": {
+        const mode = modeOf(input, ["wme-mean", "wme-value2"], "wme-mean");
+        if (mode === "wme-value2") return computeWmeValue2(input as never);
+        return computeWmeMean(input as never);
+      }
+      case "linear-interpolation-check": {
+        const mode = modeOf(input, ["lin-y", "lin-x"], "lin-y");
+        if (mode === "lin-x") return computeLinX(input as never);
+        return computeLinY(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

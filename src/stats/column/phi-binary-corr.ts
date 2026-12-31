@@ -29,7 +29,7 @@ export function computePhiBinary(input: { a: number; b: number; c: number; d: nu
   const phi = Math.max(-1, Math.min(1, (as * ds - bs * cs) / denom));
   // chi2 = n*phi^2 genuinely exceeds the finite range when counts
   // approach MAX_VALUE with |phi| ~ 1; report null (table shows
-  // >1.8e308) instead of finiteOk rejecting the valid phi.
+  // >1.79e308) instead of finiteOk rejecting the valid phi.
   const chiSquareRaw = ns * phi * phi * m;
   const chiSquare = Number.isFinite(chiSquareRaw) ? chiSquareRaw : null;
   const nRaw = a + b + c + d;
@@ -40,8 +40,8 @@ export function computePhiBinary(input: { a: number; b: number; c: number; d: nu
       columns: ["Phi Binary Metric", "Value", "Notes"],
       rows: [
         ["Phi (φ)", phi.toFixed(4), "(ad - bc) / sqrt((a+b)(c+d)(a+c)(b+d))"],
-        ["Chi-square (df=1)", chiSquare === null ? ">1.8e308" : chiSquare.toFixed(4), "n * φ^2 (uncorrected)"],
-        ["Total N", n === null ? ">1.8e308" : String(n), `Counts (${a}, ${b}, ${c}, ${d})`],
+        ["Chi-square (df=1)", chiSquare === null ? ">1.79e308" : chiSquare.toFixed(4), "n * φ^2 (uncorrected)"],
+        ["Total N", n === null ? ">1.79e308" : String(n), `Counts (${a}, ${b}, ${c}, ${d})`],
       ],
     },
   });

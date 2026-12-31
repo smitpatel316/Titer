@@ -43,7 +43,7 @@ export function computeRuzickaSim(input: { groupA: number[]; groupB: number[] })
       rows: [
         ["Ruzicka S", similarity.toFixed(4), "sum min / sum max"],
         ["Dissimilarity (1-S)", dissimilarity.toFixed(4), "Ruzicka (1958)"],
-        ["sumMin / sumMax", `${sumMin === null ? ">1.8e308" : sumMin.toFixed(2)} / ${sumMax === null ? ">1.8e308" : sumMax.toFixed(2)}`, `${a.length} taxa`],
+        ["sumMin / sumMax", `${sumMin === null ? ">1.79e308" : sumMin.toFixed(2)} / ${sumMax === null ? ">1.79e308" : sumMax.toFixed(2)}`, `${a.length} taxa`],
       ],
     },
   });

@@ -730,6 +730,22 @@ import { OddsRatio2x2CheckDialog } from "./odds-ratio-2x2-check-dialog";
 import { RiskDifferenceNntCheckDialog } from "./risk-difference-nnt-check-dialog";
 import { PooledVarianceCheckDialog } from "./pooled-variance-check-dialog";
 import { ConfidenceIntervalMeanCheckDialog } from "./confidence-interval-mean-check-dialog";
+import { CentrifugeRcfRpmCheckDialog } from "./centrifuge-rcf-rpm-check-dialog";
+import { BeerLambertAbsorbanceCheckDialog } from "./beer-lambert-absorbance-check-dialog";
+import { PcrMastermixVolumeCheckDialog } from "./pcr-mastermix-volume-check-dialog";
+import { TitrationMolarityCheckDialog } from "./titration-molarity-check-dialog";
+import { InfusionRateMlhrCheckDialog } from "./infusion-rate-mlhr-check-dialog";
+import { DosePerKgCheckDialog } from "./dose-per-kg-check-dialog";
+import { ExtractionRatioCheckDialog } from "./extraction-ratio-check-dialog";
+import { TherapeuticIndexCheckDialog } from "./therapeutic-index-check-dialog";
+import { CorrectedCalciumCheckDialog } from "./corrected-calcium-check-dialog";
+import { CorrectedSodiumGlucoseCheckDialog } from "./corrected-sodium-glucose-check-dialog";
+import { CardiacOutputStrokeVolumeCheckDialog } from "./cardiac-output-stroke-volume-check-dialog";
+import { TargetHeartRateCheckDialog } from "./target-heart-rate-check-dialog";
+import { StandardErrorMeanCheckDialog } from "./standard-error-mean-check-dialog";
+import { PercentErrorCheckDialog } from "./percent-error-check-dialog";
+import { WeightedMeanCheckDialog } from "./weighted-mean-check-dialog";
+import { LinearInterpolationCheckDialog } from "./linear-interpolation-check-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -4012,6 +4028,86 @@ export function LabWorkbenchDialog({
         open={openDialogId === "confidence-interval-mean-check"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Confidence Interval for a Mean")}
+      />
+      <CentrifugeRcfRpmCheckDialog
+        open={openDialogId === "centrifuge-rcf-rpm-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Centrifuge RCF & RPM")}
+      />
+      <BeerLambertAbsorbanceCheckDialog
+        open={openDialogId === "beer-lambert-absorbance-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Beer-Lambert Absorbance")}
+      />
+      <PcrMastermixVolumeCheckDialog
+        open={openDialogId === "pcr-mastermix-volume-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("PCR Mastermix Volume")}
+      />
+      <TitrationMolarityCheckDialog
+        open={openDialogId === "titration-molarity-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Titration Molarity (1:1)")}
+      />
+      <InfusionRateMlhrCheckDialog
+        open={openDialogId === "infusion-rate-mlhr-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Infusion Rate (mL/h)")}
+      />
+      <DosePerKgCheckDialog
+        open={openDialogId === "dose-per-kg-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Weight-Based Dose (mg/kg)")}
+      />
+      <ExtractionRatioCheckDialog
+        open={openDialogId === "extraction-ratio-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Extraction Ratio")}
+      />
+      <TherapeuticIndexCheckDialog
+        open={openDialogId === "therapeutic-index-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Therapeutic Index")}
+      />
+      <CorrectedCalciumCheckDialog
+        open={openDialogId === "corrected-calcium-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Corrected Calcium (Albumin)")}
+      />
+      <CorrectedSodiumGlucoseCheckDialog
+        open={openDialogId === "corrected-sodium-glucose-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Corrected Sodium (Glucose)")}
+      />
+      <CardiacOutputStrokeVolumeCheckDialog
+        open={openDialogId === "cardiac-output-stroke-volume-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cardiac Output & Stroke Volume")}
+      />
+      <TargetHeartRateCheckDialog
+        open={openDialogId === "target-heart-rate-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Target Heart Rate")}
+      />
+      <StandardErrorMeanCheckDialog
+        open={openDialogId === "standard-error-mean-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Standard Error of the Mean")}
+      />
+      <PercentErrorCheckDialog
+        open={openDialogId === "percent-error-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Percent Error (Signed)")}
+      />
+      <WeightedMeanCheckDialog
+        open={openDialogId === "weighted-mean-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Weighted Mean")}
+      />
+      <LinearInterpolationCheckDialog
+        open={openDialogId === "linear-interpolation-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Linear Interpolation")}
       />
     </>
   );
