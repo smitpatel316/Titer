@@ -80,4 +80,20 @@ check("panels render >1.8e308 for null fields", () => {
   assert.ok(!hamann.includes("N={result.n}"), "hamann panel still renders blank N on null");
 });
 
+
+check("CR1023: raw-sum boundary stays finite (ruzicka/steinhaus)", () => {
+  const x = MAX * 0.001, y = MAX - x;
+  const r = computeRuzickaSim({ groupA: [x, y], groupB: [x, y] });
+  assert.ok(r.ok && r.sumMin === MAX && r.sumMax === MAX, JSON.stringify(r));
+  const st = computeSteinhausSim({ groupA: [x, y], groupB: [x, y] });
+  assert.ok(st.ok && st.sumMin === MAX, JSON.stringify(st));
+});
+
+check("CR1023: SS3 half-sum fallback distinguishes genuine overflow", () => {
+  const edge = computeSokalSneath3({ a: MAX, b: 2, c: 0, d: MAX });
+  assert.ok(edge.ok && edge.ss3Ratio === MAX, JSON.stringify(edge));
+  const over = computeSokalSneath3({ a: MAX, b: 1, c: 0, d: MAX });
+  assert.ok(over.ok && over.ss3Ratio === null, JSON.stringify(over));
+});
+
 console.log(`sweep199 overflow: ${passed} checks`);

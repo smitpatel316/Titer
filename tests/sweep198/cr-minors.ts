@@ -49,7 +49,7 @@ check("sokal-sneath3 MAX_VALUE ratio stays finite", () => {
   assert.ok(r.ok && r.ss3Ratio === Number.MAX_VALUE, JSON.stringify(r));
   assert.ok(r.ok && r.log2MatchRatio !== null && near(r.log2MatchRatio, 1024, 1e-9));
   const mid = computeSokalSneath3({ a: 40, b: 10, c: 10, d: 40 });
-  assert.ok(mid.ok && near(mid.ss3Ratio, 4, 1e-12));
+  assert.ok(mid.ok && mid.ss3Ratio !== null && near(mid.ss3Ratio, 4, 1e-12));
 });
 
 check("sokal-sneath5 underflow extremes give 0.5 and 0", () => {

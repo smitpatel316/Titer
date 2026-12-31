@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.50.0",
+    title: "Titer 2.50.0 \u2014 Scientific Workbench grows to 840 tools (Batch 218)",
+    items: [
+      "The Scientific Workbench hub of 840 tools adds 16 new calculators in Batch 218 \u2014 molecular and wet-lab QC (pipette accuracy, aliquot freeze-thaw planner, conductivity/TDS water QC, balance minimum weight), pharmacology and assay checks (AUC dose-clearance, tablet-splitting dose, dose banding, vial wastage), clinical and method-comparison checks (mean arterial pressure, urine output/oliguria, adult BMI class, oxygenation index), and statistics checks (diagnostic likelihood ratio, coefficient of variation, percent change/fold change, z-score reference) \u2014 each with two modes, visible labels on every input, and finite/range guards, runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 199 audit fixes ride along: Phi chi-square, Sokal-Sneath-3 ratio, Ruzicka/Steinhaus exported sums and Lennon denominator stay honest at extreme magnitudes (null with >1.8e308 shown instead of rejecting valid results or exporting silently scaled sums); delamanid 20-<30 kg asymmetric 50+25 mg band no longer exports a misleading twice-daily dose; TMP-SMX nearest-half rounding is consistent per-dose and daily, with a do-not-dispense-zero warning below half a tablet; teicoplanin loading, dalbavancin infusion and caspofungin infusion second inputs are real labeled inputs; accessible labels on every control in 28 recently changed dialogs.",
+    ],
+  },
+  {
     version: "2.49.0",
     title: "Titer 2.49.0 \u2014 Scientific Workbench stays at 824 tools, sweep 198 clinical fixes",
     items: [

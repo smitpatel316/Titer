@@ -30,7 +30,7 @@ export function computeSokalSneath3(input: { a: number; b: number; c: number; d:
   // a raw sum overflows.
   const ss3RatioRaw = Number.isFinite(matches) && Number.isFinite(mismatches)
     ? matches / mismatches
-    : (A + D) / (B + C);
+    : (a / 2 + d / 2) / (b / 2 + c / 2);
   // Ratio genuinely exceeds the finite range when matches overflow
   // and mismatches are tiny (a=d=MAX_VALUE, b=1): report null and
   // keep the representable log2 instead of rejecting both.

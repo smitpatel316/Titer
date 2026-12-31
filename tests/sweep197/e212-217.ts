@@ -97,7 +97,7 @@ check("binary/skill indices are scale-invariant at 1e308 counts", () => {
   const sim = computeSimpsonBeta({ a: H, b: H, c: H });
   assert.ok(sim.ok && near(sim.betaSim, 0.5) && near(sim.betaSor, 0.5) && near(sim.betaSne, 0));
   const ss3 = computeSokalSneath3({ a: H, b: H, c: H, d: H });
-  assert.ok(ss3.ok && near(ss3.ss3Ratio, 1));
+  assert.ok(ss3.ok && ss3.ss3Ratio !== null && near(ss3.ss3Ratio, 1));
   const ss4 = computeSokalSneath4({ a: H, b: H, c: H, d: H });
   assert.ok(ss4.ok && near(ss4.ss4Sim, 0.5));
   const ss5 = computeSokalSneath5({ a: H, b: 0, c: 0, d: H });

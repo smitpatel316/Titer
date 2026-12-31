@@ -70,7 +70,7 @@ check("LM1 TMP uncapped actual-weight disclosure + SMX component, no invented ca
 });
 check("L4 TMP fractional tablets show exact + nearest half-tablet rounding", () => {
   const t = computeTmpSmxTablets({ dailyTmpMg: 1000, tabletStrength: "ds", dosesPerDay: 3 });
-  assert.ok(t.ok && Math.abs(t.tabletsPerDay - 6.25) < 1e-9 && t.nearestHalfTabletsPerDay === 6.5);
+  assert.ok(t.ok && Math.abs(t.tabletsPerDay - 6.25) < 1e-9 && t.nearestHalfTabletsPerDose === 2 && t.nearestHalfTabletsPerDay === 6); // sweep199: daily derived from per-dose (2 x 3), was 6.5 contradicting per-dose
   assert.ok(t.tabletsPerDose !== null && Math.abs(t.tabletsPerDose - 6.25 / 3) < 1e-9);
   assert.ok(t.roundingNote.includes("nearest half-tablet") && t.roundingNote.includes("not directly dispensable"));
   const exact = computeTmpSmxTablets({ dailyTmpMg: 960, tabletStrength: "ds" });

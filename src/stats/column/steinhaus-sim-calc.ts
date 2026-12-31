@@ -27,12 +27,12 @@ export function computeSteinhausSim(input: { groupA: number[]; groupB: number[] 
   const div = scale > 1e100 ? scale : 1;
   const as = a.map((v) => v / div); const bs = b.map((v) => v / div);
   const sumTotal = as.reduce((s, v) => s + v, 0) + bs.reduce((s, v) => s + v, 0);
-  let sumMinScaled = 0;
-  for (let i = 0; i < a.length; i++) sumMinScaled += Math.min(as[i], bs[i]);
+  let sumMinScaled = 0; let sumMinRawAcc = 0;
+  for (let i = 0; i < a.length; i++) { sumMinScaled += Math.min(as[i], bs[i]); sumMinRawAcc += Math.min(a[i], b[i]); }
   const similarity = (2 * sumMinScaled) / sumTotal;
   // Exported sumMin is the raw magnitude, not the scaled
   // intermediate; null only past the finite range.
-  const sumMinRaw = sumMinScaled * div;
+  const sumMinRaw = sumMinRawAcc;
   const sumMin = Number.isFinite(sumMinRaw) ? sumMinRaw : null;
   const dissimilarity = 1 - similarity;
   return finiteOk({
