@@ -11,7 +11,7 @@ export function computeUriRate(input: { volumeMl?: number; hours?: number; weigh
     return { ok: false, error: "Require volumeMl >= 0, hours > 0, weightKg in (0, 1000]." };
   const rateMlKgH = vol / hours / kg;
   const status = rateMlKgH >= 0.5 ? "ADEQUATE (>= 0.5 mL/kg/h)" : rateMlKgH >= 0.3 ? "OLIGURIA BAND (0.3-0.5 mL/kg/h)" : "SEVERE OLIGURIA BAND (< 0.3 mL/kg/h)";
-  return finiteOk({ ok: true, rateMlKgH, status, tableData: { columns: ["Urine Output Rate", "Value"], rows: [["Rate (mL/kg/h)", rateMlKgH.toFixed(2)], ["Band", status]] } });
+  return finiteOk({ ok: true, rateMlKgH, status, tableData: { columns: ["Urine Output Rate", "Value"], rows: [["Rate (mL/kg/h)", rateMlKgH.toFixed(3)], ["Band", status]] } });
 }
 
 export function computeUriTarget(input: { weightKg?: number; targetMlKgH?: number; hours?: number }): Result<{ requiredMl: number; requiredMlPerH: number; tableData: TableData }> {

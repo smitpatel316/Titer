@@ -12,7 +12,7 @@ export function computeBmiCalc(input: { weightKg?: number; heightCm?: number }):
   const m = cm / 100;
   const bmi = kg / (m * m);
   const classification = bmi < 18.5 ? "Underweight (< 18.5)" : bmi < 25 ? "Healthy (18.5-24.9)" : bmi < 30 ? "Overweight (25-29.9)" : "Obese (>= 30)";
-  return finiteOk({ ok: true, bmi, classification, tableData: { columns: ["Adult BMI", "Value"], rows: [["BMI (kg/m2)", bmi.toFixed(1)], ["WHO class", classification]] } });
+  return finiteOk({ ok: true, bmi, classification, tableData: { columns: ["Adult BMI", "Value"], rows: [["BMI (kg/m2)", bmi.toFixed(2)], ["WHO class", classification]] } });
 }
 
 export function computeBmiHealthyRange(input: { heightCm?: number }): Result<{ minKg: number; maxKg: number; tableData: TableData }> {
@@ -20,6 +20,8 @@ export function computeBmiHealthyRange(input: { heightCm?: number }): Result<{ m
   if (!heightOk(cm)) return { ok: false, error: "Require heightCm in [50, 300]." };
   const m = cm / 100;
   const minKg = 18.5 * m * m;
-  const maxKg = 24.9 * m * m;
-  return finiteOk({ ok: true, minKg, maxKg, tableData: { columns: ["Healthy Weight Range", "Value"], rows: [["Min (BMI 18.5, kg)", minKg.toFixed(1)], ["Max (BMI 24.9, kg)", maxKg.toFixed(1)]] } });
+  // Class boundary is BMI < 25; a 24.9 cap left BMI 24.9-25.0
+  // "Healthy" yet above the stated healthy max.
+  const maxKg = 25 * m * m;
+  return finiteOk({ ok: true, minKg, maxKg, tableData: { columns: ["Healthy Weight Range", "Value"], rows: [["Min (BMI 18.5, kg)", minKg.toFixed(1)], ["Max (BMI < 25, kg, exclusive)", maxKg.toFixed(1)]] } });
 }

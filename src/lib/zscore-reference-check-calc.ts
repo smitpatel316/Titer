@@ -23,7 +23,7 @@ export function computeZscZ(input: { value?: number; referenceMean?: number; ref
   const zScore = (value - mean) / sd;
   if (Math.abs(zScore) > 12) return { ok: false, error: "Z-score magnitude above 12; percentile is not meaningfully distinguishable from 0/100." };
   const percentile = normalCdf(zScore) * 100;
-  return finiteOk({ ok: true, zScore, percentile, tableData: { columns: ["Z-Score", "Value"], rows: [["Z-score", zScore.toFixed(2)], ["Normal percentile", percentile.toFixed(1)]] } });
+  return finiteOk({ ok: true, zScore, percentile, tableData: { columns: ["Z-Score", "Value"], rows: [["Z-score", zScore.toFixed(2)], ["Normal percentile", percentile < 0.1 || percentile > 99.9 ? percentile.toFixed(3) : percentile.toFixed(1)]] } });
 }
 
 export function computeZscValue(input: { zScore?: number; referenceMean?: number; referenceSd?: number }): Result<{ value: number; tableData: TableData }> {
