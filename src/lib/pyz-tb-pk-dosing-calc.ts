@@ -7,7 +7,9 @@ export function parseStrictFinite(raw: string): number | null { const s = raw.tr
 export function computePyzWeightDose(input: { weightKg?: number }): Result<{ doseMg: number; tableData: TableData }> {
   const w = input?.weightKg ?? 60;
   if (!Number.isFinite(w) || w < 20 || w > 200) return { ok: false, error: "Weight must be finite in [20, 200] kg." };
-  const doseMg = Math.min(2000, w * 25);
+  // Round to a dispensable 250 mg step (500 mg tablets, halved) under
+  // the 2000 mg cap; exact mg/kg gave e.g. 1525 mg at 61 kg.
+  const doseMg = Math.min(2000, Math.round((w * 25) / 250) * 250);
   return finiteOk({ ok: true, doseMg, tableData: { columns: ["Pyrazinamide TB Dosing", "Value"], rows: [["Weight (kg)", w.toFixed(1)], ["Target daily dose", `${doseMg.toFixed(0)} mg (max 2000)`]] } });
 }
 

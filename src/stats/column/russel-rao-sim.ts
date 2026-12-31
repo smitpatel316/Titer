@@ -18,9 +18,9 @@ export function computeRusselRao(input: { a: number; b: number; c: number; d: nu
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c, d." };
   }
-  const n = a + b + c + d;
-  if (n <= 0) return { ok: false, error: "Total count a + b + c + d must be > 0." };
-  const rrSim = a / n;
+  const m = Math.max(a, b, c, d);
+  if (m <= 0) return { ok: false, error: "Total count a + b + c + d must be > 0." };
+  const rrSim = (a / m) / (a / m + b / m + c / m + d / m);
   const rrDist = 1 - rrSim;
   return finiteOk({
     ok: true, rrSim, rrDist,

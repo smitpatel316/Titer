@@ -18,10 +18,12 @@ export function computeJaccardBinary(input: { a: number; b: number; c: number })
   if (![a, b, c].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c." };
   }
-  const denom = a + b + c;
-  if (denom <= 0) return { ok: false, error: "At least one of a, b, c must be > 0." };
-  const jaccardDist = (b + c) / denom;
-  const jaccardSim = a / denom;
+  const m = Math.max(a, b, c);
+  if (m <= 0) return { ok: false, error: "At least one of a, b, c must be > 0." };
+  const [as, bs, cs] = [a / m, b / m, c / m];
+  const denom = as + bs + cs;
+  const jaccardDist = (bs + cs) / denom;
+  const jaccardSim = as / denom;
   return finiteOk({
     ok: true, jaccardDist, jaccardSim,
     tableData: {
