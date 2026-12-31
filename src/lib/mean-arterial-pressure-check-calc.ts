@@ -19,6 +19,6 @@ export function computeMapShockIndex(input: { heartRateBpm?: number; systolicMmH
   if (!Number.isFinite(hr) || hr <= 0 || hr > 300 || !bp(sys))
     return { ok: false, error: "Require heartRateBpm in (0, 300] and systolicMmHg in (0, 400]." };
   const shockIndex = hr / sys;
-  const status = shockIndex < 0.7 ? "LOW (< 0.7)" : shockIndex < 0.9 ? "BORDERLINE (0.7-0.9)" : "ELEVATED (>= 0.9)";
+  const status = shockIndex < 0.5 ? "LOW (< 0.5)" : shockIndex < 0.7 ? "NORMAL (0.5-0.7)" : shockIndex < 0.9 ? "BORDERLINE (0.7-0.9)" : "ELEVATED (>= 0.9)";
   return finiteOk({ ok: true, shockIndex, status, tableData: { columns: ["Shock Index", "Value"], rows: [["Shock index (HR/SBP)", shockIndex.toFixed(2)], ["Band", status]] } });
 }

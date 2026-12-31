@@ -10,7 +10,9 @@ export function computeViaVials(input: { doseMg?: number; vialMg?: number; patie
   if (!pos(dose) || !pos(vial) || !Number.isFinite(patients) || !Number.isInteger(patients) || patients < 1 || patients > 1e6)
     return { ok: false, error: "Require doseMg, vialMg > 0 and integer patients >= 1." };
   const totalDose = dose * patients;
-  const vialsNeeded = Math.ceil(totalDose / vial);
+  // Epsilon-nudge: 0.1mg x3 / 0.3mg vial = 1.0000000000000002 in
+  // float, so a bare ceil fabricates a second vial + 100% waste.
+  const vialsNeeded = Math.ceil(totalDose / vial - 1e-9);
   const dispensed = vialsNeeded * vial;
   const wasteMg = dispensed - totalDose;
   const wastePct = (wasteMg / dispensed) * 100;

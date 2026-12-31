@@ -13,11 +13,16 @@ export function computeCvvCv(input: { mean?: number; sd?: number }): Result<{ cv
   return finiteOk({ ok: true, cvPct, status, tableData: { columns: ["Coefficient of Variation", "Value"], rows: [["CV %", `${cvPct.toFixed(2)}%`], ["Band", status]] } });
 }
 
-export function computeCvvSem(input: { sd?: number; n?: number }): Result<{ sem: number; ci95HalfWidth: number; tableData: TableData }> {
+export function computeCvvSem(input: { sd?: number; n?: number }): Result<{ sem: number; ci95HalfWidth: number; warning: string | null; tableData: TableData }> {
   const sd = input?.sd ?? 5, n = input?.n ?? 25;
   if (!Number.isFinite(sd) || sd < 0 || sd > 1e12 || !Number.isFinite(n) || !Number.isInteger(n) || n < 2 || n > 1e12)
     return { ok: false, error: "Require sd >= 0 and integer n >= 2." };
   const sem = sd / Math.sqrt(n);
   const ci95HalfWidth = 1.96 * sem;
-  return finiteOk({ ok: true, sem, ci95HalfWidth, tableData: { columns: ["SEM", "Value"], rows: [["SEM", sem.toFixed(3)], ["Approx 95% CI half-width (1.96*SEM)", ci95HalfWidth.toFixed(3)]] } });
+  // 1.96 is the normal critical value; at n=2 the t critical value
+  // is 12.71, so the half-width understates a true 95% CI ~6.5x.
+  const warning = n < 30 ? `Normal approximation: at n=${n} a t-based 95% CI is wider (t critical > 1.96); treat this half-width as a lower bound.` : null;
+  const rows: string[][] = [["SEM", sem.toFixed(3)], ["Approx 95% CI half-width (1.96*SEM)", ci95HalfWidth.toFixed(3)]];
+  if (warning) rows.push(["Warning", warning]);
+  return finiteOk({ ok: true, sem, ci95HalfWidth, warning, tableData: { columns: ["SEM", "Value"], rows } });
 }
