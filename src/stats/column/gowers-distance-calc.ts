@@ -27,7 +27,10 @@ export function computeGowerDist(input: { groupA: number[]; groupB: number[]; ra
   let sum = 0;
   for (let i = 0; i < a.length; i++) {
     const diff = Math.abs(a[i] - b[i]);
-    if (diff > r[i] * (1 + 1e-12)) return { ok: false, error: "Feature range must be >= |a_i - b_i|." };
+    // Sweep197: a[i]-b[i] can overflow to Infinity (e.g. 1e308 vs
+    // -1e308 with range 1e308); Infinity > Infinity*(1+eps) is false,
+    // so the range check was bypassed and dist clamped to 1.
+    if (!Number.isFinite(diff) || diff > r[i] * (1 + 1e-12)) return { ok: false, error: "Feature range must be >= |a_i - b_i|." };
     sum += Math.min(1, diff / r[i]);
   }
   const gowerDist = sum / a.length;

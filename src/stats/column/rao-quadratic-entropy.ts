@@ -42,6 +42,11 @@ export function computeRaoQ(input: { abundances: number[]; distances?: number[][
       return { ok: false, error: "Distance matrix must be SxS non-negative finite values." };
     }
     for (let i = 0; i < s; i++) {
+      // Sweep197: d_ii is 0 by definition; a nonzero diagonal silently
+      // inflated Q (self-distance counted as diversity).
+      if (dist[i][i] > 1e-12) {
+        return { ok: false, error: "Distance matrix diagonal must be 0 (d_ii = 0)." };
+      }
       for (let j = i + 1; j < s; j++) {
         if (Math.abs(dist[i][j] - dist[j][i]) > 1e-6 * Math.max(1, Math.abs(dist[i][j]), Math.abs(dist[j][i]))) {
           return { ok: false, error: "Distance matrix must be symmetric." };
