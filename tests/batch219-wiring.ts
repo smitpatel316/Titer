@@ -59,7 +59,7 @@ for (const id of NEW_TOOLS) {
   assert.ok(inputs > 0 && labels >= inputs && aria >= inputs, `${id} every input visibly labeled (${labels}/${inputs})`);
 }
 const whatsNew = readFileSync("src/lib/whats-new.ts", "utf8");
-for (const claim of ["grows to 716 tools", "grows to 788 tools", "grows to 824 tools", "stays at 824 tools", "grows to 840 tools"])
+for (const claim of ["grows to 716 tools", "grows to 788 tools", "grows to 824 tools", "stays at 824 tools", "grows to 840 tools", "grows to 856 tools"])
   assert.ok(whatsNew.includes(claim), `whats-new history claim missing: ${claim}`);
-assert.ok(!whatsNew.includes("856"), "whats-new must not retro-claim unreleased 856");
+assert.ok(whatsNew.includes('version: "2.51.0"'), "whats-new 2.51.0 entry ships the 856 claim");
 console.log("ok   batch219 wiring tests passed (856 tools, adds 16)");

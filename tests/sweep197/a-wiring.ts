@@ -31,12 +31,12 @@ function check(name: string, fn: () => void) {
 const src = (rel: string) =>
   readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 
-check("registry is 856 unique tools (840 shipped + Batch 219 adds 16); What's New 2.50.0 grows to 840, history stays shipped", () => {
+check("registry is 856 unique tools (840 shipped + Batch 219 adds 16); What's New 2.51.0 grows to 856, history stays shipped", () => {
   assert.equal(WORKBENCH_TOOLS.length, 856);
   assert.equal(new Set(WORKBENCH_TOOLS.map((t) => t.id)).size, 856);
-  assert.ok(WHAT_S_NEW[0].title.includes("grows to 840 tools"), WHAT_S_NEW[0].title);
-  assert.ok(WHAT_S_NEW[0].items[0].includes("hub of 840 tools adds 16"));
-  assert.ok(WHAT_S_NEW[1].title.includes("824 tools"), WHAT_S_NEW[1].title);
+  assert.ok(WHAT_S_NEW[0].title.includes("grows to 856 tools"), WHAT_S_NEW[0].title);
+  assert.ok(WHAT_S_NEW[0].items[0].includes("hub of 856 tools adds 16"));
+  assert.ok(WHAT_S_NEW[1].title.includes("840 tools"), WHAT_S_NEW[1].title);
 });
 
 check("ethambutol weight dose is capped at 1600 mg", () => {
