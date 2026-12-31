@@ -18,6 +18,6 @@ export function computePmvReactions(input: { totalVolumeUl?: number, volumePerRe
   const reactions = totalVolumeUl / (volumePerReactionUl * (1 + overagePercent / 100));
   // A prepared volume supports whole reactions only; the exact
   // quotient alone overstates usable reactions (23.95 != 24).
-  const wholeReactions = Math.floor(reactions + 1e-9);
-  return finiteOk({ ok: true, reactions, wholeReactions, tableData: { columns: ["Reactions Supported", "Value"], rows: [["Reactions (exact)", String(Number(reactions.toPrecision(6)))], ["Whole reactions supported", String(wholeReactions)]] } });
+  const wholeReactions = Math.floor(reactions + Math.max(1e-12, reactions * 1e-12));
+  return finiteOk({ ok: true, reactions, wholeReactions, tableData: { columns: ["Reactions Supported", "Value"], rows: [["Reactions (exact)", String(reactions)], ["Whole reactions supported", String(wholeReactions)]] } });
 }

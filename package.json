@@ -1076,7 +1076,8 @@
     "test:sweep198": "node --import tsx tests/sweep198/audit-fixes.ts && node --import tsx tests/sweep198/pins.ts && node --import tsx tests/sweep198/claims.ts && node --import tsx tests/sweep198/caspo-tmp.ts && node --import tsx tests/sweep198/clinda-doxy.ts && node --import tsx tests/sweep198/cr-minors.ts",
     "test:sweep199": "node --import tsx tests/sweep199/overflow.ts && node --import tsx tests/sweep199/clinical.ts && node --import tsx tests/sweep199/labels.ts",
     "test:sweep200": "node --import tsx tests/sweep200/math.ts && node --import tsx tests/sweep200/display.ts",
-    "test:sweep201": "node --import tsx tests/sweep201/math.ts && node --import tsx tests/sweep201/display.ts"
+    "test:sweep201": "node --import tsx tests/sweep201/math.ts && node --import tsx tests/sweep201/display.ts",
+    "test:sweep202": "node --import tsx tests/sweep202/math.ts && node --import tsx tests/sweep202/display.ts"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",
