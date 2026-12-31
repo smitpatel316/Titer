@@ -12,7 +12,7 @@ export function parsePhiBinaryText(raw: string): Result<{ a: number; b: number; 
 }
 
 export function computePhiBinary(input: { a: number; b: number; c: number; d: number }): Result<{
-  phi: number; chiSquare: number; n: number | null; tableData: TableData;
+  phi: number; chiSquare: number | null; n: number | null; tableData: TableData;
 }> {
   const { a, b, c, d } = input ?? {};
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
@@ -27,7 +27,11 @@ export function computePhiBinary(input: { a: number; b: number; c: number; d: nu
   const ns = r1 + r2;
   const denom = Math.sqrt(r1) * Math.sqrt(r2) * Math.sqrt(c1) * Math.sqrt(c2);
   const phi = Math.max(-1, Math.min(1, (as * ds - bs * cs) / denom));
-  const chiSquare = ns * phi * phi * m;
+  // chi2 = n*phi^2 genuinely exceeds the finite range when counts
+  // approach MAX_VALUE with |phi| ~ 1; report null (table shows
+  // >1.8e308) instead of finiteOk rejecting the valid phi.
+  const chiSquareRaw = ns * phi * phi * m;
+  const chiSquare = Number.isFinite(chiSquareRaw) ? chiSquareRaw : null;
   const nRaw = a + b + c + d;
   const n = Number.isFinite(nRaw) ? nRaw : null;
   return finiteOk({
@@ -36,7 +40,7 @@ export function computePhiBinary(input: { a: number; b: number; c: number; d: nu
       columns: ["Phi Binary Metric", "Value", "Notes"],
       rows: [
         ["Phi (φ)", phi.toFixed(4), "(ad - bc) / sqrt((a+b)(c+d)(a+c)(b+d))"],
-        ["Chi-square (df=1)", chiSquare.toFixed(4), "n * φ^2 (uncorrected)"],
+        ["Chi-square (df=1)", chiSquare === null ? ">1.8e308" : chiSquare.toFixed(4), "n * φ^2 (uncorrected)"],
         ["Total N", n === null ? ">1.8e308" : String(n), `Counts (${a}, ${b}, ${c}, ${d})`],
       ],
     },

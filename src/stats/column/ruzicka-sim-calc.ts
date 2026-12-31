@@ -15,7 +15,7 @@ export function parseRuzickaText(raw: string): Result<{ groupA: number[]; groupB
 }
 
 export function computeRuzickaSim(input: { groupA: number[]; groupB: number[] }): Result<{
-  similarity: number; dissimilarity: number; sumMin: number; sumMax: number; tableData: TableData;
+  similarity: number; dissimilarity: number; sumMin: number | null; sumMax: number | null; tableData: TableData;
 }> {
   const a = input?.groupA; const b = input?.groupB;
   if (!Array.isArray(a) || !Array.isArray(b) || a.length < 2 || a.length !== b.length) {
@@ -24,10 +24,17 @@ export function computeRuzickaSim(input: { groupA: number[]; groupB: number[] })
   if ([...a, ...b].some((v) => !Number.isFinite(v) || v < 0)) return { ok: false, error: "All values must be finite and >= 0." };
   const scale = Math.max(a.reduce((m, v) => Math.max(m, v), 0), b.reduce((m, v) => Math.max(m, v), 0));
   const div = scale > 1e100 ? scale : 1;
-  let sumMin = 0; let sumMax = 0;
-  for (let i = 0; i < a.length; i++) { sumMin += Math.min(a[i] / div, b[i] / div); sumMax += Math.max(a[i] / div, b[i] / div); }
-  if (sumMax <= 0) return { ok: false, error: "sum(max) must be positive." };
-  const similarity = sumMin / sumMax;
+  let sumMinScaled = 0; let sumMaxScaled = 0;
+  for (let i = 0; i < a.length; i++) { sumMinScaled += Math.min(a[i] / div, b[i] / div); sumMaxScaled += Math.max(a[i] / div, b[i] / div); }
+  if (sumMaxScaled <= 0) return { ok: false, error: "sum(max) must be positive." };
+  const similarity = sumMinScaled / sumMaxScaled;
+  // Exported sums are raw magnitudes, not the scaled intermediates:
+  // rescale back, null only when the true sum exceeds the finite
+  // range (previously sumMin/sumMax silently exported scaled values
+  // whenever max > 1e100).
+  const sumMinRaw = sumMinScaled * div; const sumMaxRaw = sumMaxScaled * div;
+  const sumMin = Number.isFinite(sumMinRaw) ? sumMinRaw : null;
+  const sumMax = Number.isFinite(sumMaxRaw) ? sumMaxRaw : null;
   const dissimilarity = 1 - similarity;
   return finiteOk({
     ok: true, similarity, dissimilarity, sumMin, sumMax,
@@ -36,7 +43,7 @@ export function computeRuzickaSim(input: { groupA: number[]; groupB: number[] })
       rows: [
         ["Ruzicka S", similarity.toFixed(4), "sum min / sum max"],
         ["Dissimilarity (1-S)", dissimilarity.toFixed(4), "Ruzicka (1958)"],
-        ["sumMin / sumMax", `${sumMin.toFixed(2)} / ${sumMax.toFixed(2)}`, div > 1 ? `${a.length} taxa (scaled by max)` : `${a.length} taxa`],
+        ["sumMin / sumMax", `${sumMin === null ? ">1.8e308" : sumMin.toFixed(2)} / ${sumMax === null ? ">1.8e308" : sumMax.toFixed(2)}`, `${a.length} taxa`],
       ],
     },
   });

@@ -16,7 +16,7 @@ export function parseLennonText(raw: string): Result<{ aShared: number; bUnique:
 }
 
 export function computeLennonBetaSim(input: { aShared: number; bUnique: number; cUnique: number }): Result<{
-  betaSim: number; denom: number; minUnique: number; tableData: TableData;
+  betaSim: number; denom: number | null; minUnique: number; tableData: TableData;
 }> {
   const a = input?.aShared; const b = input?.bUnique; const c = input?.cUnique;
   if (![a, b, c].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
@@ -26,7 +26,9 @@ export function computeLennonBetaSim(input: { aShared: number; bUnique: number; 
   const scale = Math.max(a, b, c);
   const denomScaled = scale > 0 ? a / scale + minUnique / scale : 0;
   if (denomScaled <= 0) return { ok: false, error: "Require a + min(b, c) > 0." };
-  const denom = Number.isFinite(a + minUnique) ? a + minUnique : denomScaled;
+  // Null past the finite range; previously the scaled denom (<=2)
+  // was exported/displayed as if it were a + min(b, c).
+  const denom = Number.isFinite(a + minUnique) ? a + minUnique : null;
   const betaSim = (minUnique / scale) / denomScaled;
   return finiteOk({
     ok: true, betaSim, denom, minUnique,
@@ -35,7 +37,7 @@ export function computeLennonBetaSim(input: { aShared: number; bUnique: number; 
       rows: [
         ["beta_sim", betaSim.toFixed(4), "min(b, c) / (a + min(b, c))"],
         ["min(b, c)", String(minUnique), `b=${b}, c=${c}`],
-        ["Denominator", String(denom), `shared a=${a}`],
+        ["Denominator", denom === null ? ">1.8e308" : String(denom), `shared a=${a}`],
       ],
     },
   });
