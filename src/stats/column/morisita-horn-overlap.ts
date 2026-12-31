@@ -42,7 +42,7 @@ export function computeMorisitaHornOverlap(input: { sampleA: number[]; sampleB: 
   const nB = sampleB.reduce((s, v) => s + v / mb, 0);
   const fmtTotal = (scaled: number, max: number) => {
     const total = scaled * max;
-    if (Number.isFinite(total) && total < 1e15) return total.toFixed(0);
+    if (Number.isFinite(total) && total < 1e15) return String(Number(total.toPrecision(6)));
     const e = Math.floor(Math.log10(scaled) + Math.log10(max));
     return `${Math.pow(10, Math.log10(scaled) + Math.log10(max) - e).toFixed(3)}e+${e}`;
   };

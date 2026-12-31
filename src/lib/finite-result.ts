@@ -1,6 +1,6 @@
 // Sweep194 guard (extended batch-by-batch since; every Batch
-// 128-190 workbench engine wraps its ok:true returns in it as of
-// sweep196): a calculator must never report ok:true with a
+// 128-217 workbench engine wraps its ok:true returns in it as of
+// sweep197): a calculator must never report ok:true with a
 // non-finite numeric field or a NaN/Infinity rendered into its table
 // (fabricated success at extreme magnitudes). Wrap every ok:true
 // return in new workbench engines; overflow then fails loudly
