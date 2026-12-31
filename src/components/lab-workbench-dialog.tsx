@@ -698,6 +698,22 @@ import { DoolittleSkillIndexPanel } from "./doolittle-skill-index-panel";
 import { SokalSneath3SimPanel } from "./sokal-sneath3-sim-panel";
 import { StartSeqTssQcDialog } from "./start-seq-tss-qc-dialog";
 import { ImipenemNtmPkDosingDialog } from "./imipenem-ntm-pk-dosing-dialog";
+import { PipetteAccuracyQcDialog } from "./pipette-accuracy-qc-dialog";
+import { AliquotFreezeThawPlannerDialog } from "./aliquot-freeze-thaw-planner-dialog";
+import { ConductivityTdsWaterQcDialog } from "./conductivity-tds-water-qc-dialog";
+import { BalanceMinimumWeightQcDialog } from "./balance-minimum-weight-qc-dialog";
+import { AucDoseClearanceCheckDialog } from "./auc-dose-clearance-check-dialog";
+import { TabletSplittingDoseCheckDialog } from "./tablet-splitting-dose-check-dialog";
+import { DoseBandingCheckDialog } from "./dose-banding-check-dialog";
+import { VialWastageCheckDialog } from "./vial-wastage-check-dialog";
+import { MeanArterialPressureCheckDialog } from "./mean-arterial-pressure-check-dialog";
+import { UrineOutputOliguriaCheckDialog } from "./urine-output-oliguria-check-dialog";
+import { BmiAdultClassCheckDialog } from "./bmi-adult-class-check-dialog";
+import { OxygenationIndexCheckDialog } from "./oxygenation-index-check-dialog";
+import { DiagnosticLikelihoodRatioCheckDialog } from "./diagnostic-likelihood-ratio-check-dialog";
+import { CoefficientVariationCheckDialog } from "./coefficient-variation-check-dialog";
+import { PercentChangeFoldCheckDialog } from "./percent-change-fold-check-dialog";
+import { ZscoreReferenceCheckDialog } from "./zscore-reference-check-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -3820,6 +3836,86 @@ export function LabWorkbenchDialog({
         open={openDialogId === "imipenem-ntm-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Imipenem NTM PK")}
+      />
+      <PipetteAccuracyQcDialog
+        open={openDialogId === "pipette-accuracy-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Pipette Accuracy & Correction QC")}
+      />
+      <AliquotFreezeThawPlannerDialog
+        open={openDialogId === "aliquot-freeze-thaw-planner"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Aliquot & Freeze-Thaw Planner")}
+      />
+      <ConductivityTdsWaterQcDialog
+        open={openDialogId === "conductivity-tds-water-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Conductivity, TDS & Ultrapure Water QC")}
+      />
+      <BalanceMinimumWeightQcDialog
+        open={openDialogId === "balance-minimum-weight-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Balance Minimum Weight QC")}
+      />
+      <AucDoseClearanceCheckDialog
+        open={openDialogId === "auc-dose-clearance-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("AUC, Dose & Clearance Check")}
+      />
+      <TabletSplittingDoseCheckDialog
+        open={openDialogId === "tablet-splitting-dose-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Tablet Splitting Dose Check")}
+      />
+      <DoseBandingCheckDialog
+        open={openDialogId === "dose-banding-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Dose Banding Check")}
+      />
+      <VialWastageCheckDialog
+        open={openDialogId === "vial-wastage-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Vial Wastage & Sharing Check")}
+      />
+      <MeanArterialPressureCheckDialog
+        open={openDialogId === "mean-arterial-pressure-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Mean Arterial Pressure & Shock Index")}
+      />
+      <UrineOutputOliguriaCheckDialog
+        open={openDialogId === "urine-output-oliguria-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Urine Output & Oliguria Check")}
+      />
+      <BmiAdultClassCheckDialog
+        open={openDialogId === "bmi-adult-class-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Adult BMI & Healthy Weight Range")}
+      />
+      <OxygenationIndexCheckDialog
+        open={openDialogId === "oxygenation-index-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Oxygenation Index & S/F Ratio")}
+      />
+      <DiagnosticLikelihoodRatioCheckDialog
+        open={openDialogId === "diagnostic-likelihood-ratio-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Diagnostic Likelihood Ratios")}
+      />
+      <CoefficientVariationCheckDialog
+        open={openDialogId === "coefficient-variation-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Coefficient of Variation & SEM")}
+      />
+      <PercentChangeFoldCheckDialog
+        open={openDialogId === "percent-change-fold-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Percent Change & Fold Change")}
+      />
+      <ZscoreReferenceCheckDialog
+        open={openDialogId === "zscore-reference-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Z-Score & Reference Percentile")}
       />
     </>
   );

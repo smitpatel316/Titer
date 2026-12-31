@@ -858,6 +858,22 @@ import { computeDoolittleSkill } from "../stats/column/doolittle-skill-index";
 import { computeSokalSneath3 } from "../stats/column/sokal-sneath3-sim";
 import { computeStsPrepMix, computeStsDecapQc, computeStsTssQc } from "./start-seq-tss-qc-calc";
 import { computeIpmNtmDose, computeIpmRenalGate, computeIpmCnsGate } from "./imipenem-ntm-pk-dosing-calc";
+import { computePipAccuracy, computePipCorrection } from "./pipette-accuracy-qc-calc";
+import { computeAliPlan, computeAliThawGate } from "./aliquot-freeze-thaw-planner-calc";
+import { computeConTds, computeConUltrapureGate } from "./conductivity-tds-water-qc-calc";
+import { computeBalMinWeight, computeBalWeighingGate } from "./balance-minimum-weight-qc-calc";
+import { computeAucFromDose, computeAucClearance } from "./auc-dose-clearance-check-calc";
+import { computeTabSplitDose, computeTabSupply } from "./tablet-splitting-dose-check-calc";
+import { computeBanNearest, computeBanDeviationGate } from "./dose-banding-check-calc";
+import { computeViaVials, computeViaWasteGate } from "./vial-wastage-check-calc";
+import { computeMapCalc, computeMapShockIndex } from "./mean-arterial-pressure-check-calc";
+import { computeUriRate, computeUriTarget } from "./urine-output-oliguria-check-calc";
+import { computeBmiCalc, computeBmiHealthyRange } from "./bmi-adult-class-check-calc";
+import { computeOxySfRatio, computeOxyIndex } from "./oxygenation-index-check-calc";
+import { computeDlrRatios, computeDlrPosttest } from "./diagnostic-likelihood-ratio-check-calc";
+import { computeCvvCv, computeCvvSem } from "./coefficient-variation-check-calc";
+import { computePcfChange, computePcfReverse } from "./percent-change-fold-check-calc";
+import { computeZscZ, computeZscValue } from "./zscore-reference-check-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2796,6 +2812,22 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "sokal-sneath3-sim": { a: 16, b: 2, c: 2, d: 16 },
   "start-seq-tss-qc": { mode: "sts-prep-mix", nSamples: 4 },
   "imipenem-ntm-pk-dosing": { mode: "ipm-ntm-dose", doseLevel: "1000mg_q12h" },
+  "pipette-accuracy-qc": { mode: "pip-accuracy", nominalUl: 100, meanUl: 99.2, sdUl: 0.4, tolerancePct: 1 },
+  "aliquot-freeze-thaw-planner": { mode: "ali-plan", totalMl: 10, aliquotMl: 0.5, overagePct: 10 },
+  "conductivity-tds-water-qc": { mode: "con-tds", conductivityUsCm: 2, tdsFactor: 0.5 },
+  "balance-minimum-weight-qc": { mode: "bal-min-weight", repeatabilitySdMg: 0.1, tolerancePct: 0.1 },
+  "auc-dose-clearance-check": { mode: "auc-from-dose", doseMg: 500, clearanceLh: 5 },
+  "tablet-splitting-dose-check": { mode: "tab-split-dose", tabletMg: 10, fraction: 0.5, targetMg: 5 },
+  "dose-banding-check": { mode: "ban-nearest", calculatedMg: 725, bandStepMg: 50 },
+  "vial-wastage-check": { mode: "via-vials", doseMg: 350, vialMg: 500, patients: 4 },
+  "mean-arterial-pressure-check": { mode: "map-calc", systolicMmHg: 120, diastolicMmHg: 80 },
+  "urine-output-oliguria-check": { mode: "uri-rate", volumeMl: 240, hours: 6, weightKg: 70 },
+  "bmi-adult-class-check": { mode: "bmi-calc", weightKg: 70, heightCm: 175 },
+  "oxygenation-index-check": { mode: "oxy-sf-ratio", spo2Pct: 94, fio2Pct: 40 },
+  "diagnostic-likelihood-ratio-check": { mode: "dlr-ratios", sensitivityPct: 90, specificityPct: 95 },
+  "coefficient-variation-check": { mode: "cvv-cv", mean: 100, sd: 5 },
+  "percent-change-fold-check": { mode: "pcf-change", baseline: 50, followUp: 75 },
+  "zscore-reference-check": { mode: "zsc-z", value: 115, referenceMean: 100, referenceSd: 15 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5649,6 +5681,86 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "ipm-renal-gate") return computeIpmRenalGate(input as never);
         if (mode === "ipm-cns-gate") return computeIpmCnsGate(input as never);
         return computeIpmNtmDose(input as never);
+      }
+      case "pipette-accuracy-qc": {
+        const mode = modeOf(input, ["pip-accuracy", "pip-correction"], "pip-accuracy");
+        if (mode === "pip-correction") return computePipCorrection(input as never);
+        return computePipAccuracy(input as never);
+      }
+      case "aliquot-freeze-thaw-planner": {
+        const mode = modeOf(input, ["ali-plan", "ali-thaw-gate"], "ali-plan");
+        if (mode === "ali-thaw-gate") return computeAliThawGate(input as never);
+        return computeAliPlan(input as never);
+      }
+      case "conductivity-tds-water-qc": {
+        const mode = modeOf(input, ["con-tds", "con-ultrapure-gate"], "con-tds");
+        if (mode === "con-ultrapure-gate") return computeConUltrapureGate(input as never);
+        return computeConTds(input as never);
+      }
+      case "balance-minimum-weight-qc": {
+        const mode = modeOf(input, ["bal-min-weight", "bal-weighing-gate"], "bal-min-weight");
+        if (mode === "bal-weighing-gate") return computeBalWeighingGate(input as never);
+        return computeBalMinWeight(input as never);
+      }
+      case "auc-dose-clearance-check": {
+        const mode = modeOf(input, ["auc-from-dose", "auc-clearance"], "auc-from-dose");
+        if (mode === "auc-clearance") return computeAucClearance(input as never);
+        return computeAucFromDose(input as never);
+      }
+      case "tablet-splitting-dose-check": {
+        const mode = modeOf(input, ["tab-split-dose", "tab-supply"], "tab-split-dose");
+        if (mode === "tab-supply") return computeTabSupply(input as never);
+        return computeTabSplitDose(input as never);
+      }
+      case "dose-banding-check": {
+        const mode = modeOf(input, ["ban-nearest", "ban-deviation-gate"], "ban-nearest");
+        if (mode === "ban-deviation-gate") return computeBanDeviationGate(input as never);
+        return computeBanNearest(input as never);
+      }
+      case "vial-wastage-check": {
+        const mode = modeOf(input, ["via-vials", "via-waste-gate"], "via-vials");
+        if (mode === "via-waste-gate") return computeViaWasteGate(input as never);
+        return computeViaVials(input as never);
+      }
+      case "mean-arterial-pressure-check": {
+        const mode = modeOf(input, ["map-calc", "map-shock-index"], "map-calc");
+        if (mode === "map-shock-index") return computeMapShockIndex(input as never);
+        return computeMapCalc(input as never);
+      }
+      case "urine-output-oliguria-check": {
+        const mode = modeOf(input, ["uri-rate", "uri-target"], "uri-rate");
+        if (mode === "uri-target") return computeUriTarget(input as never);
+        return computeUriRate(input as never);
+      }
+      case "bmi-adult-class-check": {
+        const mode = modeOf(input, ["bmi-calc", "bmi-healthy-range"], "bmi-calc");
+        if (mode === "bmi-healthy-range") return computeBmiHealthyRange(input as never);
+        return computeBmiCalc(input as never);
+      }
+      case "oxygenation-index-check": {
+        const mode = modeOf(input, ["oxy-sf-ratio", "oxy-index"], "oxy-sf-ratio");
+        if (mode === "oxy-index") return computeOxyIndex(input as never);
+        return computeOxySfRatio(input as never);
+      }
+      case "diagnostic-likelihood-ratio-check": {
+        const mode = modeOf(input, ["dlr-ratios", "dlr-posttest"], "dlr-ratios");
+        if (mode === "dlr-posttest") return computeDlrPosttest(input as never);
+        return computeDlrRatios(input as never);
+      }
+      case "coefficient-variation-check": {
+        const mode = modeOf(input, ["cvv-cv", "cvv-sem"], "cvv-cv");
+        if (mode === "cvv-sem") return computeCvvSem(input as never);
+        return computeCvvCv(input as never);
+      }
+      case "percent-change-fold-check": {
+        const mode = modeOf(input, ["pcf-change", "pcf-reverse"], "pcf-change");
+        if (mode === "pcf-reverse") return computePcfReverse(input as never);
+        return computePcfChange(input as never);
+      }
+      case "zscore-reference-check": {
+        const mode = modeOf(input, ["zsc-z", "zsc-value"], "zsc-z");
+        if (mode === "zsc-value") return computeZscValue(input as never);
+        return computeZscZ(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
