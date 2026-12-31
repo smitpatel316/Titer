@@ -874,6 +874,22 @@ import { computeDlrRatios, computeDlrPosttest } from "./diagnostic-likelihood-ra
 import { computeCvvCv, computeCvvSem } from "./coefficient-variation-check-calc";
 import { computePcfChange, computePcfReverse } from "./percent-change-fold-check-calc";
 import { computeZscZ, computeZscValue } from "./zscore-reference-check-calc";
+import { computeAgcCfu, computeAgcColonies } from "./agar-plate-colony-count-check-calc";
+import { computeStkVolume, computeStkFactor } from "./stock-solution-dilution-check-calc";
+import { computeSmmMass, computeSmmMolarity } from "./solute-molarity-mass-check-calc";
+import { computePswMgMl, computePswGrams } from "./percent-solution-wv-check-calc";
+import { computeDrpDrops, computeDrpRate } from "./drop-factor-check-calc";
+import { computeHldRemaining, computeHldTime } from "./half-life-decay-check-calc";
+import { computeLdvDose, computeLdvTarget } from "./loading-dose-vd-check-calc";
+import { computeMdrRate, computeMdrTarget } from "./maintenance-dose-rate-check-calc";
+import { computeBsaMosteller, computeBsaDose } from "./body-surface-area-check-calc";
+import { computeIbwDevine, computeIbwAdjusted } from "./ideal-body-weight-check-calc";
+import { computeWhtRatio, computeWhtMax } from "./waist-height-ratio-check-calc";
+import { computeBmrMifflin, computeBmrTdee } from "./basal-metabolic-rate-check-calc";
+import { computeOrrOr, computeOrrRisk } from "./odds-ratio-2x2-check-calc";
+import { computeRdnRd, computeRdnNnt } from "./risk-difference-nnt-check-calc";
+import { computePlvPooled, computePlvD } from "./pooled-variance-check-calc";
+import { computeCimCi, computeCimMargin } from "./confidence-interval-mean-check-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2828,6 +2844,22 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "coefficient-variation-check": { mode: "cvv-cv", mean: 100, sd: 5 },
   "percent-change-fold-check": { mode: "pcf-change", baseline: 50, followUp: 75 },
   "zscore-reference-check": { mode: "zsc-z", value: 115, referenceMean: 100, referenceSd: 15 },
+  "agar-plate-colony-count-check": { mode: "agc-cfu", colonies: 85, dilutionFactor: 10000, volumeMl: 0.1 },
+  "stock-solution-dilution-check": { mode: "stk-volume", stockConc: 100, targetConc: 10, targetVolumeMl: 50 },
+  "solute-molarity-mass-check": { mode: "smm-mass", molarityMolL: 0.1, molecularWeight: 58.44, volumeL: 1 },
+  "percent-solution-wv-check": { mode: "psw-mgml", percentWv: 5 },
+  "drop-factor-check": { mode: "drp-drops", volumeMl: 500, hours: 4, dropFactor: 20 },
+  "half-life-decay-check": { mode: "hld-remaining", initialAmount: 100, halfLifeHours: 6, elapsedHours: 12 },
+  "loading-dose-vd-check": { mode: "ldv-dose", vdL: 50, targetMgL: 10 },
+  "maintenance-dose-rate-check": { mode: "mdr-rate", clearanceLh: 5, targetMgL: 10 },
+  "body-surface-area-check": { mode: "bsa-mosteller", heightCm: 175, weightKg: 70 },
+  "ideal-body-weight-check": { mode: "ibw-devine", heightCm: 175, baseKg: 50 },
+  "waist-height-ratio-check": { mode: "wht-ratio", waistCm: 80, heightCm: 175 },
+  "basal-metabolic-rate-check": { mode: "bmr-mifflin", weightKg: 70, heightCm: 175, ageYears: 30, sexConstant: 5 },
+  "odds-ratio-2x2-check": { mode: "orr-or", a: 30, b: 70, c: 20, d: 80 },
+  "risk-difference-nnt-check": { mode: "rdn-rd", controlPct: 20, treatmentPct: 10 },
+  "pooled-variance-check": { mode: "plv-pooled", sd1: 10, n1: 30, sd2: 12, n2: 30 },
+  "confidence-interval-mean-check": { mode: "cim-ci", mean: 100, sd: 15, n: 36, zValue: 1.96 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5761,6 +5793,86 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         const mode = modeOf(input, ["zsc-z", "zsc-value"], "zsc-z");
         if (mode === "zsc-value") return computeZscValue(input as never);
         return computeZscZ(input as never);
+      }
+      case "agar-plate-colony-count-check": {
+        const mode = modeOf(input, ["agc-cfu", "agc-colonies"], "agc-cfu");
+        if (mode === "agc-colonies") return computeAgcColonies(input as never);
+        return computeAgcCfu(input as never);
+      }
+      case "stock-solution-dilution-check": {
+        const mode = modeOf(input, ["stk-volume", "stk-factor"], "stk-volume");
+        if (mode === "stk-factor") return computeStkFactor(input as never);
+        return computeStkVolume(input as never);
+      }
+      case "solute-molarity-mass-check": {
+        const mode = modeOf(input, ["smm-mass", "smm-molarity"], "smm-mass");
+        if (mode === "smm-molarity") return computeSmmMolarity(input as never);
+        return computeSmmMass(input as never);
+      }
+      case "percent-solution-wv-check": {
+        const mode = modeOf(input, ["psw-mgml", "psw-grams"], "psw-mgml");
+        if (mode === "psw-grams") return computePswGrams(input as never);
+        return computePswMgMl(input as never);
+      }
+      case "drop-factor-check": {
+        const mode = modeOf(input, ["drp-drops", "drp-rate"], "drp-drops");
+        if (mode === "drp-rate") return computeDrpRate(input as never);
+        return computeDrpDrops(input as never);
+      }
+      case "half-life-decay-check": {
+        const mode = modeOf(input, ["hld-remaining", "hld-time"], "hld-remaining");
+        if (mode === "hld-time") return computeHldTime(input as never);
+        return computeHldRemaining(input as never);
+      }
+      case "loading-dose-vd-check": {
+        const mode = modeOf(input, ["ldv-dose", "ldv-target"], "ldv-dose");
+        if (mode === "ldv-target") return computeLdvTarget(input as never);
+        return computeLdvDose(input as never);
+      }
+      case "maintenance-dose-rate-check": {
+        const mode = modeOf(input, ["mdr-rate", "mdr-target"], "mdr-rate");
+        if (mode === "mdr-target") return computeMdrTarget(input as never);
+        return computeMdrRate(input as never);
+      }
+      case "body-surface-area-check": {
+        const mode = modeOf(input, ["bsa-mosteller", "bsa-dose"], "bsa-mosteller");
+        if (mode === "bsa-dose") return computeBsaDose(input as never);
+        return computeBsaMosteller(input as never);
+      }
+      case "ideal-body-weight-check": {
+        const mode = modeOf(input, ["ibw-devine", "ibw-adjusted"], "ibw-devine");
+        if (mode === "ibw-adjusted") return computeIbwAdjusted(input as never);
+        return computeIbwDevine(input as never);
+      }
+      case "waist-height-ratio-check": {
+        const mode = modeOf(input, ["wht-ratio", "wht-max"], "wht-ratio");
+        if (mode === "wht-max") return computeWhtMax(input as never);
+        return computeWhtRatio(input as never);
+      }
+      case "basal-metabolic-rate-check": {
+        const mode = modeOf(input, ["bmr-mifflin", "bmr-tdee"], "bmr-mifflin");
+        if (mode === "bmr-tdee") return computeBmrTdee(input as never);
+        return computeBmrMifflin(input as never);
+      }
+      case "odds-ratio-2x2-check": {
+        const mode = modeOf(input, ["orr-or", "orr-risk"], "orr-or");
+        if (mode === "orr-risk") return computeOrrRisk(input as never);
+        return computeOrrOr(input as never);
+      }
+      case "risk-difference-nnt-check": {
+        const mode = modeOf(input, ["rdn-rd", "rdn-nnt"], "rdn-rd");
+        if (mode === "rdn-nnt") return computeRdnNnt(input as never);
+        return computeRdnRd(input as never);
+      }
+      case "pooled-variance-check": {
+        const mode = modeOf(input, ["plv-pooled", "plv-d"], "plv-pooled");
+        if (mode === "plv-d") return computePlvD(input as never);
+        return computePlvPooled(input as never);
+      }
+      case "confidence-interval-mean-check": {
+        const mode = modeOf(input, ["cim-ci", "cim-margin"], "cim-ci");
+        if (mode === "cim-margin") return computeCimMargin(input as never);
+        return computeCimCi(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
