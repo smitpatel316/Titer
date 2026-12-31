@@ -12,7 +12,7 @@ export function parseSokalSneath3Text(raw: string): Result<{ a: number; b: numbe
 }
 
 export function computeSokalSneath3(input: { a: number; b: number; c: number; d: number }): Result<{
-  ss3Ratio: number; log2MatchRatio: number | null; tableData: TableData;
+  ss3Ratio: number | null; log2MatchRatio: number | null; tableData: TableData;
 }> {
   const { a, b, c, d } = input ?? {};
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
@@ -28,16 +28,20 @@ export function computeSokalSneath3(input: { a: number; b: number; c: number; d:
   // turns a=MAX_VALUE,b=1 into 1/(1/MAX_VALUE) = Infinity, while
   // the true ratio MAX_VALUE/1 is finite. Scaled form only when
   // a raw sum overflows.
-  const ss3Ratio = Number.isFinite(matches) && Number.isFinite(mismatches)
+  const ss3RatioRaw = Number.isFinite(matches) && Number.isFinite(mismatches)
     ? matches / mismatches
     : (A + D) / (B + C);
-  const log2MatchRatio = A + D > 0 ? Math.log2(ss3Ratio) : null;
+  // Ratio genuinely exceeds the finite range when matches overflow
+  // and mismatches are tiny (a=d=MAX_VALUE, b=1): report null and
+  // keep the representable log2 instead of rejecting both.
+  const ss3Ratio = Number.isFinite(ss3RatioRaw) ? ss3RatioRaw : null;
+  const log2MatchRatio = A + D > 0 ? Math.log2(A + D) - Math.log2(B + C) : null;
   return finiteOk({
     ok: true, ss3Ratio, log2MatchRatio,
     tableData: {
       columns: ["Sokal-Sneath-3 Metric", "Value", "Notes"],
       rows: [
-        ["Match/mismatch ratio (SS3)", ss3Ratio.toFixed(4), "(a + d) / (b + c)"],
+        ["Match/mismatch ratio (SS3)", ss3Ratio === null ? ">1.8e308" : ss3Ratio.toFixed(4), "(a + d) / (b + c)"],
         ["log2 match odds", log2MatchRatio === null ? "undefined (no matches)" : log2MatchRatio.toFixed(4), "log2((a+d)/(b+c))"],
         ["2x2 Counts (a,b,c,d)", `${a}, ${b}, ${c}, ${d}`, Number.isFinite(matches) && Number.isFinite(mismatches) ? `Matches=${matches}, Mismatches=${mismatches}` : "Match/mismatch sums exceed finite range (scaled counts used)"],
       ],

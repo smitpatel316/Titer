@@ -15,7 +15,7 @@ export function parseSteinhausText(raw: string): Result<{ groupA: number[]; grou
 }
 
 export function computeSteinhausSim(input: { groupA: number[]; groupB: number[] }): Result<{
-  similarity: number; dissimilarity: number; sumMin: number; tableData: TableData;
+  similarity: number; dissimilarity: number; sumMin: number | null; tableData: TableData;
 }> {
   const a = input?.groupA; const b = input?.groupB;
   if (!Array.isArray(a) || !Array.isArray(b) || a.length < 2 || a.length !== b.length) {
@@ -27,9 +27,13 @@ export function computeSteinhausSim(input: { groupA: number[]; groupB: number[] 
   const div = scale > 1e100 ? scale : 1;
   const as = a.map((v) => v / div); const bs = b.map((v) => v / div);
   const sumTotal = as.reduce((s, v) => s + v, 0) + bs.reduce((s, v) => s + v, 0);
-  let sumMin = 0;
-  for (let i = 0; i < a.length; i++) sumMin += Math.min(as[i], bs[i]);
-  const similarity = (2 * sumMin) / sumTotal;
+  let sumMinScaled = 0;
+  for (let i = 0; i < a.length; i++) sumMinScaled += Math.min(as[i], bs[i]);
+  const similarity = (2 * sumMinScaled) / sumTotal;
+  // Exported sumMin is the raw magnitude, not the scaled
+  // intermediate; null only past the finite range.
+  const sumMinRaw = sumMinScaled * div;
+  const sumMin = Number.isFinite(sumMinRaw) ? sumMinRaw : null;
   const dissimilarity = 1 - similarity;
   return finiteOk({
     ok: true, similarity, dissimilarity, sumMin,
@@ -38,7 +42,7 @@ export function computeSteinhausSim(input: { groupA: number[]; groupB: number[] 
       rows: [
         ["Similarity S", similarity.toFixed(4), "2*sum(min) / (sum A + sum B)"],
         ["Dissimilarity (1-S)", dissimilarity.toFixed(4), "Bray-Curtis equivalent"],
-        ["Shared sum(min)", sumMin.toFixed(3), div > 1 ? `${a.length} taxa (scaled by max)` : `${a.length} taxa`],
+        ["Shared sum(min)", sumMin === null ? ">1.8e308" : sumMin.toFixed(3), `${a.length} taxa`],
       ],
     },
   });

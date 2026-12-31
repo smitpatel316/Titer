@@ -5,6 +5,6 @@ const r = computePhiBinary({ a: 10, b: 2, c: 2, d: 6 });
 assert.equal(r.ok, true);
 const expected = 56 / Math.sqrt(12 * 8 * 12 * 8);
 assert.ok(Math.abs(r.phi - expected) < 1e-12);
-assert.ok(Math.abs(r.chiSquare - 20 * expected * expected) < 1e-12);
+assert.ok(r.chiSquare !== null && Math.abs(r.chiSquare - 20 * expected * expected) < 1e-12);
 assert.equal(computePhiBinary({ a: 5, b: 0, c: 5, d: 0 }).ok, false);
 console.log("ok   phi-binary-corr tests passed");
