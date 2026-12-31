@@ -10,8 +10,8 @@ export function computeWhtRatio(input: { waistCm?: number; heightCm?: number }):
   if (!Number.isFinite(waistCm) || waistCm <= 0 || waistCm > 500 || !heightOk(heightCm))
     return { ok: false, error: "Require waistCm in (0, 500], heightCm in [50, 300]." };
   const ratio = waistCm / heightCm;
-  const band = ratio < 0.5 ? "Under half height (< 0.5)" : ratio < 0.6 ? "Increased risk (0.5-0.59)" : "High risk (>= 0.6)";
-  return finiteOk({ ok: true, ratio, band, tableData: { columns: ["Waist-to-Height Ratio", "Value"], rows: [["Ratio", ratio.toFixed(3)], ["Band", band]] } });
+  const band = ratio < 0.5 ? "Under half height (< 0.5)" : ratio < 0.6 ? "Increased risk (0.5 to <0.6)" : "High risk (>= 0.6)";
+  return finiteOk({ ok: true, ratio, band, tableData: { columns: ["Waist-to-Height Ratio", "Value"], rows: [["Ratio", String(Number(ratio.toPrecision(6)))], ["Band", band]] } });
 }
 export function computeWhtMax(input: { heightCm?: number }): Result<{ maxWaistCm: number; tableData: TableData }> {
   const heightCm = input?.heightCm ?? 175;

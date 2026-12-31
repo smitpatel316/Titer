@@ -10,12 +10,12 @@ export function computeLdvDose(input: { vdL?: number; targetMgL?: number }): Res
   if (!vdOk(vdL) || !Number.isFinite(targetMgL) || targetMgL < 0 || targetMgL > 1e9)
     return { ok: false, error: "Require vdL in (0, 1e6], targetMgL in [0, 1e9]." };
   const loadingDoseMg = vdL * targetMgL;
-  return finiteOk({ ok: true, loadingDoseMg, tableData: { columns: ["Loading Dose", "Value"], rows: [["Loading dose (mg)", loadingDoseMg.toFixed(2)]] } });
+  return finiteOk({ ok: true, loadingDoseMg, tableData: { columns: ["Loading Dose", "Value"], rows: [["Loading dose (mg)", String(Number(loadingDoseMg.toPrecision(6)))]] } });
 }
 export function computeLdvTarget(input: { loadingDoseMg?: number; vdL?: number }): Result<{ targetMgL: number; tableData: TableData }> {
   const loadingDoseMg = input?.loadingDoseMg ?? 500, vdL = input?.vdL ?? 50;
   if (!Number.isFinite(loadingDoseMg) || loadingDoseMg < 0 || loadingDoseMg > 1e12 || !vdOk(vdL))
     return { ok: false, error: "Require loadingDoseMg in [0, 1e12], vdL in (0, 1e6]." };
   const targetMgL = loadingDoseMg / vdL;
-  return finiteOk({ ok: true, targetMgL, tableData: { columns: ["Target Concentration", "Value"], rows: [["Target (mg/L)", targetMgL.toFixed(4)]] } });
+  return finiteOk({ ok: true, targetMgL, tableData: { columns: ["Target Concentration", "Value"], rows: [["Target (mg/L)", String(Number(targetMgL.toPrecision(6)))]] } });
 }

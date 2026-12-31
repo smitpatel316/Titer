@@ -9,12 +9,12 @@ export function computePswMgMl(input: { percentWv?: number }): Result<{ mgPerMl:
   const percentWv = input?.percentWv ?? 5;
   if (!pctOk(percentWv)) return { ok: false, error: "Require percentWv in [0, 1000]." };
   const mgPerMl = percentWv * 10;
-  return finiteOk({ ok: true, mgPerMl, tableData: { columns: ["Percent Solution (w/v)", "Value"], rows: [["Concentration (mg/mL)", mgPerMl.toFixed(2)], ["Concentration (g/100 mL)", percentWv.toFixed(2)]] } });
+  return finiteOk({ ok: true, mgPerMl, tableData: { columns: ["Percent Solution (w/v)", "Value"], rows: [["Concentration (mg/mL)", String(Number(mgPerMl.toPrecision(6)))], ["Concentration (g/100 mL)", String(Number(percentWv.toPrecision(6)))]] } });
 }
 export function computePswGrams(input: { percentWv?: number; volumeMl?: number }): Result<{ grams: number; tableData: TableData }> {
   const percentWv = input?.percentWv ?? 5, volumeMl = input?.volumeMl ?? 200;
   if (!pctOk(percentWv) || !Number.isFinite(volumeMl) || volumeMl <= 0 || volumeMl > 1e7)
     return { ok: false, error: "Require percentWv in [0, 1000], volumeMl in (0, 1e7]." };
   const grams = (percentWv / 100) * volumeMl;
-  return finiteOk({ ok: true, grams, tableData: { columns: ["Grams Needed", "Value"], rows: [["Solute (g)", grams.toFixed(3)]] } });
+  return finiteOk({ ok: true, grams, tableData: { columns: ["Grams Needed", "Value"], rows: [["Solute (g)", String(Number(grams.toPrecision(6)))]] } });
 }
