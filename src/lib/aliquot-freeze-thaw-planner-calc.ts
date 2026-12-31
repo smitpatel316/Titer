@@ -10,11 +10,14 @@ export function computeAliPlan(input: { totalMl?: number; aliquotMl?: number; ov
   if (!pos(total) || !pos(aliquot) || !Number.isFinite(ov) || ov < 0 || ov > 1000)
     return { ok: false, error: "Require totalMl, aliquotMl > 0 and overagePct in [0, 1000]." };
   const per = aliquot * (1 + ov / 100);
-  // Epsilon-nudge: 0.3/0.1 = 2.9999999999999996 in float, so a bare
-  // floor undercounts exact fills (2 aliquots + 0.10 mL remainder).
-  const aliquotCount = Math.floor(total / per + 1e-9);
+  // Snap only within float roundoff of an integer: 0.3/0.1 =
+  // 2.9999999999999996 undercounts exact fills with a bare floor,
+  // but a fixed epsilon would erase genuine large-value deficits.
+  const q = total / per, nearest = Math.round(q);
+  const aliquotCount = Math.abs(q - nearest) <= 8 * Number.EPSILON * Math.max(1, Math.abs(q)) ? nearest : Math.floor(q);
   if (aliquotCount < 1) return { ok: false, error: "Total volume cannot fill one aliquot including overage." };
-  const remainderMl = total - aliquotCount * per;
+  const rawRemainder = total - aliquotCount * per;
+  const remainderMl = Math.abs(rawRemainder) <= 8 * Number.EPSILON * Math.max(total, aliquotCount * per) ? 0 : rawRemainder;
   return finiteOk({ ok: true, aliquotCount, remainderMl, tableData: { columns: ["Aliquot Plan", "Value"], rows: [["Aliquots", String(aliquotCount)], ["Per aliquot incl. overage (mL)", per.toFixed(3)], ["Remainder (mL)", String(Number(remainderMl.toPrecision(4)))]] } });
 }
 

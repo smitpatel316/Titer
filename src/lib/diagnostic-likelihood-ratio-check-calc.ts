@@ -17,9 +17,9 @@ export function computeDlrPosttest(input: { pretestPct?: number; likelihoodRatio
   const pre = input?.pretestPct ?? 20, lr = input?.likelihoodRatio ?? 18;
   if (!Number.isFinite(pre) || pre <= 0 || pre >= 100 || !Number.isFinite(lr) || lr <= 0 || lr > 1e12)
     return { ok: false, error: "Require pretestPct strictly inside (0, 100) and likelihoodRatio > 0." };
-  // Log-odds form: pre near 100 with a large LR overflowed
-  // preOdds*lr to Infinity and finiteOk rejected a post-test
-  // probability that is representably ~100%.
+  // Log-odds form. With pre < 100 and lr <= 1e12, preOdds*lr stays
+  // below about 7.04e27, so the direct odds product does not
+  // overflow; log-odds keeps the near-100% boundary stable.
   const logOdds = Math.log(pre / (100 - pre)) + Math.log(lr);
   const posttestPct = logOdds >= 0
     ? 100 / (1 + Math.exp(-logOdds))

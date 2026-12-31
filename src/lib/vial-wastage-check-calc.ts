@@ -10,11 +10,15 @@ export function computeViaVials(input: { doseMg?: number; vialMg?: number; patie
   if (!pos(dose) || !pos(vial) || !Number.isFinite(patients) || !Number.isInteger(patients) || patients < 1 || patients > 1e6)
     return { ok: false, error: "Require doseMg, vialMg > 0 and integer patients >= 1." };
   const totalDose = dose * patients;
-  // Epsilon-nudge: 0.1mg x3 / 0.3mg vial = 1.0000000000000002 in
-  // float, so a bare ceil fabricates a second vial + 100% waste.
-  const vialsNeeded = Math.ceil(totalDose / vial - 1e-9);
+  // Snap only within float roundoff of an integer: 0.1mg x3 /
+  // 0.3mg vial = 1.0000000000000002 fabricates a second vial with
+  // a bare ceil, but a fixed epsilon erases genuine excess and
+  // can zero the count for a tiny positive dose.
+  const q = totalDose / vial, nearest = Math.round(q);
+  const vialsNeeded = Math.max(1, Math.abs(q - nearest) <= 8 * Number.EPSILON * Math.max(1, Math.abs(q)) ? nearest : Math.ceil(q));
   const dispensed = vialsNeeded * vial;
-  const wasteMg = dispensed - totalDose;
+  const rawWaste = dispensed - totalDose;
+  const wasteMg = Math.abs(rawWaste) <= 8 * Number.EPSILON * Math.max(dispensed, totalDose) ? 0 : rawWaste;
   const wastePct = (wasteMg / dispensed) * 100;
   return finiteOk({ ok: true, vialsNeeded, wasteMg, wastePct, tableData: { columns: ["Vial Wastage", "Value"], rows: [["Vials needed", String(vialsNeeded)], ["Waste (mg)", String(Number(wasteMg.toPrecision(6)))], ["Waste % of dispensed", `${wastePct.toFixed(1)}%`]] } });
 }
