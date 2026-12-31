@@ -28,10 +28,14 @@ export function computeEthTabCount(input: { dailyMg?: number; days?: number }): 
   const days = input?.days ?? 180;
   if (!Number.isFinite(mg) || mg < 250 || mg > 1000) return { ok: false, error: "dailyMg must be in [250, 1000] mg." };
   if (!Number.isFinite(days) || !Number.isInteger(days) || days < 1 || days > 730) return { ok: false, error: "days must be integer in [1, 730]." };
-  // Sweep197: whole tablets per day (was fractional-tablet total:
-  // 300 mg x 180 d gave 216 tabs, neither 1/day nor 2/day supply).
-  const totalTabs = Math.ceil(mg / 250) * days;
-  return finiteOk({ ok: true, totalTabs, tableData: { columns: ["Ethionamide Supply", "Value"], rows: [["Daily dose (mg)", mg.toFixed(0)], ["Course (days)", String(days)], ["250 mg tablets", String(totalTabs)]] } });
+  // Whole tablets per day at the finalized (nearest-250 mg) dose,
+  // matching the Weight Dose tab's tabs250: ceil here made supply
+  // disagree with the displayed regimen (525 mg target -> Tabs=2
+  // on Weight Dose but 3/day supply). Was fractional before
+  // sweep197 (300 mg x 180 d gave 216 tabs).
+  const tabsPerDay = Math.max(1, Math.round(mg / 250));
+  const totalTabs = tabsPerDay * days;
+  return finiteOk({ ok: true, totalTabs, tableData: { columns: ["Ethionamide Supply", "Value"], rows: [["Daily dose (mg)", mg.toFixed(0)], ["Finalized whole-unit dose", `${tabsPerDay * 250} mg/day (${tabsPerDay} x 250 mg, nearest whole tablet as on Weight Dose tab)`], ["Course (days)", String(days)], ["250 mg tablets", String(totalTabs)]] } });
 }
 
 export function computeEthTshLftGate(input: { tshMiul?: number; altUln?: number }): Result<{ tshMiul: number; altUln: number; status: string; tableData: TableData }> {

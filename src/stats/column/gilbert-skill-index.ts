@@ -24,9 +24,15 @@ export function computeGilbertSkill(input: { a: number; b: number; c: number; d:
   const n = a + b + c + d;
   const aRefScaled = ((A + B) * (A + C)) / (A + B + C + D);
   const aRef = aRefScaled * scale;
-  const denom = A + B + C - aRefScaled;
-  if (denom <= 0) return { ok: false, error: "Require a + b + c - a_ref > 0." };
-  const ets = (A - aRefScaled) / denom;
+  // Determinant form: ETS = (ad-bc) / (b*s + c*(a+c) + s*d) with
+  // s=a+b+c (denominator = (a+b+c-a_ref)*N, all terms >= 0). The
+  // direct A-aRefScaled subtraction cancels catastrophically when
+  // a dominates (a~9e15,b=0,c=1,d=2 must give ETS~2/3, not 1/2).
+  // Both sides divided by s keep every factor in [0,1].
+  const s = A + B + C;
+  const etsDenom = s > 0 ? B + (C * (A + C)) / s + D : 0;
+  if (etsDenom <= 0) return { ok: false, error: "Require a + b + c - a_ref > 0." };
+  const ets = ((A / s) * D - (B / s) * C) / etsDenom;
   const csi = (A + B + C) > 0 ? A / (A + B + C) : 0;
   return finiteOk({
     ok: true, ets, csi, aRef,

@@ -24,7 +24,13 @@ export function computeSokalSneath3(input: { a: number; b: number; c: number; d:
   const mismatches = b + c;
   if (B + C <= 0) return { ok: false, error: "Require b + c > 0 (finite match/mismatch ratio)." };
   const matches = a + d;
-  const ss3Ratio = (A + D) / (B + C);
+  // Direct ratio when both raw sums are finite: normalization
+  // turns a=MAX_VALUE,b=1 into 1/(1/MAX_VALUE) = Infinity, while
+  // the true ratio MAX_VALUE/1 is finite. Scaled form only when
+  // a raw sum overflows.
+  const ss3Ratio = Number.isFinite(matches) && Number.isFinite(mismatches)
+    ? matches / mismatches
+    : (A + D) / (B + C);
   const log2MatchRatio = A + D > 0 ? Math.log2(ss3Ratio) : null;
   return finiteOk({
     ok: true, ss3Ratio, log2MatchRatio,

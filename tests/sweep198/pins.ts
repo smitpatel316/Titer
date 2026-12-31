@@ -94,7 +94,7 @@ check("williams parse 150k alphas does not throw (L-2)", () => {
   assert.equal(r.siteAlphas.length, 150_000);
   assert.equal(r.siteAlphas[r.siteAlphas.length - 1], 9);
   const low = parseWilliamsText(`8 ${alphas}`);
-  assert.ok(!low.ok && low.error.includes("[9,"), low.ok ? "" : low.error);
+  assert.ok(!low.ok && low.error.includes("max(alpha)=9"), low.ok ? "" : low.error);
 });
 
 console.log(`sweep198 pins: ${passed} checks passed`);

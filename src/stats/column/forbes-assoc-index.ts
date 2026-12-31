@@ -25,7 +25,9 @@ export function computeForbesAssoc(input: { a: number; b: number; c: number; d: 
   const r1 = A + B;
   const c1 = A + C;
   if (r1 <= 0 || c1 <= 0) return { ok: false, error: "Require a+b > 0 and a+c > 0." };
-  const forbesF = ((A + B + C + D) * A) / (r1 * c1);
+  // Ratio form: r1*c1 underflows when both marginals are tiny
+  // relative to d (a=1,b=c=0,d=1e200 must give F=1e200, not Inf).
+  const forbesF = ((A + B + C + D) / r1) * (A / c1);
   const log2Enrich = a > 0 ? Math.log2(forbesF) : null;
   return finiteOk({
     ok: true, forbesF, log2Enrich,

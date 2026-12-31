@@ -25,7 +25,11 @@ export function computeSokalSneath5(input: { a: number; b: number; c: number; d:
   if (r1 <= 0 || c1 <= 0 || c2 <= 0 || r2 <= 0) {
     return { ok: false, error: "All 4 marginals (a+b, a+c, b+d, c+d) must be > 0." };
   }
-  const ss5Sim = Math.max(0, Math.min(1, (A / Math.sqrt(r1 * c1)) * (D / Math.sqrt(c2 * r2))));
+  // Square roots of conditional ratios separately: r1*c1
+  // underflows when a,b,c are tiny vs d (a=b=c=1,d=1e200 must
+  // give ~0.5, not a clamped 1; a=0 must give 0, not 0/0).
+  const ss5Sim = Math.max(0, Math.min(1,
+    Math.sqrt(A / r1) * Math.sqrt(A / c1) * Math.sqrt(D / c2) * Math.sqrt(D / r2)));
   const ss5Dist = 1 - ss5Sim;
   return finiteOk({
     ok: true, ss5Sim, ss5Dist,

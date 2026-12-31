@@ -25,7 +25,7 @@ const rao = computeRaoQ({ abundances: [50, 50], distances: [[0, 1], [1, 0]] });
 assert.ok(rao.ok && Math.abs(rao.raoQ - 0.5) < 1e-12);
 
 // Gower: overflow diff must not bypass range check (was dist=1 ok).
-assert.equal(computeGowerDist({ groupA: [1e308], groupB: [-1e308], ranges: [1e308] }).ok, false);
+assert.equal(computeGowerDist({ groupA: [1e308], groupB: [-1e308], ranges: [Number.MAX_VALUE] }).ok, false);
 
 // Whole-unit rounding disclosed + warned when outside stated range.
 const eth = computeEthWeightDose({ weightKg: 20, mgPerKg: 15 }); // target 300, 1 tab=250=12.5mg/kg
@@ -41,9 +41,14 @@ assert.ok(pas40.ok && pas40.dailyG === 6 && pas40.roundedG === 8);
 const pas60 = computePasPacketDose({ weightKg: 60 }); // target 9g, 2 packets=8g
 assert.ok(pas60.ok && pas60.dailyG === 9 && pas60.roundedG === 8);
 
-// Supply counts whole tablets per day (was fractional 216 for 300mgx180d).
+// Supply counts whole tablets per day at the finalized nearest-
+// 250mg dose, matching Weight Dose tabs250 (300mg target -> 1 tab
+// = 250mg/day -> 180 supply; was fractional 216, then ceil 360
+// which disagreed with the displayed regimen).
 const supply = computeEthTabCount({ dailyMg: 300, days: 180 });
-assert.ok(supply.ok && supply.totalTabs === 360);
+assert.ok(supply.ok && supply.totalTabs === 180);
+const supply525 = computeEthTabCount({ dailyMg: 525, days: 180 });
+assert.ok(supply525.ok && supply525.totalTabs === 360); // Tabs=2/day, not ceil 540
 const supplyPro = computeProTabCourse({ dailyMg: 750, days: 180 });
 assert.ok(supplyPro.ok && supplyPro.totalTabs === 540);
 
