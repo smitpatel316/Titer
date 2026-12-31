@@ -18,9 +18,10 @@ export function computeOchiaiBinary(input: { a: number; b: number; c: number }):
   if (![a, b, c].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c." };
   }
-  const n1 = a + b; const n2 = a + c;
-  if (n1 <= 0 || n2 <= 0) return { ok: false, error: "Both sets must be non-empty (a + b > 0 and a + c > 0)." };
-  const ochiaiSim = Math.max(0, Math.min(1, a / (Math.sqrt(n1) * Math.sqrt(n2))));
+  if (a + b <= 0 || a + c <= 0) return { ok: false, error: "Both sets must be non-empty (a + b > 0 and a + c > 0)." };
+  const m = Math.max(a, b, c);
+  const [as, bs, cs] = [a / m, b / m, c / m];
+  const ochiaiSim = Math.max(0, Math.min(1, as / (Math.sqrt(as + bs) * Math.sqrt(as + cs))));
   const ochiaiDist = 1 - ochiaiSim;
   return finiteOk({
     ok: true, ochiaiSim, ochiaiDist,

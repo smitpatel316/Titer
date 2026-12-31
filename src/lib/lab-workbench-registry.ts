@@ -6351,7 +6351,7 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     title: "Rifabutin TB PK Dosing",
     category: "Pharmacology & Assays",
     kind: "dialog",
-    description: "Rifabutin CYP3A4-adjusted dosing, ANC/platelet check, and peak TDM (0.45-0.9 µg/mL).",
+    description: "Rifabutin CYP3A4-adjusted dosing, ANC/platelet check, and peak TDM (0.3-0.9 µg/mL).",
     keywords: ["rifabutin", "cyp3a4", "tb", "tdm", "cbc", "pk"],
   },
   {

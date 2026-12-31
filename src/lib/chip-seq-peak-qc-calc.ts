@@ -29,8 +29,10 @@ export function computeChipFripPct(input: { peakReads?: number; totalReads?: num
 export function computeChipNscRscQc(input: { nsc?: number; rsc?: number }): Result<{ nsc: number; rsc: number; status: string; tableData: TableData }> {
   const nsc = input?.nsc ?? 1.3;
   const rsc = input?.rsc ?? 1.1;
-  if (!Number.isFinite(nsc) || nsc <= 0 || nsc > 50) return { ok: false, error: "NSC must be finite in (0, 50]." };
-  if (!Number.isFinite(rsc) || rsc < 0 || rsc > 20) return { ok: false, error: "RSC must be finite in [0, 20]." };
+  // Negative NSC/RSC are real ENCODE fail values: report CHECK, do not
+  // reject the input.
+  if (!Number.isFinite(nsc) || nsc < -50 || nsc > 50) return { ok: false, error: "NSC must be finite in [-50, 50]." };
+  if (!Number.isFinite(rsc) || rsc < -20 || rsc > 20) return { ok: false, error: "RSC must be finite in [-20, 20]." };
   const status = nsc >= 1.05 && rsc >= 0.8 ? "PASS (ENCODE NSC>=1.05, RSC>=0.8)" : "CHECK (below ENCODE thresholds)";
   return finiteOk({ ok: true, nsc, rsc, status, tableData: { columns: ["ChIP-seq Cross-Corr QC", "Value"], rows: [["NSC", nsc.toFixed(2)], ["RSC", rsc.toFixed(2)], ["Status", status]] } });
 }

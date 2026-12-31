@@ -18,11 +18,14 @@ export function computeSokalSneath5(input: { a: number; b: number; c: number; d:
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c, d." };
   }
-  const r1 = a + b; const c1 = a + c; const c2 = b + d; const r2 = c + d;
+  const scale = Math.max(a, b, c, d);
+  if (scale <= 0) return { ok: false, error: "All 4 marginals (a+b, a+c, b+d, c+d) must be > 0." };
+  const [A, B, C, D] = [a / scale, b / scale, c / scale, d / scale];
+  const r1 = A + B; const c1 = A + C; const c2 = B + D; const r2 = C + D;
   if (r1 <= 0 || c1 <= 0 || c2 <= 0 || r2 <= 0) {
     return { ok: false, error: "All 4 marginals (a+b, a+c, b+d, c+d) must be > 0." };
   }
-  const ss5Sim = Math.max(0, Math.min(1, (a / Math.sqrt(r1 * c1)) * (d / Math.sqrt(c2 * r2))));
+  const ss5Sim = Math.max(0, Math.min(1, (A / Math.sqrt(r1 * c1)) * (D / Math.sqrt(c2 * r2))));
   const ss5Dist = 1 - ss5Sim;
   return finiteOk({
     ok: true, ss5Sim, ss5Dist,

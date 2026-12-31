@@ -18,7 +18,7 @@ export function computeIpmRenalGate(input: { crClMlMin?: number }): Result<{ crC
   const crcl = input?.crClMlMin ?? 80;
   if (!Number.isFinite(crcl) || crcl < 1 || crcl > 200) return { ok: false, error: "CrCl must be finite in [1, 200] mL/min." };
   const adjustment = crcl < 15 ? "AVOID / HD-ONLY (seizure risk — 250 mg q12h post-HD)" : crcl < 30 ? "REDUCE (250-500 mg q12h for CrCl 15-29)" : crcl < 60 ? "MODERATE REDUCTION (500 mg q12h max)" : "STANDARD (500-1000 mg q12h)";
-  return finiteOk({ ok: true, crClMlMin: crcl, adjustment, tableData: { columns: ["Imipenem Renal Gate", "Value"], rows: [["CrCl (mL/min)", crcl.toFixed(1)], ["Adjustment", adjustment]] } });
+  return finiteOk({ ok: true, crClMlMin: crcl, adjustment, tableData: { columns: ["Imipenem Renal Gate", "Value"], rows: [["CrCl (mL/min)", `${crcl}`], ["Adjustment", adjustment]] } });
 }
 
 export function computeIpmCnsGate(input: { riskFactor?: string }): Result<{ riskFactor: string; status: string; tableData: TableData }> {

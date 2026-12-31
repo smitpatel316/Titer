@@ -25,14 +25,16 @@ export function computeMolinariEvenness(input: { abundances: number[] }): Result
   }
   const pos = arr.filter((v) => v > 0);
   if (pos.length < 2) return { ok: false, error: "Require at least 2 strictly positive taxa." };
-  const total = pos.reduce((s, v) => s + v, 0);
+  const scale = pos.reduce((m, v) => Math.max(m, v), 0);
+  const scaled = pos.map((v) => v / scale);
+  const total = scaled.reduce((s, v) => s + v, 0);
   let h = 0; let d = 0;
-  for (const v of pos) { const p = v / total; h -= p * Math.log(p); d += p * p; }
+  for (const v of scaled) { const p = v / total; h -= p * Math.log(p); d += p * p; }
   const hillN1 = Math.exp(h);
   const hillN2 = 1 / d;
   if (!Number.isFinite(hillN1) || hillN1 <= 1) return { ok: false, error: "Hill N1 must exceed 1." };
   const f21 = Math.max(0, Math.min(1, (hillN2 - 1) / (hillN1 - 1)));
-  const g21 = f21 > 0.5 ? (2 / Math.PI) * Math.asin(f21) * f21 : f21 * f21 * f21;
+  const g21 = f21 > Math.SQRT1_2 ? (2 / Math.PI) * Math.asin(f21) * f21 : f21 * f21 * f21;
   return finiteOk({
     ok: true, g21, f21, hillN1, hillN2,
     tableData: {

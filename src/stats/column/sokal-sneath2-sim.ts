@@ -18,9 +18,10 @@ export function computeSokalSneath2(input: { a: number; b: number; c: number; d:
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c, d." };
   }
-  const num = 2 * (a + d);
-  const denom = num + b + c;
-  if (denom <= 0) return { ok: false, error: "At least one of a, b, c, d must be > 0." };
+  const m = Math.max(a, b, c, d);
+  if (m <= 0) return { ok: false, error: "At least one of a, b, c, d must be > 0." };
+  const num = 2 * (a / m + d / m);
+  const denom = num + b / m + c / m;
   const ss2Sim = num / denom;
   const ss2Dist = 1 - ss2Sim;
   return finiteOk({

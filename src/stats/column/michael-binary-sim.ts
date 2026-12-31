@@ -18,11 +18,14 @@ export function computeMichaelBinary(input: { a: number; b: number; c: number; d
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c, d." };
   }
-  const s1 = a + d;
-  const s2 = b + c;
+  const scale = Math.max(a, b, c, d);
+  if (scale <= 0) return { ok: false, error: "At least one of a, b, c, d must be > 0." };
+  const [A, B, C, D] = [a / scale, b / scale, c / scale, d / scale];
+  const s1 = A + D;
+  const s2 = B + C;
   const denom = s1 * s1 + s2 * s2;
   if (denom <= 0) return { ok: false, error: "At least one of a, b, c, d must be > 0." };
-  const michaelM = Math.max(-1, Math.min(1, (4 * (a * d - b * c)) / denom));
+  const michaelM = Math.max(-1, Math.min(1, (4 * (A * D - B * C)) / denom));
   return finiteOk({
     ok: true, michaelM,
     tableData: {

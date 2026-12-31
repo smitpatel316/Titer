@@ -30,8 +30,8 @@ export function computeTtsCaptureQc(input: { capturedNg?: number; inputNg?: numb
 export function computeTtsIntronQc(input: { intronReads?: number; exonReads?: number }): Result<{ intronExonRatio: number; status: string; tableData: TableData }> {
   const intr = input?.intronReads ?? 60;
   const exon = input?.exonReads ?? 100;
-  if (![intr, exon].every(Number.isFinite) || intr < 0 || exon <= 0) {
-    return { ok: false, error: "Require intronReads >= 0 and exonReads > 0." };
+  if (![intr, exon].every(Number.isFinite) || !Number.isInteger(intr) || !Number.isInteger(exon) || intr < 0 || exon <= 0) {
+    return { ok: false, error: "Require integer intronReads >= 0 and exonReads > 0." };
   }
   const intronExonRatio = intr / exon;
   const status = intronExonRatio >= 0.5 ? "PASS (>= 0.5 nascent intronic enrichment)" : "LOW (< 0.5 — check mature RNA carryover)";

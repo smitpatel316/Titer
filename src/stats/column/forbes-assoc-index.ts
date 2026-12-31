@@ -18,11 +18,14 @@ export function computeForbesAssoc(input: { a: number; b: number; c: number; d: 
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c, d." };
   }
+  const scale = Math.max(a, b, c, d);
+  if (scale <= 0) return { ok: false, error: "Require a+b > 0 and a+c > 0." };
+  const [A, B, C, D] = [a / scale, b / scale, c / scale, d / scale];
   const n = a + b + c + d;
-  const r1 = a + b;
-  const c1 = a + c;
-  if (n <= 0 || r1 <= 0 || c1 <= 0) return { ok: false, error: "Require a+b > 0 and a+c > 0." };
-  const forbesF = (n * a) / (r1 * c1);
+  const r1 = A + B;
+  const c1 = A + C;
+  if (r1 <= 0 || c1 <= 0) return { ok: false, error: "Require a+b > 0 and a+c > 0." };
+  const forbesF = ((A + B + C + D) * A) / (r1 * c1);
   const log2Enrich = a > 0 ? Math.log2(forbesF) : null;
   return finiteOk({
     ok: true, forbesF, log2Enrich,
@@ -30,8 +33,8 @@ export function computeForbesAssoc(input: { a: number; b: number; c: number; d: 
       columns: ["Forbes Association Metric", "Value", "Notes"],
       rows: [
         ["Forbes coefficient (F)", forbesF.toFixed(4), "N*a / ((a+b)(a+c))"],
-        ["log2 enrichment", log2Enrich === null ? "-Infinity" : log2Enrich.toFixed(4), "log2(F), undefined if a=0"],
-        ["2x2 Counts (a,b,c,d)", `${a}, ${b}, ${c}, ${d}`, `N = ${n}`],
+        ["log2 enrichment", log2Enrich === null ? "n/a (a=0)" : log2Enrich.toFixed(4), "log2(F), undefined if a=0"],
+        ["2x2 Counts (a,b,c,d)", `${a}, ${b}, ${c}, ${d}`, Number.isFinite(n) ? `N = ${n}` : "N exceeds finite range (scaled counts used)"],
       ],
     },
   });

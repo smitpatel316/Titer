@@ -10,8 +10,7 @@ export function parseRoutledgeText(raw: string): Result<{ totalSpeciesS: number;
   if (![s, r].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "S and r must be non-negative integers." };
   }
-  const maxR = (s * (s - 1)) / 2;
-  if (s < 2 || r > maxR) return { ok: false, error: `Require S >= 2 and 0 <= r <= ${maxR}.` };
+  if (s < 2 || (s > 0 && r / s > (s - 1) / 2)) return { ok: false, error: "Require S >= 2 and 0 <= r <= S(S-1)/2." };
   return { ok: true, totalSpeciesS: s, overlapPairsR: r };
 }
 
@@ -22,10 +21,10 @@ export function computeRoutledgeBeta(input: { totalSpeciesS: number; overlapPair
   if (![s, r].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "S and r must be non-negative finite integers." };
   }
-  const maxPairs = (s * (s - 1)) / 2;
-  if (s < 2 || r > maxPairs) return { ok: false, error: `Require S >= 2 and 0 <= r <= ${maxPairs}.` };
-  const betaR = (s * s) / (2 * r + s) - 1;
-  const overlapFrac = maxPairs > 0 ? r / maxPairs : 0;
+  const maxPairs = s * ((s - 1) / 2);
+  if (s < 2 || s > 1e154 || r / s > (s - 1) / 2) return { ok: false, error: "Require 2 <= S <= 1e154 (representable pair count) and 0 <= r <= S(S-1)/2." };
+  const betaR = s / (2 * (r / s) + 1) - 1;
+  const overlapFrac = (r / s) / ((s - 1) / 2);
   return finiteOk({
     ok: true, betaR, maxPairs, overlapFrac,
     tableData: {

@@ -18,10 +18,12 @@ export function computeBraunBlanquet(input: { a: number; b: number; c: number })
   if (![a, b, c].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c." };
   }
-  const n1 = a + b; const n2 = a + c;
-  if (n1 <= 0 || n2 <= 0) return { ok: false, error: "Both sets must be non-empty (a + b > 0 and a + c > 0)." };
-  const bbSim = a / Math.max(n1, n2);
-  const simpsonOverlap = a / Math.min(n1, n2);
+  if (a + b <= 0 || a + c <= 0) return { ok: false, error: "Both sets must be non-empty (a + b > 0 and a + c > 0)." };
+  const m = Math.max(a, b, c);
+  const [as, bs, cs] = [a / m, b / m, c / m];
+  const n1 = as + bs; const n2 = as + cs;
+  const bbSim = as / Math.max(n1, n2);
+  const simpsonOverlap = as / Math.min(n1, n2);
   const bbDist = 1 - bbSim;
   return finiteOk({
     ok: true, bbSim, simpsonOverlap, bbDist,

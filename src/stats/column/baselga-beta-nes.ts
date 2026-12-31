@@ -24,11 +24,13 @@ export function computeBaselgaBeta(input: { aShared: number; bUnique: number; cU
   if (![a, b, c].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "a, b, and c must be non-negative finite integers." };
   }
-  const sorDen = 2 * a + b + c;
-  const simDen = a + Math.min(b, c);
+  const scale = Math.max(a, b, c);
+  const as = scale > 0 ? a / scale : 0; const bs = scale > 0 ? b / scale : 0; const cs = scale > 0 ? c / scale : 0;
+  const sorDen = 2 * as + bs + cs;
+  const simDen = as + Math.min(bs, cs);
   if (sorDen <= 0 || simDen <= 0) return { ok: false, error: "Require a + min(b, c) > 0 and 2a + b + c > 0." };
-  const betaSor = (b + c) / sorDen;
-  const betaSim = Math.min(b, c) / simDen;
+  const betaSor = (bs + cs) / sorDen;
+  const betaSim = Math.min(bs, cs) / simDen;
   const betaNes = Math.max(0, betaSor - betaSim);
   return finiteOk({
     ok: true, betaSor, betaSim, betaNes,

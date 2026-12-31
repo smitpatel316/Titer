@@ -13,8 +13,9 @@ export function parsePattenText(raw: string): Result<{ counts: number[] }> {
     counts.push(v);
   }
   const pos = counts.filter((c) => c > 0);
-  const totalN = pos.reduce((s, c) => s + c, 0);
-  if (pos.length < 2 || totalN <= pos.length) return { ok: false, error: "Require >=2 positive taxa and total N > S_obs." };
+  const scale = pos.reduce((m, c) => Math.max(m, c), 0);
+  const scaledTotal = scale > 0 ? pos.reduce((s, c) => s + c / scale, 0) : 0;
+  if (pos.length < 2 || Math.log(scale) + Math.log(scaledTotal) <= Math.log(pos.length)) return { ok: false, error: "Require >=2 positive taxa and total N > S_obs." };
   return { ok: true, counts };
 }
 
@@ -27,15 +28,17 @@ export function computePattenEvenness(input: { counts: number[] }): Result<{
   }
   const pos = counts.filter((c) => c > 0);
   const sObs = pos.length;
-  const mx = pos.reduce((mm, c) => Math.max(mm, c), 0);
-  const scaledSum = mx === 0 ? 0 : pos.reduce((s, c) => s + c / mx, 0);
-  const logN = mx === 0 ? -Infinity : Math.log(mx) + Math.log(scaledSum);
+  const scale = pos.reduce((m, c) => Math.max(m, c), 0);
+  const scaled = scale > 0 ? pos.map((c) => c / scale) : [];
+  const scaledTotal = scaled.reduce((s, c) => s + c, 0);
+  const logN = scale > 0 ? Math.log(scale) + Math.log(scaledTotal) : -Infinity;
   if (sObs < 2 || logN <= Math.log(sObs)) return { ok: false, error: "Require >=2 positive taxa and total N > S_obs." };
+  const totalN = scaledTotal * scale;
   let shannonH = 0;
-  for (const c of pos) { const p = c / mx / scaledSum; shannonH -= p * Math.log(p); }
+  for (const c of scaled) { const p = c / scaledTotal; shannonH -= p * Math.log(p); }
   const hMax = Math.log(sObs);
-  const mOverN = 1 - (sObs - 1) * Math.exp(-logN);
-  const hMin = logN - mOverN * (logN + Math.log(mOverN));
+  const q = Math.exp(Math.log(sObs - 1) - logN);
+  const hMin = -(1 - q) * Math.log1p(-q) + q * logN;
   if (!Number.isFinite(hMax - hMin) || hMax <= hMin) return { ok: false, error: "Degenerate entropy range (H_max <= H_min)." };
   const redundancyR = Math.max(0, Math.min(1, (hMax - shannonH) / (hMax - hMin)));
   const evenness = 1 - redundancyR;
@@ -45,7 +48,7 @@ export function computePattenEvenness(input: { counts: number[] }): Result<{
       columns: ["Patten Redundancy Metric", "Value", "Notes"],
       rows: [
         ["Redundancy R", redundancyR.toFixed(4), "(H_max - H') / (H_max - H_min)"],
-        ["Evenness (1 - R)", evenness.toFixed(4), `S=${sObs}, logN=${logN.toFixed(3)}`],
+        ["Evenness (1 - R)", evenness.toFixed(4), Number.isFinite(totalN) ? `S=${sObs}, N=${totalN}` : `S=${sObs}, N~10^${(logN / Math.LN10).toFixed(1)}`],
         ["H' / H_max / H_min", `${shannonH.toFixed(3)} / ${hMax.toFixed(3)} / ${hMin.toFixed(3)}`, "Natural log nats"],
       ],
     },

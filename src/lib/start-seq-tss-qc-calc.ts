@@ -19,8 +19,8 @@ export function computeStsPrepMix(input: { nSamples?: number; overage?: number }
 export function computeStsDecapQc(input: { cappedReads?: number; totalReads?: number }): Result<{ decapPct: number; status: string; tableData: TableData }> {
   const cap = input?.cappedReads ?? 86;
   const tot = input?.totalReads ?? 100;
-  if (![cap, tot].every(Number.isFinite) || cap < 0 || tot <= 0 || cap > tot) {
-    return { ok: false, error: "Require 0 <= cappedReads <= totalReads and totalReads > 0." };
+  if (![cap, tot].every(Number.isFinite) || !Number.isInteger(cap) || !Number.isInteger(tot) || cap < 0 || tot <= 0 || cap > tot) {
+    return { ok: false, error: "Require integer 0 <= cappedReads <= totalReads and totalReads > 0." };
   }
   const decapPct = (cap / tot) * 100;
   const status = decapPct >= 75 ? "PASS (>= 75% 5'-cap RppH efficiency)" : "LOW (< 75% — check CIP/RppH treatment)";

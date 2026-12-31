@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.48.0",
+    title: "Titer 2.48.0 \u2014 Scientific Workbench grows to 824 tools (Batches 209-217)",
+    items: [
+      "The Scientific Workbench hub of 824 tools adds 36 new calculators across Batches 209-217 (Roadmap v53-v55) \u2014 binary association and forecast-skill suite (Anderberg, Braun-Blanquet, Cole, Doolittle, Forbes, Gilbert, Heidke, Jaccard binary distance, Kulczynski binary, Michael, Ochiai binary, Peirce, Simpson beta, Sokal-Sneath 2-5, Yule Y); nascent-RNA and chromatin QC planners (ATAC mitochondrial, DNase HS peak, GRO-seq run-on, icSHAPE, NET-seq Pol II, PRO-seq pause, SLAM-seq conversion, START-seq TSS, TT-seq labeling); and tuberculosis / NTM PK-TDM calculators (amikacin, azithromycin, clarithromycin, ethambutol, imipenem, isoniazid, rifampin, rifapentine, streptomycin) \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 197 audit fixes ride along (Batches 191-217): dialog second inputs and selector wiring reach their engines (dalbavancin hemodialysis, ceftolozane/teicoplanin indication, ICE/jackknife counts, epigenomics and TB dialog inputs), clinical caps and weight/renal bands (ethambutol 1600 mg cap, delamanid, levofloxacin, rifapentine, amikacin TDM schedule), whole-unit dose disclosure, Williams complementarity as gamma minus mean alpha, Molinari calibration threshold at sqrt(1/2), Mountford subset handling, and scale-invariant binary/diversity math at extreme magnitudes (Forbes, chord, Pianka, Patten, Renkonen, Ruzicka, Schoener, Kvalseth, Sokal-Sneath, Yule Q overflow text).",
+    ],
+  },
+  {
     version: "2.47.0",
     title: "Titer 2.47.0 \u2014 Scientific Workbench grows to 788 tools (Batches 191-208)",
     items: [
