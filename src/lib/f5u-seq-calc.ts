@@ -22,8 +22,9 @@ export function computeF5uEnrichRatio(input: { ipSignal?: number; inputSignal?: 
   if (![ip, inp].every(Number.isFinite) || ip <= 0 || inp <= 0) {
     return { ok: false, error: "Require ipSignal > 0 and inputSignal > 0." };
   }
-  const foldEnrich = ip / inp;
-  const log2Fc = Math.log2(foldEnrich);
+  const log2Fc = Math.log2(ip) - Math.log2(inp);
+  const foldEnrich = Math.pow(2, log2Fc);
+  if (!Number.isFinite(foldEnrich) || foldEnrich === 0) return { ok: false, error: `Fold enrichment is outside the representable range (log2FC=${log2Fc.toFixed(2)}); check signal magnitudes.` };
   return finiteOk({ ok: true, foldEnrich, log2Fc, tableData: { columns: ["5fU Enrichment", "Value"], rows: [["Fold Enrichment", `${foldEnrich.toFixed(2)}×`], ["log2FC", log2Fc.toFixed(2)]] } });
 }
 

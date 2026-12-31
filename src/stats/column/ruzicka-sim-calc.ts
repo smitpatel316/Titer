@@ -10,7 +10,7 @@ export function parseRuzickaText(raw: string): Result<{ groupA: number[]; groupB
   const b = lines[1].split(/[\s,;]+/).filter(Boolean).map(Number);
   if (a.length < 2 || a.length !== b.length) return { ok: false, error: "Both lines must have equal length >= 2." };
   if ([...a, ...b].some((v) => !Number.isFinite(v) || v < 0)) return { ok: false, error: "All values must be finite and >= 0." };
-  if (a.reduce((s, v) => s + v, 0) + b.reduce((s, v) => s + v, 0) <= 0) return { ok: false, error: "Combined sum must be positive." };
+  if (a.every((v) => v === 0) && b.every((v) => v === 0)) return { ok: false, error: "Combined sum must be positive." };
   return { ok: true, groupA: a, groupB: b };
 }
 
@@ -22,8 +22,10 @@ export function computeRuzickaSim(input: { groupA: number[]; groupB: number[] })
     return { ok: false, error: "Provide two equal-length vectors (length >= 2)." };
   }
   if ([...a, ...b].some((v) => !Number.isFinite(v) || v < 0)) return { ok: false, error: "All values must be finite and >= 0." };
+  const scale = Math.max(a.reduce((m, v) => Math.max(m, v), 0), b.reduce((m, v) => Math.max(m, v), 0));
+  const div = scale > 1e100 ? scale : 1;
   let sumMin = 0; let sumMax = 0;
-  for (let i = 0; i < a.length; i++) { sumMin += Math.min(a[i], b[i]); sumMax += Math.max(a[i], b[i]); }
+  for (let i = 0; i < a.length; i++) { sumMin += Math.min(a[i] / div, b[i] / div); sumMax += Math.max(a[i] / div, b[i] / div); }
   if (sumMax <= 0) return { ok: false, error: "sum(max) must be positive." };
   const similarity = sumMin / sumMax;
   const dissimilarity = 1 - similarity;
@@ -34,7 +36,7 @@ export function computeRuzickaSim(input: { groupA: number[]; groupB: number[] })
       rows: [
         ["Ruzicka S", similarity.toFixed(4), "sum min / sum max"],
         ["Dissimilarity (1-S)", dissimilarity.toFixed(4), "Ruzicka (1958)"],
-        ["sumMin / sumMax", `${sumMin.toFixed(2)} / ${sumMax.toFixed(2)}`, `${a.length} taxa`],
+        ["sumMin / sumMax", `${sumMin.toFixed(2)} / ${sumMax.toFixed(2)}`, div > 1 ? `${a.length} taxa (scaled by max)` : `${a.length} taxa`],
       ],
     },
   });

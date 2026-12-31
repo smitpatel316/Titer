@@ -22,6 +22,8 @@ export function computeLefaCourseUnits(input: { days?: number; route?: "iv_cabp"
   const d = input?.days ?? 5;
   if (!Number.isFinite(d) || !Number.isInteger(d) || d < 1) return { ok: false, error: "Days must be a positive integer." };
   const route = input?.route ?? "iv_cabp";
+  if (route !== "iv_cabp" && route !== "po_cabp") return { ok: false, error: `Unknown route "${String(route)}".` };
+  if (route === "po_cabp" && input?.childPughC) return { ok: false, error: "Lefamulin PO is not recommended in Child-Pugh C; use 150 mg IV q24h." };
   const perDay = route === "iv_cabp" && input?.childPughC ? 1 : 2;
   const units = d * perDay;
   const unitLabel = route === "iv_cabp" ? "150 mg vials" : "600 mg tablets";

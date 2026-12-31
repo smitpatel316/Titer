@@ -10,7 +10,7 @@ export function parseSteinhausText(raw: string): Result<{ groupA: number[]; grou
   const b = lines[1].split(/[\s,;]+/).filter(Boolean).map(Number);
   if (a.length < 2 || a.length !== b.length) return { ok: false, error: "Both lines must have equal length >= 2." };
   if ([...a, ...b].some((v) => !Number.isFinite(v) || v < 0)) return { ok: false, error: "All values must be finite and >= 0." };
-  if (a.reduce((s, v) => s + v, 0) + b.reduce((s, v) => s + v, 0) <= 0) return { ok: false, error: "Combined sum must be positive." };
+  if (a.every((v) => v === 0) && b.every((v) => v === 0)) return { ok: false, error: "Combined sum must be positive." };
   return { ok: true, groupA: a, groupB: b };
 }
 
@@ -22,10 +22,13 @@ export function computeSteinhausSim(input: { groupA: number[]; groupB: number[] 
     return { ok: false, error: "Provide two equal-length abundance vectors (length >= 2)." };
   }
   if ([...a, ...b].some((v) => !Number.isFinite(v) || v < 0)) return { ok: false, error: "All values must be finite and >= 0." };
-  const sumTotal = a.reduce((s, v) => s + v, 0) + b.reduce((s, v) => s + v, 0);
-  if (sumTotal <= 0) return { ok: false, error: "Combined sum must be positive." };
+  const scale = Math.max(a.reduce((m, v) => Math.max(m, v), 0), b.reduce((m, v) => Math.max(m, v), 0));
+  if (scale <= 0) return { ok: false, error: "Combined sum must be positive." };
+  const div = scale > 1e100 ? scale : 1;
+  const as = a.map((v) => v / div); const bs = b.map((v) => v / div);
+  const sumTotal = as.reduce((s, v) => s + v, 0) + bs.reduce((s, v) => s + v, 0);
   let sumMin = 0;
-  for (let i = 0; i < a.length; i++) sumMin += Math.min(a[i], b[i]);
+  for (let i = 0; i < a.length; i++) sumMin += Math.min(as[i], bs[i]);
   const similarity = (2 * sumMin) / sumTotal;
   const dissimilarity = 1 - similarity;
   return finiteOk({
@@ -35,7 +38,7 @@ export function computeSteinhausSim(input: { groupA: number[]; groupB: number[] 
       rows: [
         ["Similarity S", similarity.toFixed(4), "2*sum(min) / (sum A + sum B)"],
         ["Dissimilarity (1-S)", dissimilarity.toFixed(4), "Bray-Curtis equivalent"],
-        ["Shared sum(min)", sumMin.toFixed(3), `${a.length} taxa`],
+        ["Shared sum(min)", sumMin.toFixed(3), div > 1 ? `${a.length} taxa (scaled by max)` : `${a.length} taxa`],
       ],
     },
   });

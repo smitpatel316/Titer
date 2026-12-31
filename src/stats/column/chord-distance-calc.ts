@@ -22,11 +22,12 @@ export function computeChordDistance(input: { groupA: number[]; groupB: number[]
     return { ok: false, error: "Provide two equal-length vectors (length >= 2)." };
   }
   if ([...a, ...b].some((v) => !Number.isFinite(v) || v < 0)) return { ok: false, error: "All values must be finite and >= 0." };
-  const normOf = (v: number[]) => { const mx = v.reduce((m, x) => Math.max(m, x), 0); return mx === 0 ? 0 : mx * Math.sqrt(v.reduce((s, x) => s + (x / mx) ** 2, 0)); };
-  const normA = normOf(a); const normB = normOf(b);
-  if (normA <= 0 || normB <= 0) return { ok: false, error: "Both vectors must be non-zero." };
+  const scaleA = a.reduce((m, v) => Math.max(m, v), 0); const scaleB = b.reduce((m, v) => Math.max(m, v), 0);
+  if (scaleA <= 0 || scaleB <= 0) return { ok: false, error: "Both vectors must be non-zero." };
+  const as = a.map((v) => v / scaleA); const bs = b.map((v) => v / scaleB);
+  const normA = as.reduce((h, v) => Math.hypot(h, v), 0); const normB = bs.reduce((h, v) => Math.hypot(h, v), 0);
   let dot = 0;
-  for (let i = 0; i < a.length; i++) dot += (a[i] / normA) * (b[i] / normB);
+  for (let i = 0; i < a.length; i++) dot += (as[i] / normA) * (bs[i] / normB);
   const cosineSim = Math.max(0, Math.min(1, dot));
   const chordDist = Math.sqrt(Math.max(0, 2 * (1 - cosineSim)));
   return finiteOk({
