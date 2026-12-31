@@ -1,7 +1,7 @@
 // Sweep199 pins (UNRUN at lane time; drain runs FAIL-on-base/PASS):
 // honest-overflow for Phi chi2 / SS3 ratio, raw (unscaled) exported
 // sums for Ruzicka/Steinhaus, Lennon denom null past finite range,
-// Hamann/Phi/SS3 panels render >1.8e308 instead of blank/crash.
+// Hamann/Phi/SS3 panels render >1.79e308 instead of blank/crash.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { computePhiBinary } from "../../src/stats/column/phi-binary-corr";
@@ -20,7 +20,7 @@ check("phi valid when chi2 overflows: chiSquare null, phi ~1", () => {
   assert.ok(Math.abs(r.phi - 1) < 1e-12);
   assert.equal(r.chiSquare, null);
   assert.equal(r.n, null);
-  assert.ok(JSON.stringify(r.tableData).includes(">1.8e308"));
+  assert.ok(JSON.stringify(r.tableData).includes(">1.79e308"));
 });
 
 check("phi normal chi2 unchanged", () => {
@@ -66,15 +66,16 @@ check("lennon denom null on overflow, betaSim exact", () => {
   assert.ok(r.ok, JSON.stringify(r));
   assert.equal(r.denom, null);
   assert.ok(Math.abs(r.betaSim - 0.5) < 1e-12);
-  assert.ok(JSON.stringify(r.tableData).includes(">1.8e308"));
+  assert.ok(JSON.stringify(r.tableData).includes(">1.79e308"));
   const small = computeLennonBetaSim({ aShared: 10, bUnique: 5, cUnique: 3 });
   assert.ok(small.ok && small.denom === 13);
 });
 
-check("panels render >1.8e308 for null fields", () => {
+check("panels render >1.79e308 for null fields", () => {
   for (const f of ["hamann-sim-calc-panel", "phi-binary-corr-panel", "sokal-sneath3-sim-panel"]) {
     const src = readFileSync(`src/components/${f}.tsx`, "utf8");
-    assert.ok(src.includes('">1.8e308"'), `${f} missing overflow label`);
+    assert.ok(src.includes('">1.79e308"'), `${f} missing overflow label`);
+    assert.ok(!src.includes('">1.8e308"'), `${f} false overflow bound (>1.8e308 exceeds max finite ~1.797e308)`);
   }
   const hamann = readFileSync("src/components/hamann-sim-calc-panel.tsx", "utf8");
   assert.ok(!hamann.includes("N={result.n}"), "hamann panel still renders blank N on null");

@@ -41,7 +41,7 @@ export function computeSokalSneath3(input: { a: number; b: number; c: number; d:
     tableData: {
       columns: ["Sokal-Sneath-3 Metric", "Value", "Notes"],
       rows: [
-        ["Match/mismatch ratio (SS3)", ss3Ratio === null ? ">1.8e308" : ss3Ratio.toFixed(4), "(a + d) / (b + c)"],
+        ["Match/mismatch ratio (SS3)", ss3Ratio === null ? ">1.79e308" : ss3Ratio.toFixed(4), "(a + d) / (b + c)"],
         ["log2 match odds", log2MatchRatio === null ? "undefined (no matches)" : log2MatchRatio.toFixed(4), "log2((a+d)/(b+c))"],
         ["2x2 Counts (a,b,c,d)", `${a}, ${b}, ${c}, ${d}`, Number.isFinite(matches) && Number.isFinite(mismatches) ? `Matches=${matches}, Mismatches=${mismatches}` : "Match/mismatch sums exceed finite range (scaled counts used)"],
       ],

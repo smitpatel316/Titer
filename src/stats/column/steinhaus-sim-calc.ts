@@ -42,7 +42,7 @@ export function computeSteinhausSim(input: { groupA: number[]; groupB: number[] 
       rows: [
         ["Similarity S", similarity.toFixed(4), "2*sum(min) / (sum A + sum B)"],
         ["Dissimilarity (1-S)", dissimilarity.toFixed(4), "Bray-Curtis equivalent"],
-        ["Shared sum(min)", sumMin === null ? ">1.8e308" : sumMin.toFixed(3), `${a.length} taxa`],
+        ["Shared sum(min)", sumMin === null ? ">1.79e308" : sumMin.toFixed(3), `${a.length} taxa`],
       ],
     },
   });

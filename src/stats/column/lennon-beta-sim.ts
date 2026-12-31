@@ -37,7 +37,7 @@ export function computeLennonBetaSim(input: { aShared: number; bUnique: number; 
       rows: [
         ["beta_sim", betaSim.toFixed(4), "min(b, c) / (a + min(b, c))"],
         ["min(b, c)", String(minUnique), `b=${b}, c=${c}`],
-        ["Denominator", denom === null ? ">1.8e308" : String(denom), `shared a=${a}`],
+        ["Denominator", denom === null ? ">1.79e308" : String(denom), `shared a=${a}`],
       ],
     },
   });

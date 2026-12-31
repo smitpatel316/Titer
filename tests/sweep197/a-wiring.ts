@@ -31,9 +31,9 @@ function check(name: string, fn: () => void) {
 const src = (rel: string) =>
   readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 
-check("registry is 856 unique tools (840 shipped + Batch 219 adds 16); What's New 2.51.0 grows to 856, history stays shipped", () => {
-  assert.equal(WORKBENCH_TOOLS.length, 856);
-  assert.equal(new Set(WORKBENCH_TOOLS.map((t) => t.id)).size, 856);
+check("registry is 872 unique tools (856 shipped + Batch 220 adds 16); What's New 2.51.0 grows to 856, history stays shipped", () => {
+  assert.equal(WORKBENCH_TOOLS.length, 872);
+  assert.equal(new Set(WORKBENCH_TOOLS.map((t) => t.id)).size, 872);
   assert.ok(WHAT_S_NEW[0].title.includes("grows to 856 tools"), WHAT_S_NEW[0].title);
   assert.ok(WHAT_S_NEW[0].items[0].includes("hub of 856 tools adds 16"));
   assert.ok(WHAT_S_NEW[1].title.includes("840 tools"), WHAT_S_NEW[1].title);
