@@ -32,12 +32,14 @@ function check(name: string, fn: () => void) {
 const H = 1e308;
 const near = (x: number, y: number) => Math.abs(x - y) < 1e-12;
 
-check("amikacin TDM peak target is schedule-aware (daily 20-30, TIW 35-45)", () => {
-  const daily = computeAmkTdmGate({ peakUgMl: 28, troughUgMl: 1.5, schedule: "daily" });
+check("amikacin TDM peak target is schedule-aware (daily 35-45, TIW 65-80, ATS/ERS/ESCMID/IDSA)", () => {
+  const daily = computeAmkTdmGate({ peakUgMl: 40, troughUgMl: 1.5, schedule: "daily" });
   assert.ok(daily.ok && daily.status.startsWith("TARGET"));
-  const tiwLow = computeAmkTdmGate({ peakUgMl: 28, troughUgMl: 1.5, schedule: "tiw" });
+  const tiwLow = computeAmkTdmGate({ peakUgMl: 40, troughUgMl: 1.5, schedule: "tiw" });
   assert.ok(tiwLow.ok && tiwLow.status.startsWith("SUBTHERAPEUTIC"));
-  const tiwHigh = computeAmkTdmGate({ peakUgMl: 60, troughUgMl: 1.5, schedule: "tiw" });
+  const tiwTarget = computeAmkTdmGate({ peakUgMl: 70, troughUgMl: 1.5, schedule: "tiw" });
+  assert.ok(tiwTarget.ok && tiwTarget.status.startsWith("TARGET"));
+  const tiwHigh = computeAmkTdmGate({ peakUgMl: 90, troughUgMl: 1.5, schedule: "tiw" });
   assert.ok(tiwHigh.ok && tiwHigh.status.startsWith("HIGH PEAK"));
   const hold = computeAmkTdmGate({ peakUgMl: 42, troughUgMl: 8, schedule: "tiw" });
   assert.ok(hold.ok && hold.status.startsWith("HOLD"));

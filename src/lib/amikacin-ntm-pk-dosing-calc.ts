@@ -16,15 +16,15 @@ export function computeAmkNtmDose(input: { weightKg?: number; schedule?: string 
 }
 
 export function computeAmkTdmGate(input: { peakUgMl?: number; troughUgMl?: number; schedule?: string }): Result<{ peakUgMl: number; troughUgMl: number; schedule: string; status: string; tableData: TableData }> {
-  const pk = input?.peakUgMl ?? 42;
+  const pk = input?.peakUgMl ?? 70;
   const tr = input?.troughUgMl ?? 1.5;
   const sched = input?.schedule ?? "tiw";
   if (!Number.isFinite(pk) || pk < 0 || pk > 150) return { ok: false, error: "Peak must be finite in [0, 150] µg/mL." };
   if (!Number.isFinite(tr) || tr < 0 || tr > 40) return { ok: false, error: "Trough must be finite in [0, 40] µg/mL." };
   if (sched !== "daily" && sched !== "tiw") return { ok: false, error: "Unknown schedule: must be 'daily' or 'tiw'." };
-  // Peak target is schedule-dependent: 20-30 µg/mL daily, 35-45 µg/mL TIW.
-  const peakLo = sched === "daily" ? 20 : 35;
-  const peakHi = sched === "daily" ? 30 : 45;
+  // ATS/ERS/ESCMID/IDSA NTM guideline peak targets: 35-45 µg/mL daily, 65-80 µg/mL intermittent (TIW).
+  const peakLo = sched === "daily" ? 35 : 65;
+  const peakHi = sched === "daily" ? 45 : 80;
   const status = tr >= 5 ? "HOLD (trough >= 5 µg/mL — nephro/ototoxicity risk)" : pk < peakLo ? `SUBTHERAPEUTIC (peak < ${peakLo} µg/mL for ${sched})` : pk > peakHi ? `HIGH PEAK (> ${peakHi} µg/mL for ${sched} — reduce dose)` : `TARGET (peak ${peakLo}-${peakHi} µg/mL for ${sched} & safe trough < 5)`;
   return finiteOk({ ok: true, peakUgMl: pk, troughUgMl: tr, schedule: sched, status, tableData: { columns: ["Amikacin NTM TDM Gate", "Value"], rows: [["Schedule", sched], ["Peak (µg/mL)", `${pk}`], ["Trough (µg/mL)", `${tr}`], ["Status", status]] } });
 }
