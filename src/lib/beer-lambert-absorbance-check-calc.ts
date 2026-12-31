@@ -15,6 +15,8 @@ export function computeBlaConc(input: { absorbance?: number, molarAbsorptivity?:
   const absorbance = input?.absorbance ?? 0.5, molarAbsorptivity = input?.molarAbsorptivity ?? 10000, pathLengthCm = input?.pathLengthCm ?? 1;
   if (!Number.isFinite(absorbance) || absorbance < 0 || absorbance > 1000000 || !Number.isFinite(molarAbsorptivity) || molarAbsorptivity <= 0 || molarAbsorptivity > 1000000000 || !Number.isFinite(pathLengthCm) || pathLengthCm <= 0 || pathLengthCm > 1000)
     return { ok: false, error: "Require absorbance in [0, 1000000], molarAbsorptivity in (0, 1000000000], pathLengthCm in (0, 1000]." };
-  const concentrationM = absorbance / (molarAbsorptivity * pathLengthCm);
+  // Sequential division: eps*path can underflow to 0 and reject a
+  // representable concentration (abs 1e-300, eps/path 1e-200 -> 1e100 M).
+  const concentrationM = (absorbance / molarAbsorptivity) / pathLengthCm;
   return finiteOk({ ok: true, concentrationM, tableData: { columns: ["Concentration", "Value"], rows: [["Concentration (M)", concentrationM.toExponential(3)]] } });
 }

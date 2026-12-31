@@ -6,9 +6,11 @@ export function parseStrictFinite(raw: string): number | null { const s = raw.tr
 
 export function computeCsnCorrected(input: { measuredSodiumMeqL?: number, glucoseMgDl?: number }): Result<{ correctedSodiumMeqL: number; tableData: TableData }> {
   const measuredSodiumMeqL = input?.measuredSodiumMeqL ?? 130, glucoseMgDl = input?.glucoseMgDl ?? 400;
-  if (!Number.isFinite(measuredSodiumMeqL) || measuredSodiumMeqL < 0 || measuredSodiumMeqL > 300 || !Number.isFinite(glucoseMgDl) || glucoseMgDl < 100 || glucoseMgDl > 100000)
-    return { ok: false, error: "Require measuredSodiumMeqL in [0, 300], glucoseMgDl in [100, 100000]." };
-  const correctedSodiumMeqL = measuredSodiumMeqL + 1.6 * ((glucoseMgDl - 100) / 100);
+  if (!Number.isFinite(measuredSodiumMeqL) || measuredSodiumMeqL < 0 || measuredSodiumMeqL > 300 || !Number.isFinite(glucoseMgDl) || glucoseMgDl < 0 || glucoseMgDl > 100000)
+    return { ok: false, error: "Require measuredSodiumMeqL in [0, 300], glucoseMgDl in [0, 100000]." };
+  // Correction applies only above 100 mg/dL; normal/low glucose
+  // leaves measured sodium unchanged instead of erroring.
+  const correctedSodiumMeqL = measuredSodiumMeqL + 1.6 * (Math.max(0, glucoseMgDl - 100) / 100);
   return finiteOk({ ok: true, correctedSodiumMeqL, tableData: { columns: ["Corrected Sodium", "Value"], rows: [["Corrected sodium (mEq/L)", correctedSodiumMeqL.toFixed(2)]] } });
 }
 export function computeCsnGlucose(input: { correctedSodiumMeqL?: number, measuredSodiumMeqL?: number }): Result<{ glucoseMgDl: number; tableData: TableData }> {
