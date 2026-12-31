@@ -1004,7 +1004,7 @@
     "test:sokal-sneath3-sim": "node --import tsx tests/sokal-sneath3-sim.ts",
     "test:start-seq-tss-qc-calc": "node --import tsx tests/start-seq-tss-qc-calc.ts",
     "test:imipenem-ntm-pk-dosing-calc": "node --import tsx tests/imipenem-ntm-pk-dosing-calc.ts",
-    "test:sweep197": "node --import tsx tests/sweep197/audit-fixes.ts",
+    "test:sweep197": "node --import tsx tests/sweep197/audit-fixes.ts && node --import tsx tests/sweep197/a-wiring.ts && node --import tsx tests/sweep197/b191-197.ts && node --import tsx tests/sweep197/c198-204.ts && node --import tsx tests/sweep197/d205-211.ts && node --import tsx tests/sweep197/e212-217.ts",
     "test:sweep198": "node --import tsx tests/sweep198/audit-fixes.ts"
   },
   "dependencies": {
