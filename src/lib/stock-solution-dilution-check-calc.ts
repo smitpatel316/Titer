@@ -9,14 +9,16 @@ export function computeStkVolume(input: { stockConc?: number; targetConc?: numbe
   const stockConc = input?.stockConc ?? 100, targetConc = input?.targetConc ?? 10, targetVolumeMl = input?.targetVolumeMl ?? 50;
   if (!concOk(stockConc) || !concOk(targetConc) || targetConc > stockConc || !Number.isFinite(targetVolumeMl) || targetVolumeMl <= 0 || targetVolumeMl > 1e6)
     return { ok: false, error: "Require concentrations in (0, 1e12] with target <= stock, targetVolumeMl in (0, 1e6]." };
-  const stockVolumeMl = (targetConc * targetVolumeMl) / stockConc;
+  // Ratio first: target<=stock so the ratio is <=1 and the volume
+  // is representable even when target*volume overflows.
+  const stockVolumeMl = (targetConc / stockConc) * targetVolumeMl;
   const diluentMl = targetVolumeMl - stockVolumeMl;
-  return finiteOk({ ok: true, stockVolumeMl, diluentMl, tableData: { columns: ["Stock Solution Dilution", "Value"], rows: [["Stock volume (mL)", stockVolumeMl.toFixed(3)], ["Diluent (mL)", diluentMl.toFixed(3)]] } });
+  return finiteOk({ ok: true, stockVolumeMl, diluentMl, tableData: { columns: ["Stock Solution Dilution", "Value"], rows: [["Stock volume (mL)", String(Number(stockVolumeMl.toPrecision(6)))], ["Diluent (mL)", String(Number(diluentMl.toPrecision(6)))]] } });
 }
 export function computeStkFactor(input: { stockConc?: number; targetConc?: number }): Result<{ dilutionFactor: number; tableData: TableData }> {
   const stockConc = input?.stockConc ?? 100, targetConc = input?.targetConc ?? 10;
   if (!concOk(stockConc) || !concOk(targetConc) || targetConc > stockConc)
     return { ok: false, error: "Require concentrations in (0, 1e12] with target <= stock." };
   const dilutionFactor = stockConc / targetConc;
-  return finiteOk({ ok: true, dilutionFactor, tableData: { columns: ["Dilution Factor", "Value"], rows: [["Dilution factor (x)", dilutionFactor.toFixed(3)]] } });
+  return finiteOk({ ok: true, dilutionFactor, tableData: { columns: ["Dilution Factor", "Value"], rows: [["Dilution factor (x)", String(Number(dilutionFactor.toPrecision(6)))]] } });
 }

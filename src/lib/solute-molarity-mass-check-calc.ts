@@ -11,12 +11,14 @@ export function computeSmmMass(input: { molarityMolL?: number; molecularWeight?:
   if (!Number.isFinite(molarityMolL) || molarityMolL < 0 || molarityMolL > 1e6 || !mwOk(molecularWeight) || !volOk(volumeL))
     return { ok: false, error: "Require molarityMolL in [0, 1e6], molecularWeight in (0, 1e7], volumeL in (0, 1e6]." };
   const massG = molarityMolL * molecularWeight * volumeL;
-  return finiteOk({ ok: true, massG, tableData: { columns: ["Solute Molarity & Mass", "Value"], rows: [["Mass to weigh (g)", massG.toFixed(4)]] } });
+  return finiteOk({ ok: true, massG, tableData: { columns: ["Solute Molarity & Mass", "Value"], rows: [["Mass to weigh (g)", String(Number(massG.toPrecision(6)))]] } });
 }
 export function computeSmmMolarity(input: { massG?: number; molecularWeight?: number; volumeL?: number }): Result<{ molarityMolL: number; tableData: TableData }> {
   const massG = input?.massG ?? 5.844, molecularWeight = input?.molecularWeight ?? 58.44, volumeL = input?.volumeL ?? 1;
   if (!Number.isFinite(massG) || massG < 0 || massG > 1e12 || !mwOk(molecularWeight) || !volOk(volumeL))
     return { ok: false, error: "Require massG in [0, 1e12], molecularWeight in (0, 1e7], volumeL in (0, 1e6]." };
-  const molarityMolL = massG / (molecularWeight * volumeL);
-  return finiteOk({ ok: true, molarityMolL, tableData: { columns: ["Molarity", "Value"], rows: [["Molarity (mol/L)", molarityMolL.toFixed(5)]] } });
+  // Divide sequentially: mw*volume can underflow to 0 for tiny
+  // inputs whose molarity is representable.
+  const molarityMolL = (massG / molecularWeight) / volumeL;
+  return finiteOk({ ok: true, molarityMolL, tableData: { columns: ["Molarity", "Value"], rows: [["Molarity (mol/L)", String(Number(molarityMolL.toPrecision(6)))]] } });
 }
