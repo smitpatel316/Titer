@@ -746,6 +746,22 @@ import { StandardErrorMeanCheckDialog } from "./standard-error-mean-check-dialog
 import { PercentErrorCheckDialog } from "./percent-error-check-dialog";
 import { WeightedMeanCheckDialog } from "./weighted-mean-check-dialog";
 import { LinearInterpolationCheckDialog } from "./linear-interpolation-check-dialog";
+import { CellSeedingDensityCheckDialog } from "./cell-seeding-density-check-dialog";
+import { DnaAmountPmolCheckDialog } from "./dna-amount-pmol-check-dialog";
+import { GelAgaroseMassCheckDialog } from "./gel-agarose-mass-check-dialog";
+import { AntibioticStockVolumeCheckDialog } from "./antibiotic-stock-volume-check-dialog";
+import { FreeDrugConcentrationCheckDialog } from "./free-drug-concentration-check-dialog";
+import { ReceptorOccupancyCheckDialog } from "./receptor-occupancy-check-dialog";
+import { SteadyStateConcentrationCheckDialog } from "./steady-state-concentration-check-dialog";
+import { PercentInhibitionCheckDialog } from "./percent-inhibition-check-dialog";
+import { BunCreatinineRatioCheckDialog } from "./bun-creatinine-ratio-check-dialog";
+import { UrineOutputRateCheckDialog } from "./urine-output-rate-check-dialog";
+import { ShockIndexCheckDialog } from "./shock-index-check-dialog";
+import { WeightChangePercentCheckDialog } from "./weight-change-percent-check-dialog";
+import { GeometricMeanCheckDialog } from "./geometric-mean-check-dialog";
+import { HarmonicMeanCheckDialog } from "./harmonic-mean-check-dialog";
+import { RootMeanSquareCheckDialog } from "./root-mean-square-check-dialog";
+import { CoefficientDeterminationCheckDialog } from "./coefficient-determination-check-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -4108,6 +4124,86 @@ export function LabWorkbenchDialog({
         open={openDialogId === "linear-interpolation-check"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Linear Interpolation")}
+      />
+      <CellSeedingDensityCheckDialog
+        open={openDialogId === "cell-seeding-density-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cell Seeding Density")}
+      />
+      <DnaAmountPmolCheckDialog
+        open={openDialogId === "dna-amount-pmol-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DNA Amount (pmol)")}
+      />
+      <GelAgaroseMassCheckDialog
+        open={openDialogId === "gel-agarose-mass-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Agarose Gel Mass")}
+      />
+      <AntibioticStockVolumeCheckDialog
+        open={openDialogId === "antibiotic-stock-volume-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Antibiotic Stock Volume")}
+      />
+      <FreeDrugConcentrationCheckDialog
+        open={openDialogId === "free-drug-concentration-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Free Drug Concentration")}
+      />
+      <ReceptorOccupancyCheckDialog
+        open={openDialogId === "receptor-occupancy-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Receptor Occupancy")}
+      />
+      <SteadyStateConcentrationCheckDialog
+        open={openDialogId === "steady-state-concentration-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Steady-State Concentration")}
+      />
+      <PercentInhibitionCheckDialog
+        open={openDialogId === "percent-inhibition-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Percent Inhibition")}
+      />
+      <BunCreatinineRatioCheckDialog
+        open={openDialogId === "bun-creatinine-ratio-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("BUN/Creatinine Ratio")}
+      />
+      <UrineOutputRateCheckDialog
+        open={openDialogId === "urine-output-rate-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Urine Output Rate")}
+      />
+      <ShockIndexCheckDialog
+        open={openDialogId === "shock-index-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Shock Index")}
+      />
+      <WeightChangePercentCheckDialog
+        open={openDialogId === "weight-change-percent-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Weight Change (%)")}
+      />
+      <GeometricMeanCheckDialog
+        open={openDialogId === "geometric-mean-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Geometric Mean (Two Values)")}
+      />
+      <HarmonicMeanCheckDialog
+        open={openDialogId === "harmonic-mean-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Harmonic Mean (Two Values)")}
+      />
+      <RootMeanSquareCheckDialog
+        open={openDialogId === "root-mean-square-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Root Mean Square (Two Values)")}
+      />
+      <CoefficientDeterminationCheckDialog
+        open={openDialogId === "coefficient-determination-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Coefficient of Determination (R2)")}
       />
     </>
   );

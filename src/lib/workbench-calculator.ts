@@ -906,6 +906,22 @@ import { computeSemSem, computeSemSd } from "./standard-error-mean-check-calc";
 import { computePerError, computePerTrue } from "./percent-error-check-calc";
 import { computeWmeMean, computeWmeValue2 } from "./weighted-mean-check-calc";
 import { computeLinY, computeLinX } from "./linear-interpolation-check-calc";
+import { computeCsdCells, computeCsdDensity } from "./cell-seeding-density-check-calc";
+import { computeDapPmol, computeDapNg } from "./dna-amount-pmol-check-calc";
+import { computeGamMass, computeGamPercent } from "./gel-agarose-mass-check-calc";
+import { computeAsvVolume, computeAsvConc } from "./antibiotic-stock-volume-check-calc";
+import { computeFdcFree, computeFdcTotal } from "./free-drug-concentration-check-calc";
+import { computeRcpOcc, computeRcpLigand } from "./receptor-occupancy-check-calc";
+import { computeSscCss, computeSscRate } from "./steady-state-concentration-check-calc";
+import { computePihPercent, computePihTreated } from "./percent-inhibition-check-calc";
+import { computeBcrRatio, computeBcrBun } from "./bun-creatinine-ratio-check-calc";
+import { computeUorRate, computeUorVolume } from "./urine-output-rate-check-calc";
+import { computeShiIndex, computeShiHr } from "./shock-index-check-calc";
+import { computeWcpPercent, computeWcpFinal } from "./weight-change-percent-check-calc";
+import { computeGmeMean, computeGmeValue2 } from "./geometric-mean-check-calc";
+import { computeHmeMean, computeHmeValue2 } from "./harmonic-mean-check-calc";
+import { computeRmsValue, computeRmsValue2 } from "./root-mean-square-check-calc";
+import { computeCodR2, computeCodR } from "./coefficient-determination-check-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2892,6 +2908,22 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "percent-error-check": { mode: "per-error", experimentalValue: 95, trueValue: 100 },
   "weighted-mean-check": { mode: "wme-mean", value1: 80, weight1: 2, value2: 90, weight2: 3 },
   "linear-interpolation-check": { mode: "lin-y", x1: 0, y1: 10, x2: 10, y2: 30, x: 5 },
+  "cell-seeding-density-check": { mode: "csd-cells", densityCellsPerCm2: 20000, areaCm2: 9.6 },
+  "dna-amount-pmol-check": { mode: "dap-pmol", massNg: 100, lengthBp: 1000 },
+  "gel-agarose-mass-check": { mode: "gam-mass", percentWv: 1, volumeMl: 100 },
+  "antibiotic-stock-volume-check": { mode: "asv-volume", targetUgPerMl: 100, finalVolumeMl: 500, stockMgPerMl: 50 },
+  "free-drug-concentration-check": { mode: "fdc-free", totalConcentration: 100, freeFractionPercent: 5 },
+  "receptor-occupancy-check": { mode: "rcp-occ", ligandConcentration: 10, kd: 10 },
+  "steady-state-concentration-check": { mode: "ssc-css", doseRateMgPerHour: 10, clearanceLPerHour: 5 },
+  "percent-inhibition-check": { mode: "pih-percent", controlSignal: 100, treatedSignal: 25 },
+  "bun-creatinine-ratio-check": { mode: "bcr-ratio", bunMgDl: 20, creatinineMgDl: 1 },
+  "urine-output-rate-check": { mode: "uor-rate", urineVolumeMl: 720, weightKg: 60, hours: 12 },
+  "shock-index-check": { mode: "shi-index", heartRateBpm: 90, systolicBpMmHg: 120 },
+  "weight-change-percent-check": { mode: "wcp-percent", initialWeightKg: 80, finalWeightKg: 76 },
+  "geometric-mean-check": { mode: "gme-mean", value1: 4, value2: 9 },
+  "harmonic-mean-check": { mode: "hme-mean", value1: 4, value2: 12 },
+  "root-mean-square-check": { mode: "rms-value", value1: 3, value2: 4 },
+  "coefficient-determination-check": { mode: "cod-r2", correlationR: 0.8 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -5985,6 +6017,86 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         const mode = modeOf(input, ["lin-y", "lin-x"], "lin-y");
         if (mode === "lin-x") return computeLinX(input as never);
         return computeLinY(input as never);
+      }
+      case "cell-seeding-density-check": {
+        const mode = modeOf(input, ["csd-cells", "csd-density"], "csd-cells");
+        if (mode === "csd-density") return computeCsdDensity(input as never);
+        return computeCsdCells(input as never);
+      }
+      case "dna-amount-pmol-check": {
+        const mode = modeOf(input, ["dap-pmol", "dap-ng"], "dap-pmol");
+        if (mode === "dap-ng") return computeDapNg(input as never);
+        return computeDapPmol(input as never);
+      }
+      case "gel-agarose-mass-check": {
+        const mode = modeOf(input, ["gam-mass", "gam-percent"], "gam-mass");
+        if (mode === "gam-percent") return computeGamPercent(input as never);
+        return computeGamMass(input as never);
+      }
+      case "antibiotic-stock-volume-check": {
+        const mode = modeOf(input, ["asv-volume", "asv-conc"], "asv-volume");
+        if (mode === "asv-conc") return computeAsvConc(input as never);
+        return computeAsvVolume(input as never);
+      }
+      case "free-drug-concentration-check": {
+        const mode = modeOf(input, ["fdc-free", "fdc-total"], "fdc-free");
+        if (mode === "fdc-total") return computeFdcTotal(input as never);
+        return computeFdcFree(input as never);
+      }
+      case "receptor-occupancy-check": {
+        const mode = modeOf(input, ["rcp-occ", "rcp-ligand"], "rcp-occ");
+        if (mode === "rcp-ligand") return computeRcpLigand(input as never);
+        return computeRcpOcc(input as never);
+      }
+      case "steady-state-concentration-check": {
+        const mode = modeOf(input, ["ssc-css", "ssc-rate"], "ssc-css");
+        if (mode === "ssc-rate") return computeSscRate(input as never);
+        return computeSscCss(input as never);
+      }
+      case "percent-inhibition-check": {
+        const mode = modeOf(input, ["pih-percent", "pih-treated"], "pih-percent");
+        if (mode === "pih-treated") return computePihTreated(input as never);
+        return computePihPercent(input as never);
+      }
+      case "bun-creatinine-ratio-check": {
+        const mode = modeOf(input, ["bcr-ratio", "bcr-bun"], "bcr-ratio");
+        if (mode === "bcr-bun") return computeBcrBun(input as never);
+        return computeBcrRatio(input as never);
+      }
+      case "urine-output-rate-check": {
+        const mode = modeOf(input, ["uor-rate", "uor-volume"], "uor-rate");
+        if (mode === "uor-volume") return computeUorVolume(input as never);
+        return computeUorRate(input as never);
+      }
+      case "shock-index-check": {
+        const mode = modeOf(input, ["shi-index", "shi-hr"], "shi-index");
+        if (mode === "shi-hr") return computeShiHr(input as never);
+        return computeShiIndex(input as never);
+      }
+      case "weight-change-percent-check": {
+        const mode = modeOf(input, ["wcp-percent", "wcp-final"], "wcp-percent");
+        if (mode === "wcp-final") return computeWcpFinal(input as never);
+        return computeWcpPercent(input as never);
+      }
+      case "geometric-mean-check": {
+        const mode = modeOf(input, ["gme-mean", "gme-value2"], "gme-mean");
+        if (mode === "gme-value2") return computeGmeValue2(input as never);
+        return computeGmeMean(input as never);
+      }
+      case "harmonic-mean-check": {
+        const mode = modeOf(input, ["hme-mean", "hme-value2"], "hme-mean");
+        if (mode === "hme-value2") return computeHmeValue2(input as never);
+        return computeHmeMean(input as never);
+      }
+      case "root-mean-square-check": {
+        const mode = modeOf(input, ["rms-value", "rms-value2"], "rms-value");
+        if (mode === "rms-value2") return computeRmsValue2(input as never);
+        return computeRmsValue(input as never);
+      }
+      case "coefficient-determination-check": {
+        const mode = modeOf(input, ["cod-r2", "cod-r"], "cod-r2");
+        if (mode === "cod-r") return computeCodR(input as never);
+        return computeCodR2(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
