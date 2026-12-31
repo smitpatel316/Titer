@@ -9,12 +9,12 @@ export function computeCrcRcf(input: { radiusCm?: number, rpm?: number }): Resul
   if (!Number.isFinite(radiusCm) || radiusCm <= 0 || radiusCm > 1000 || !Number.isFinite(rpm) || rpm < 0 || rpm > 1000000)
     return { ok: false, error: "Require radiusCm in (0, 1000], rpm in [0, 1000000]." };
   const rcfG = 1.118e-5 * radiusCm * rpm * rpm;
-  return finiteOk({ ok: true, rcfG, tableData: { columns: ["RCF from RPM", "Value"], rows: [["RCF (\u00d7g)", rcfG.toFixed(1)]] } });
+  return finiteOk({ ok: true, rcfG, tableData: { columns: ["RCF from RPM", "Value"], rows: [["RCF (\u00d7g)", String(Number(rcfG.toPrecision(6)))]] } });
 }
 export function computeCrcRpm(input: { targetRcfG?: number, radiusCm?: number }): Result<{ rpm: number; tableData: TableData }> {
   const targetRcfG = input?.targetRcfG ?? 1006.2, radiusCm = input?.radiusCm ?? 10;
   if (!Number.isFinite(targetRcfG) || targetRcfG < 0 || targetRcfG > 1000000000 || !Number.isFinite(radiusCm) || radiusCm <= 0 || radiusCm > 1000)
     return { ok: false, error: "Require targetRcfG in [0, 1000000000], radiusCm in (0, 1000]." };
   const rpm = Math.sqrt(targetRcfG / (1.118e-5 * radiusCm));
-  return finiteOk({ ok: true, rpm, tableData: { columns: ["RPM from RCF", "Value"], rows: [["Speed (RPM)", rpm.toFixed(1)]] } });
+  return finiteOk({ ok: true, rpm, tableData: { columns: ["RPM from RCF", "Value"], rows: [["Speed (RPM)", String(Number(rpm.toPrecision(6)))]] } });
 }

@@ -9,7 +9,7 @@ export function computeBlaAbs(input: { molarAbsorptivity?: number, concentration
   if (!Number.isFinite(molarAbsorptivity) || molarAbsorptivity <= 0 || molarAbsorptivity > 1000000000 || !Number.isFinite(concentrationM) || concentrationM < 0 || concentrationM > 1000 || !Number.isFinite(pathLengthCm) || pathLengthCm <= 0 || pathLengthCm > 1000)
     return { ok: false, error: "Require molarAbsorptivity in (0, 1000000000], concentrationM in [0, 1000], pathLengthCm in (0, 1000]." };
   const absorbance = molarAbsorptivity * concentrationM * pathLengthCm;
-  return finiteOk({ ok: true, absorbance, tableData: { columns: ["Absorbance", "Value"], rows: [["Absorbance", absorbance.toFixed(4)]] } });
+  return finiteOk({ ok: true, absorbance, tableData: { columns: ["Absorbance", "Value"], rows: [["Absorbance", String(Number(absorbance.toPrecision(6)))]] } });
 }
 export function computeBlaConc(input: { absorbance?: number, molarAbsorptivity?: number, pathLengthCm?: number }): Result<{ concentrationM: number; tableData: TableData }> {
   const absorbance = input?.absorbance ?? 0.5, molarAbsorptivity = input?.molarAbsorptivity ?? 10000, pathLengthCm = input?.pathLengthCm ?? 1;

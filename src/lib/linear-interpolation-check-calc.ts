@@ -10,7 +10,7 @@ export function computeLinY(input: { x1?: number, y1?: number, x2?: number, y2?:
     return { ok: false, error: "Require x1 in [-1000000000000, 1000000000000], y1 in [-1000000000000, 1000000000000], x2 in [-1000000000000, 1000000000000], y2 in [-1000000000000, 1000000000000], x in [-1000000000000, 1000000000000]." };
   if (x2 === x1) return { ok: false, error: "x1 and x2 must differ for interpolation." };
   const y = y1 + ((x - x1) * (y2 - y1)) / (x2 - x1);
-  return finiteOk({ ok: true, y, tableData: { columns: ["Interpolate y", "Value"], rows: [["Interpolated y", y.toFixed(4)]] } });
+  return finiteOk({ ok: true, y, tableData: { columns: ["Interpolate y", "Value"], rows: [["Interpolated y", String(Number(y.toPrecision(6)))]] } });
 }
 export function computeLinX(input: { x1?: number, y1?: number, x2?: number, y2?: number, y?: number }): Result<{ x: number; tableData: TableData }> {
   const x1 = input?.x1 ?? 0, y1 = input?.y1 ?? 10, x2 = input?.x2 ?? 10, y2 = input?.y2 ?? 30, y = input?.y ?? 20;
@@ -18,5 +18,5 @@ export function computeLinX(input: { x1?: number, y1?: number, x2?: number, y2?:
     return { ok: false, error: "Require x1 in [-1000000000000, 1000000000000], y1 in [-1000000000000, 1000000000000], x2 in [-1000000000000, 1000000000000], y2 in [-1000000000000, 1000000000000], y in [-1000000000000, 1000000000000]." };
   if (y2 === y1) return { ok: false, error: "y1 and y2 must differ to solve for x." };
   const x = x1 + ((y - y1) * (x2 - x1)) / (y2 - y1);
-  return finiteOk({ ok: true, x, tableData: { columns: ["Solve for x", "Value"], rows: [["Solved x", x.toFixed(4)]] } });
+  return finiteOk({ ok: true, x, tableData: { columns: ["Solve for x", "Value"], rows: [["Solved x", String(Number(x.toPrecision(6)))]] } });
 }

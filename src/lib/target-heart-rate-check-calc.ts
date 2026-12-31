@@ -9,7 +9,7 @@ export function computeThrTarget(input: { ageYears?: number, intensityPercent?: 
   if (!Number.isFinite(ageYears) || ageYears < 0 || ageYears > 120 || !Number.isFinite(intensityPercent) || intensityPercent < 0 || intensityPercent > 100)
     return { ok: false, error: "Require ageYears in [0, 120], intensityPercent in [0, 100]." };
   const targetHeartRateBpm = (220 - ageYears) * (intensityPercent / 100);
-  return finiteOk({ ok: true, targetHeartRateBpm, tableData: { columns: ["Target Rate", "Value"], rows: [["Target heart rate (bpm)", targetHeartRateBpm.toFixed(1)]] } });
+  return finiteOk({ ok: true, targetHeartRateBpm, tableData: { columns: ["Target Rate", "Value"], rows: [["Target heart rate (bpm)", String(Number(targetHeartRateBpm.toPrecision(6)))]] } });
 }
 export function computeThrIntensity(input: { ageYears?: number, targetHeartRateBpm?: number }): Result<{ intensityPercent: number; tableData: TableData }> {
   const ageYears = input?.ageYears ?? 40, targetHeartRateBpm = input?.targetHeartRateBpm ?? 126;
@@ -17,5 +17,5 @@ export function computeThrIntensity(input: { ageYears?: number, targetHeartRateB
     return { ok: false, error: "Require ageYears in [0, 120], targetHeartRateBpm in [0, 300]." };
   if (targetHeartRateBpm > 220 - ageYears) return { ok: false, error: "Target heart rate cannot exceed the age-predicted maximum (220 - age)." };
   const intensityPercent = (targetHeartRateBpm / (220 - ageYears)) * 100;
-  return finiteOk({ ok: true, intensityPercent, tableData: { columns: ["Intensity", "Value"], rows: [["Intensity (% of max)", intensityPercent.toFixed(2)]] } });
+  return finiteOk({ ok: true, intensityPercent, tableData: { columns: ["Intensity", "Value"], rows: [["Intensity (% of max)", String(Number(intensityPercent.toPrecision(6)))]] } });
 }

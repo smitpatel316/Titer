@@ -9,12 +9,12 @@ export function computeTitMolarity(input: { titrantMolarity?: number, titrantVol
   if (!Number.isFinite(titrantMolarity) || titrantMolarity < 0 || titrantMolarity > 1000000 || !Number.isFinite(titrantVolumeMl) || titrantVolumeMl < 0 || titrantVolumeMl > 1000000000 || !Number.isFinite(analyteVolumeMl) || analyteVolumeMl <= 0 || analyteVolumeMl > 1000000000)
     return { ok: false, error: "Require titrantMolarity in [0, 1000000], titrantVolumeMl in [0, 1000000000], analyteVolumeMl in (0, 1000000000]." };
   const analyteMolarity = titrantMolarity * (titrantVolumeMl / analyteVolumeMl);
-  return finiteOk({ ok: true, analyteMolarity, tableData: { columns: ["Analyte Molarity", "Value"], rows: [["Analyte molarity (M)", analyteMolarity.toFixed(4)]] } });
+  return finiteOk({ ok: true, analyteMolarity, tableData: { columns: ["Analyte Molarity", "Value"], rows: [["Analyte molarity (M)", String(Number(analyteMolarity.toPrecision(6)))]] } });
 }
 export function computeTitVolume(input: { analyteMolarity?: number, analyteVolumeMl?: number, titrantMolarity?: number }): Result<{ titrantVolumeMl: number; tableData: TableData }> {
   const analyteMolarity = input?.analyteMolarity ?? 0.125, analyteVolumeMl = input?.analyteVolumeMl ?? 20, titrantMolarity = input?.titrantMolarity ?? 0.1;
   if (!Number.isFinite(analyteMolarity) || analyteMolarity < 0 || analyteMolarity > 1000000 || !Number.isFinite(analyteVolumeMl) || analyteVolumeMl < 0 || analyteVolumeMl > 1000000000 || !Number.isFinite(titrantMolarity) || titrantMolarity <= 0 || titrantMolarity > 1000000)
     return { ok: false, error: "Require analyteMolarity in [0, 1000000], analyteVolumeMl in [0, 1000000000], titrantMolarity in (0, 1000000]." };
   const titrantVolumeMl = analyteVolumeMl * (analyteMolarity / titrantMolarity);
-  return finiteOk({ ok: true, titrantVolumeMl, tableData: { columns: ["Titrant Volume", "Value"], rows: [["Titrant volume (mL)", titrantVolumeMl.toFixed(2)]] } });
+  return finiteOk({ ok: true, titrantVolumeMl, tableData: { columns: ["Titrant Volume", "Value"], rows: [["Titrant volume (mL)", String(Number(titrantVolumeMl.toPrecision(6)))]] } });
 }
