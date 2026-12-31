@@ -102,13 +102,12 @@ check("sweep180 C4: strict numeric parsing never drops tokens or coerces blank t
 
 check("sweep180 C1/C19: whats-new and AI-connections counts agree with source", () => {
   const whatsNew = readFileSync("src/lib/whats-new.ts", "utf8");
-  // Sweep 184: the newest entry describes its own release, not the
-  // current main tip — Batches 61-68 landed after 2.32.0 shipped at
-  // 188 tools, and forcing `hub of ${WORKBENCH_TOOLS.length}` here
-  // retro-edited the 2.32.0 entry to claim a 220-tool hub that adds
-  // only 8. Pin title/body agreement and no overclaim instead: the
-  // newest hub count may lag the registry (unreleased batches) but
-  // must never exceed it.
+  // Sweep 198: the newest entry must claim exactly the registry
+  // size. The old `<=` bound (sweep 184) only rejected overclaims,
+  // so the 2.47.0 entry shipped claiming 788 tools while the hub
+  // already held 824 (Batches 209-217 landed on main before the
+  // staging merge). Equality forces a What's New bump whenever
+  // tools land, instead of letting the claim silently lag.
   // Sweep 187: slice to the second entry generically so the bound
   // never needs rolling (or goes stale like sweep182's 2.31.0 did).
   const firstEntry = whatsNew.indexOf('version: "');
@@ -118,7 +117,7 @@ check("sweep180 C1/C19: whats-new and AI-connections counts agree with source", 
   const hubCount = newest.match(/hub of (\d+) tools/);
   assert.ok(titleCount && hubCount, "newest whats-new hub count claim missing");
   assert.equal(Number(hubCount[1]), Number(titleCount[1]), "newest whats-new title/body hub counts disagree");
-  assert.ok(Number(hubCount[1]) <= WORKBENCH_TOOLS.length, "newest whats-new claims more hub tools than the registry has");
+  assert.equal(Number(hubCount[1]), WORKBENCH_TOOLS.length, "newest whats-new hub count must equal the registry size (bump whats-new when tools land)");
   assert.ok(!newest.includes("not yet reachable"));
   const totalMatch = whatsNew.match(/(\d+) MCP tools, (\d+) on by default/);
   assert.ok(totalMatch, "whats-new MCP count claim missing");
