@@ -18,7 +18,7 @@ export function computeYuleQ(input: { a: number; b: number; c: number; d: number
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c, d." };
   }
-  const ad = a * d; const bc = b * c;
+  const mx = Math.max(a, b, c, d) || 1; const ad = (a / mx) * (d / mx); const bc = (b / mx) * (c / mx);
   const denom = ad + bc;
   if (!Number.isFinite(denom) || denom <= 0) {
     return { ok: false, error: "Degenerate 2x2 table (ad + bc = 0)." };

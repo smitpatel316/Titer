@@ -11,7 +11,7 @@ export function parseWilliamsText(raw: string): Result<{ gamma: number; siteAlph
     return { ok: false, error: "Gamma and all site alphas must be positive integers." };
   }
   const [gamma, ...siteAlphas] = vals;
-  const maxA = Math.max(...siteAlphas);
+  const maxA = siteAlphas.reduce((m, a) => Math.max(m, a), 0);
   const sumA = siteAlphas.reduce((s, a) => s + a, 0);
   if (gamma < maxA || gamma > sumA) return { ok: false, error: `Gamma must lie in [${maxA}, ${sumA}].` };
   return { ok: true, gamma, siteAlphas };
@@ -28,7 +28,7 @@ export function computeWilliamsBeta(input: { gamma: number; siteAlphas: number[]
   if (!Array.isArray(siteAlphas) || siteAlphas.length < 2 || siteAlphas.some((a) => !Number.isFinite(a) || !Number.isInteger(a) || a < 1)) {
     return { ok: false, error: "Provide at least 2 positive finite integer site alphas." };
   }
-  const maxAlpha = Math.max(...siteAlphas);
+  const maxAlpha = siteAlphas.reduce((m, a) => Math.max(m, a), 0);
   const sumA = siteAlphas.reduce((s, a) => s + a, 0);
   if (gamma < maxAlpha || gamma > sumA) return { ok: false, error: `Gamma must lie in [${maxAlpha}, ${sumA}].` };
   const betaMinus3 = 1 - maxAlpha / gamma;

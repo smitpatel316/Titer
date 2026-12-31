@@ -27,13 +27,15 @@ export function computePattenEvenness(input: { counts: number[] }): Result<{
   }
   const pos = counts.filter((c) => c > 0);
   const sObs = pos.length;
-  const totalN = pos.reduce((s, c) => s + c, 0);
-  if (sObs < 2 || totalN <= sObs) return { ok: false, error: "Require >=2 positive taxa and total N > S_obs." };
+  const mx = pos.reduce((mm, c) => Math.max(mm, c), 0);
+  const scaledSum = mx === 0 ? 0 : pos.reduce((s, c) => s + c / mx, 0);
+  const logN = mx === 0 ? -Infinity : Math.log(mx) + Math.log(scaledSum);
+  if (sObs < 2 || logN <= Math.log(sObs)) return { ok: false, error: "Require >=2 positive taxa and total N > S_obs." };
   let shannonH = 0;
-  for (const c of pos) { const p = c / totalN; shannonH -= p * Math.log(p); }
+  for (const c of pos) { const p = c / mx / scaledSum; shannonH -= p * Math.log(p); }
   const hMax = Math.log(sObs);
-  const m = totalN - sObs + 1;
-  const hMin = Math.log(totalN) - (m / totalN) * Math.log(m);
+  const mOverN = 1 - (sObs - 1) * Math.exp(-logN);
+  const hMin = logN - mOverN * (logN + Math.log(mOverN));
   if (!Number.isFinite(hMax - hMin) || hMax <= hMin) return { ok: false, error: "Degenerate entropy range (H_max <= H_min)." };
   const redundancyR = Math.max(0, Math.min(1, (hMax - shannonH) / (hMax - hMin)));
   const evenness = 1 - redundancyR;
@@ -43,7 +45,7 @@ export function computePattenEvenness(input: { counts: number[] }): Result<{
       columns: ["Patten Redundancy Metric", "Value", "Notes"],
       rows: [
         ["Redundancy R", redundancyR.toFixed(4), "(H_max - H') / (H_max - H_min)"],
-        ["Evenness (1 - R)", evenness.toFixed(4), `S=${sObs}, N=${totalN}`],
+        ["Evenness (1 - R)", evenness.toFixed(4), `S=${sObs}, logN=${logN.toFixed(3)}`],
         ["H' / H_max / H_min", `${shannonH.toFixed(3)} / ${hMax.toFixed(3)} / ${hMin.toFixed(3)}`, "Natural log nats"],
       ],
     },

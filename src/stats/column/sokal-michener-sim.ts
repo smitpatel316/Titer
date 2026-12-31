@@ -18,10 +18,11 @@ export function computeSokalMichener(input: { a: number; b: number; c: number; d
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c, d." };
   }
-  const n = a + b + c + d;
+  const mx = Math.max(a, b, c, d) || 1; const [sa, sb, sc, sd] = [a / mx, b / mx, c / mx, d / mx];
+  const n = sa + sb + sc + sd;
   if (n <= 0) return { ok: false, error: "Total count a + b + c + d must be > 0." };
-  const smSim = (a + d) / n;
-  const hammingDist = (b + c) / n;
+  const smSim = (sa + sd) / n;
+  const hammingDist = (sb + sc) / n;
   return finiteOk({
     ok: true, smSim, hammingDist,
     tableData: {

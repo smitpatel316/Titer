@@ -22,11 +22,12 @@ export function computePiankaOverlap(input: { groupA: number[]; groupB: number[]
     return { ok: false, error: "Provide two equal-length abundance vectors (length >= 2)." };
   }
   if ([...a, ...b].some((v) => !Number.isFinite(v) || v < 0)) return { ok: false, error: "All values must be finite and >= 0." };
-  const sumA = a.reduce((s, v) => s + v, 0); const sumB = b.reduce((s, v) => s + v, 0);
+  const mxA = a.reduce((m, v) => Math.max(m, v), 0); const mxB = b.reduce((m, v) => Math.max(m, v), 0);
+  const sumA = mxA === 0 ? 0 : a.reduce((s, v) => s + v / mxA, 0); const sumB = mxB === 0 ? 0 : b.reduce((s, v) => s + v / mxB, 0);
   if (sumA <= 0 || sumB <= 0) return { ok: false, error: "Both vectors must have positive sum." };
   let num = 0; let da = 0; let db = 0;
   for (let i = 0; i < a.length; i++) {
-    const pa = a[i] / sumA; const pb = b[i] / sumB;
+    const pa = a[i] / mxA / sumA; const pb = b[i] / mxB / sumB;
     num += pa * pb; da += pa * pa; db += pb * pb;
   }
   const overlapOjk = num / Math.sqrt(da * db);

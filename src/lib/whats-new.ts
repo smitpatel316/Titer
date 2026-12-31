@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.47.0",
+    title: "Titer 2.47.0 \u2014 Scientific Workbench grows to 788 tools (Batches 191-208)",
+    items: [
+      "The Scientific Workbench hub of 788 tools adds 72 new calculators across Batches 191-208 (Roadmap v47-v52) \u2014 beta-diversity, similarity and evenness suite (Baselga nestedness, Bray-Curtis, chord, Cody, Czekanowski, Dice distance, Gower, Hamann, Horn, Jaccard/Sorensen turnover, Kulczynski distance, Kvalseth, Lennon, Magurran Q, Molinari, Mountford, Patten, phi, Pianka, Rao quadratic entropy, Renkonen, Rogers-Tanimoto, Routledge, Russel-Rao, Ruzicka, Schoener, Simberloff rarefaction, Soergel, Sokal-Michener/Sneath, Steinhaus, Tanimoto, Williams, Yule Q, Baroni-Urbani-Buser); epigenomics sequencing QC and enrichment planners (bisulfite, ChIP-seq/ChIP-exo, CUT&Tag, DamID, DIP-seq 5hmC, DNAm modification, FAIRE, GLC/hm5C/TAPS 5mC, inosine ICE, m1A/m6Am/m7G, MNase, f5C/f5U); and tuberculosis and newer-antibiotic PK/TDM calculators (bedaquiline, capreomycin, clofazimine, cycloserine, delamanid, ethionamide, kanamycin, levofloxacin, moxifloxacin, PAS, pretomanid, prothionamide, pyrazinamide, rifabutin, terizidone, eravacycline, lefamulin, omadacycline) \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 198 audit fixes ride along: per-sample scale-invariant Kulczynski/Sorensen-Dice/Pianka math at extreme disparate magnitudes, count-ratio scaling (Rogers-Tanimoto, Sokal-Michener, Baroni-Urbani-Buser, Yule Q), Patten evenness in log space, large-array spread fixes (Williams, chord), accessible labels on antibiotic dialog selectors, doxycycline adult regimen ignoring stale pediatric weight, and a caspofungin note naming the EU SmPC weight rule with rifampin separated from other enzyme inducers.",
+    ],
+  },
+  {
     version: "2.46.0",
     title: "Titer 2.46.0 \u2014 Scientific Workbench grows to 716 tools (Batches 171-190)",
     items: [
