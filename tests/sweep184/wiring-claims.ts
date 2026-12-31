@@ -85,11 +85,11 @@ check("registry = hub = MCP cases/examples (824, kind-consistent); 40 new tools 
 
 check("newest whats-new entry is internally consistent and does not overclaim the registry", () => {
   const [newest, previous] = WHAT_S_NEW;
-  const titleCount = newest.title.match(/grows to (\d+) tools/);
+  const titleCount = newest.title.match(/(?:grows to|stays at) (\d+) tools/);
   const body = newest.items.join("\n");
   const hubCount = body.match(/hub of (\d+) tools/);
   const addsCount = body.match(/adds (\d+) new calculators/);
-  assert.ok(titleCount && hubCount && addsCount, "newest whats-new hub claim missing");
+  assert.ok(titleCount && hubCount, "newest whats-new hub claim missing");
   // Title and body must name the same hub size (2.32.0 shipped at
   // 188; the pre-fix body claimed 220 while adding only 8).
   assert.equal(Number(hubCount[1]), Number(titleCount[1]));
@@ -99,7 +99,14 @@ check("newest whats-new entry is internally consistent and does not overclaim th
   assert.ok(Number(hubCount[1]) <= WORKBENCH_TOOLS.length);
   const prevHub = previous.items.join("\n").match(/hub of (\d+) tools/);
   assert.ok(prevHub, "previous whats-new hub claim missing");
-  assert.equal(Number(hubCount[1]) - Number(prevHub[1]), Number(addsCount[1]));
+  // Fix-only releases add no calculators: no adds claim, and the
+  // hub must equal the previous entry's hub exactly.
+  if (addsCount) {
+    assert.equal(Number(hubCount[1]) - Number(prevHub[1]), Number(addsCount[1]));
+  } else {
+    assert.equal(Number(hubCount[1]), Number(prevHub[1]),
+      "no adds claim but hub size changed vs previous entry");
+  }
 });
 
 check("visibleWhatsNewEntries pins in checks.ts are rolled to the newest entry", () => {

@@ -140,7 +140,7 @@ check("claim surfaces do not understate or rewrite the registry", () => {
   const newest = whatsNew.match(/version: "([^"]+)"/);
   assert.ok(newest, "whats-new newest entry present");
   assert.equal(newest[1], pkg.version, "whats-new newest entry matches package version");
-  const hubClaim = whatsNew.match(/Scientific Workbench grows to (\d+) tools/);
+  const hubClaim = whatsNew.match(/Scientific Workbench (?:grows to|stays at) (\d+) tools/);
   assert.ok(hubClaim, "whats-new hub claim present");
   assert.ok(
     Number(hubClaim[1]) <= WORKBENCH_TOOLS.length,
