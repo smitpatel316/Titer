@@ -26,8 +26,8 @@ export function computeGroBrduQc(input: { enrichedFold?: number }): Result<{ enr
 export function computeGroStrandQc(input: { senseReads?: number; totalReads?: number }): Result<{ sensePct: number; status: string; tableData: TableData }> {
   const sense = input?.senseReads ?? 92;
   const tot = input?.totalReads ?? 100;
-  if (![sense, tot].every(Number.isFinite) || sense < 0 || tot <= 0 || sense > tot) {
-    return { ok: false, error: "Require 0 <= senseReads <= totalReads and totalReads > 0." };
+  if (![sense, tot].every(Number.isFinite) || !Number.isInteger(sense) || !Number.isInteger(tot) || sense < 0 || tot <= 0 || sense > tot) {
+    return { ok: false, error: "Require integer 0 <= senseReads <= totalReads and totalReads > 0." };
   }
   const sensePct = (sense / tot) * 100;
   const status = sensePct >= 85 ? "PASS (>= 85% strand specificity)" : "CHECK (< 85% strand specificity)";

@@ -18,10 +18,13 @@ export function computePeirceSkill(input: { a: number; b: number; c: number; d: 
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c, d." };
   }
-  const pos = a + c; const neg = b + d;
+  const scale = Math.max(a, b, c, d);
+  if (scale <= 0) return { ok: false, error: "Require a+c > 0 and b+d > 0." };
+  const [A, B, C, D] = [a / scale, b / scale, c / scale, d / scale];
+  const pos = A + C; const neg = B + D;
   if (pos <= 0 || neg <= 0) return { ok: false, error: "Require a+c > 0 and b+d > 0." };
-  const hitRate = a / pos;
-  const falseAlarmRate = b / neg;
+  const hitRate = A / pos;
+  const falseAlarmRate = B / neg;
   const pss = hitRate - falseAlarmRate;
   return finiteOk({
     ok: true, pss, hitRate, falseAlarmRate,

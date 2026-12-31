@@ -18,9 +18,10 @@ export function computeAnderbergDissim(input: { a: number; b: number; c: number 
   if (![a, b, c].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c." };
   }
-  const denom = a + 2 * (b + c);
-  if (denom <= 0) return { ok: false, error: "At least one of a, b, c must be > 0." };
-  const andSim = a / denom;
+  const scale = Math.max(a, b, c);
+  if (scale <= 0) return { ok: false, error: "At least one of a, b, c must be > 0." };
+  const [A, B, C] = [a / scale, b / scale, c / scale];
+  const andSim = A / (A + 2 * (B + C));
   const andDist = 1 - andSim;
   return finiteOk({
     ok: true, andSim, andDist,

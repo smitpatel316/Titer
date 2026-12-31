@@ -11,14 +11,14 @@ export function computeClrNtmDose(input: { regimen?: string; weightKg?: number }
   if (!Number.isFinite(wt) || wt < 20 || wt > 200) return { ok: false, error: "Weight must be finite in [20, 200] kg." };
   const doseMg = reg === "tiw" ? 1000 : wt < 50 ? 500 : 1000;
   const schedule = reg === "tiw" ? "1000 mg TIW (nodular/bronchiectatic MAC)" : wt < 50 ? "500 mg daily (250 mg BID for <50 kg)" : "1000 mg daily (500 mg BID)";
-  return finiteOk({ ok: true, doseMg, schedule, tableData: { columns: ["Clarithromycin NTM Dosing", "Value"], rows: [["Regimen", reg], ["Weight (kg)", wt.toFixed(1)], ["Total daily/TIW dose", `${doseMg} mg`], ["Schedule", schedule]] } });
+  return finiteOk({ ok: true, doseMg, schedule, tableData: { columns: ["Clarithromycin NTM Dosing", "Value"], rows: [["Regimen", reg], ["Weight (kg)", `${wt}`], ["Total daily/TIW dose", `${doseMg} mg`], ["Schedule", schedule]] } });
 }
 
 export function computeClrRenalGate(input: { crClMlMin?: number }): Result<{ crClMlMin: number; adjustment: string; tableData: TableData }> {
   const crcl = input?.crClMlMin ?? 65;
   if (!Number.isFinite(crcl) || crcl < 1 || crcl > 200) return { ok: false, error: "CrCl must be finite in [1, 200] mL/min." };
   const adjustment = crcl < 30 ? "REDUCE 50% (max 500 mg/day for CrCl < 30)" : "STANDARD (no renal reduction)";
-  return finiteOk({ ok: true, crClMlMin: crcl, adjustment, tableData: { columns: ["Clarithromycin Renal Gate", "Value"], rows: [["CrCl (mL/min)", crcl.toFixed(1)], ["Adjustment", adjustment]] } });
+  return finiteOk({ ok: true, crClMlMin: crcl, adjustment, tableData: { columns: ["Clarithromycin Renal Gate", "Value"], rows: [["CrCl (mL/min)", `${crcl}`], ["Adjustment", adjustment]] } });
 }
 
 export function computeClrQtcGate(input: { qtcMs?: number; cypRisk?: string }): Result<{ qtcMs: number; cypRisk: string; status: string; tableData: TableData }> {
@@ -29,5 +29,5 @@ export function computeClrQtcGate(input: { qtcMs?: number; cypRisk?: string }): 
     return { ok: false, error: "Unknown cypRisk: must be 'none', 'statin_ccb', or 'rifampin'." };
   }
   const status = qtc >= 500 ? "HOLD (QTc >= 500 ms — torsades risk)" : cyp === "rifampin" ? "SUBOPTIMAL (rifampin lowers clarithromycin AUC — prefer azithromycin)" : (qtc >= 470 || cyp === "statin_ccb") ? "CAUTION (ECG monitoring & CYP3A4 adjustment)" : "PROCEED (baseline ECG & DDI check)";
-  return finiteOk({ ok: true, qtcMs: qtc, cypRisk: cyp, status, tableData: { columns: ["Clarithromycin QTc/CYP Gate", "Value"], rows: [["QTc (ms)", qtc.toFixed(0)], ["CYP3A4 co-med", cyp], ["Status", status]] } });
+  return finiteOk({ ok: true, qtcMs: qtc, cypRisk: cyp, status, tableData: { columns: ["Clarithromycin QTc/CYP Gate", "Value"], rows: [["QTc (ms)", `${qtc}`], ["CYP3A4 co-med", cyp], ["Status", status]] } });
 }

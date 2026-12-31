@@ -18,19 +18,22 @@ export function computeSokalSneath3(input: { a: number; b: number; c: number; d:
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c, d." };
   }
+  const scale = Math.max(a, b, c, d);
+  if (scale <= 0) return { ok: false, error: "Require b + c > 0 (finite match/mismatch ratio)." };
+  const [A, B, C, D] = [a / scale, b / scale, c / scale, d / scale];
   const mismatches = b + c;
-  if (mismatches <= 0) return { ok: false, error: "Require b + c > 0 (finite match/mismatch ratio)." };
+  if (B + C <= 0) return { ok: false, error: "Require b + c > 0 (finite match/mismatch ratio)." };
   const matches = a + d;
-  const ss3Ratio = matches / mismatches;
-  const log2MatchRatio = matches > 0 ? Math.log2(ss3Ratio) : null;
+  const ss3Ratio = (A + D) / (B + C);
+  const log2MatchRatio = A + D > 0 ? Math.log2(ss3Ratio) : null;
   return finiteOk({
     ok: true, ss3Ratio, log2MatchRatio,
     tableData: {
       columns: ["Sokal-Sneath-3 Metric", "Value", "Notes"],
       rows: [
         ["Match/mismatch ratio (SS3)", ss3Ratio.toFixed(4), "(a + d) / (b + c)"],
-        ["log2 match odds", log2MatchRatio === null ? "-Infinity" : log2MatchRatio.toFixed(4), "log2((a+d)/(b+c))"],
-        ["2x2 Counts (a,b,c,d)", `${a}, ${b}, ${c}, ${d}`, `Matches=${matches}, Mismatches=${mismatches}`],
+        ["log2 match odds", log2MatchRatio === null ? "undefined (no matches)" : log2MatchRatio.toFixed(4), "log2((a+d)/(b+c))"],
+        ["2x2 Counts (a,b,c,d)", `${a}, ${b}, ${c}, ${d}`, Number.isFinite(matches) && Number.isFinite(mismatches) ? `Matches=${matches}, Mismatches=${mismatches}` : "Match/mismatch sums exceed finite range (scaled counts used)"],
       ],
     },
   });
