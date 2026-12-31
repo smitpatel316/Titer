@@ -714,6 +714,22 @@ import { DiagnosticLikelihoodRatioCheckDialog } from "./diagnostic-likelihood-ra
 import { CoefficientVariationCheckDialog } from "./coefficient-variation-check-dialog";
 import { PercentChangeFoldCheckDialog } from "./percent-change-fold-check-dialog";
 import { ZscoreReferenceCheckDialog } from "./zscore-reference-check-dialog";
+import { AgarPlateColonyCountCheckDialog } from "./agar-plate-colony-count-check-dialog";
+import { StockSolutionDilutionCheckDialog } from "./stock-solution-dilution-check-dialog";
+import { SoluteMolarityMassCheckDialog } from "./solute-molarity-mass-check-dialog";
+import { PercentSolutionWvCheckDialog } from "./percent-solution-wv-check-dialog";
+import { DropFactorCheckDialog } from "./drop-factor-check-dialog";
+import { HalfLifeDecayCheckDialog } from "./half-life-decay-check-dialog";
+import { LoadingDoseVdCheckDialog } from "./loading-dose-vd-check-dialog";
+import { MaintenanceDoseRateCheckDialog } from "./maintenance-dose-rate-check-dialog";
+import { BodySurfaceAreaCheckDialog } from "./body-surface-area-check-dialog";
+import { IdealBodyWeightCheckDialog } from "./ideal-body-weight-check-dialog";
+import { WaistHeightRatioCheckDialog } from "./waist-height-ratio-check-dialog";
+import { BasalMetabolicRateCheckDialog } from "./basal-metabolic-rate-check-dialog";
+import { OddsRatio2x2CheckDialog } from "./odds-ratio-2x2-check-dialog";
+import { RiskDifferenceNntCheckDialog } from "./risk-difference-nnt-check-dialog";
+import { PooledVarianceCheckDialog } from "./pooled-variance-check-dialog";
+import { ConfidenceIntervalMeanCheckDialog } from "./confidence-interval-mean-check-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -3916,6 +3932,86 @@ export function LabWorkbenchDialog({
         open={openDialogId === "zscore-reference-check"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Z-Score & Reference Percentile")}
+      />
+      <AgarPlateColonyCountCheckDialog
+        open={openDialogId === "agar-plate-colony-count-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Agar Plate Colony Count (CFU/mL)")}
+      />
+      <StockSolutionDilutionCheckDialog
+        open={openDialogId === "stock-solution-dilution-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Stock Solution Dilution (C1V1=C2V2)")}
+      />
+      <SoluteMolarityMassCheckDialog
+        open={openDialogId === "solute-molarity-mass-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Solute Molarity & Mass")}
+      />
+      <PercentSolutionWvCheckDialog
+        open={openDialogId === "percent-solution-wv-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Percent Solution (% w/v)")}
+      />
+      <DropFactorCheckDialog
+        open={openDialogId === "drop-factor-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("IV Drop Factor & Drip Rate")}
+      />
+      <HalfLifeDecayCheckDialog
+        open={openDialogId === "half-life-decay-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Half-Life Decay")}
+      />
+      <LoadingDoseVdCheckDialog
+        open={openDialogId === "loading-dose-vd-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Loading Dose & Volume of Distribution")}
+      />
+      <MaintenanceDoseRateCheckDialog
+        open={openDialogId === "maintenance-dose-rate-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Maintenance Dose Rate & Steady State")}
+      />
+      <BodySurfaceAreaCheckDialog
+        open={openDialogId === "body-surface-area-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Body Surface Area (Mosteller)")}
+      />
+      <IdealBodyWeightCheckDialog
+        open={openDialogId === "ideal-body-weight-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Ideal & Adjusted Body Weight (Devine)")}
+      />
+      <WaistHeightRatioCheckDialog
+        open={openDialogId === "waist-height-ratio-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Waist-to-Height Ratio")}
+      />
+      <BasalMetabolicRateCheckDialog
+        open={openDialogId === "basal-metabolic-rate-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Basal Metabolic Rate (Mifflin-St Jeor)")}
+      />
+      <OddsRatio2x2CheckDialog
+        open={openDialogId === "odds-ratio-2x2-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Odds Ratio & Risk Ratio (2x2)")}
+      />
+      <RiskDifferenceNntCheckDialog
+        open={openDialogId === "risk-difference-nnt-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Risk Difference, ARR & NNT")}
+      />
+      <PooledVarianceCheckDialog
+        open={openDialogId === "pooled-variance-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Pooled Variance & Cohen d")}
+      />
+      <ConfidenceIntervalMeanCheckDialog
+        open={openDialogId === "confidence-interval-mean-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Confidence Interval for a Mean")}
       />
     </>
   );

@@ -1,0 +1,65 @@
+// Batch 219 pins: hub grows 840 -> 856 (adds 16), registry = hub
+// dialog mounts = MCP cases/examples set-equal, every new example
+// computes, mode typos fail loudly, every dialog input is labeled.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { WORKBENCH_TOOLS } from "../src/lib/lab-workbench-registry";
+import { runWorkbenchCalculator, WORKBENCH_MCP_EXAMPLES } from "../src/lib/workbench-calculator";
+
+const NEW_TOOLS = [
+  "agar-plate-colony-count-check",
+  "stock-solution-dilution-check",
+  "solute-molarity-mass-check",
+  "percent-solution-wv-check",
+  "drop-factor-check",
+  "half-life-decay-check",
+  "loading-dose-vd-check",
+  "maintenance-dose-rate-check",
+  "body-surface-area-check",
+  "ideal-body-weight-check",
+  "waist-height-ratio-check",
+  "basal-metabolic-rate-check",
+  "odds-ratio-2x2-check",
+  "risk-difference-nnt-check",
+  "pooled-variance-check",
+  "confidence-interval-mean-check",
+];
+
+assert.equal(WORKBENCH_TOOLS.length, 856);
+assert.equal(840 + 16, WORKBENCH_TOOLS.length);
+const ids = WORKBENCH_TOOLS.map((t) => t.id);
+assert.equal(new Set(ids).size, 856);
+const hub = readFileSync("src/components/lab-workbench-dialog.tsx", "utf8");
+const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
+const dialogMounts = [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]);
+const calc = readFileSync("src/lib/workbench-calculator.ts", "utf8");
+const mcpCases = [...calc.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
+assert.equal(mcpCases.length, 856, "MCP adapter cases");
+assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 856, "MCP examples");
+const panelIds = WORKBENCH_TOOLS.filter((t) => t.kind === "panel").map((t) => t.id);
+const dialogIds = WORKBENCH_TOOLS.filter((t) => t.kind === "dialog").map((t) => t.id);
+assert.deepEqual([...panelCases].sort(), [...panelIds].sort(), "hub panels set-equal registry panels");
+assert.deepEqual([...dialogMounts].sort(), [...dialogIds].sort(), "hub dialogs set-equal registry dialogs");
+assert.deepEqual([...mcpCases].sort(), [...ids].sort(), "MCP cases set-equal registry");
+assert.deepEqual(Object.keys(WORKBENCH_MCP_EXAMPLES).sort(), [...ids].sort(), "MCP examples set-equal registry");
+
+for (const id of NEW_TOOLS) {
+  const tool = WORKBENCH_TOOLS.find((t) => t.id === id);
+  assert.ok(tool && tool.kind === "dialog", `registered dialog ${id}`);
+  assert.ok(dialogMounts.includes(id), `hub mount ${id}`);
+  const example = WORKBENCH_MCP_EXAMPLES[id] as Record<string, unknown>;
+  const r = runWorkbenchCalculator(id, example) as { error?: string; ok?: boolean };
+  assert.ok(!r.error && r.ok !== false, `${id} example computes: ${r.error}`);
+  const bad = runWorkbenchCalculator(id, { ...example, mode: "batch219-nope" }) as { error?: string };
+  assert.ok(bad.error && bad.error.includes("mode"), `${id} mode typo must error`);
+  const dialog = readFileSync(`src/components/${id}-dialog.tsx`, "utf8");
+  const inputs = [...dialog.matchAll(/<input /g)].length;
+  const labels = [...dialog.matchAll(/<label /g)].length;
+  const aria = [...dialog.matchAll(/aria-label=/g)].length;
+  assert.ok(inputs > 0 && labels >= inputs && aria >= inputs, `${id} every input visibly labeled (${labels}/${inputs})`);
+}
+const whatsNew = readFileSync("src/lib/whats-new.ts", "utf8");
+for (const claim of ["grows to 716 tools", "grows to 788 tools", "grows to 824 tools", "stays at 824 tools", "grows to 840 tools"])
+  assert.ok(whatsNew.includes(claim), `whats-new history claim missing: ${claim}`);
+assert.ok(!whatsNew.includes("856"), "whats-new must not retro-claim unreleased 856");
+console.log("ok   batch219 wiring tests passed (856 tools, adds 16)");
