@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.51.0",
+    title: "Titer 2.51.0 \u2014 Scientific Workbench grows to 856 tools (Batch 219)",
+    items: [
+      "The Scientific Workbench hub of 856 tools adds 16 new calculators in Batch 219 \u2014 molecular and wet-lab (agar plate CFU, stock dilution C1V1=C2V2, solute molarity/mass, percent w/v), pharmacology (drop factor, half-life decay, loading dose/Vd, maintenance rate/Css), clinical (BSA Mosteller, Devine IBW/adjusted BW, waist-height ratio, Mifflin-St Jeor BMR/TDEE), and statistics (odds/risk ratio 2x2, ARR/NNT, pooled SD/Cohen d, CI for a mean) \u2014 each with two modes, visible labels on every input, and finite/range guards, runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 200 audit fixes ride along: exact-multiple aliquot/vial counts no longer under- or over-count on float roundoff (and genuine large-value deficits/excesses are not snapped away); percent/fold change keep a representable log2FC when the fold overflows, with an honest >1.79e308 bound; SEM 95% CI warns for small n; S/F ratio cautions above SpO2 97% and shock index 0.5-0.7 reads NORMAL; BMI healthy max matches the Healthy class boundary, urine/BMI/z displays no longer round across thresholds, small nonzero values are not display-zeroed, implausible ultrapure resistivity and fractional tablet supply are caught, and the freeze-thaw gate reads AT LIMIT at max cycles.",
+    ],
+  },
+  {
     version: "2.50.0",
     title: "Titer 2.50.0 \u2014 Scientific Workbench grows to 840 tools (Batch 218)",
     items: [
