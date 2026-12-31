@@ -20,7 +20,7 @@ export function computeRdnRd(input: { controlPct?: number; treatmentPct?: number
   // from subtraction error; that is 500 people, not 501 (CR #1031).
   const nntRoundedUp = nnt === null ? null : Math.ceil(nnt - 1e-9 * Math.max(1, nnt));
   const label = arrPct < 0 ? "NNH" : "NNT";
-  return finiteOk({ ok: true, arrPct, nnt, nntRoundedUp, direction, tableData: { columns: ["Risk Difference & NNT", "Value"], rows: [["ARR (pp)", String(Number(arrPct.toPrecision(6)))], ["Direction", direction], [label, nnt === null ? "no finite value" : String(Number(nnt.toPrecision(6)))], [`${label} rounded up (whole people)`, nntRoundedUp === null ? "no finite value" : String(nntRoundedUp)]] } });
+  return finiteOk({ ok: true, arrPct, nnt, nntRoundedUp, direction, tableData: { columns: ["Risk Difference & NNT", "Value"], rows: [["ARR (pp)", String(Number(arrPct.toPrecision(6)))], ["Direction", direction], [label, nnt === null ? (arrPct === 0 ? "no finite value (equal rates)" : ">1.79e308") : String(Number(nnt.toPrecision(6)))], [`${label} rounded up (whole people)`, nntRoundedUp === null ? (arrPct === 0 ? "no finite value (equal rates)" : ">1.79e308") : String(nntRoundedUp)]] } });
 }
 export function computeRdnNnt(input: { arrPct?: number }): Result<{ nnt: number; eventsPer1000: number; tableData: TableData }> {
   const arrPct = input?.arrPct ?? 10;

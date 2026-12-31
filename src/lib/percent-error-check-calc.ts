@@ -6,8 +6,8 @@ export function parseStrictFinite(raw: string): number | null { const s = raw.tr
 
 export function computePerError(input: { experimentalValue?: number, trueValue?: number }): Result<{ percentError: number; tableData: TableData }> {
   const experimentalValue = input?.experimentalValue ?? 95, trueValue = input?.trueValue ?? 100;
-  if (!Number.isFinite(experimentalValue) || experimentalValue < -1000000000000 || experimentalValue > 1000000000000 || !Number.isFinite(trueValue) || trueValue <= 0 || trueValue > 1000000000000)
-    return { ok: false, error: "Require experimentalValue in [-1000000000000, 1000000000000], trueValue in (0, 1000000000000]." };
+  if (!Number.isFinite(experimentalValue) || experimentalValue < -1000000000000 || experimentalValue > 1000000000000 || !Number.isFinite(trueValue) || trueValue === 0 || trueValue < -1000000000000 || trueValue > 1000000000000)
+    return { ok: false, error: "Require experimentalValue in [-1000000000000, 1000000000000], trueValue in [-1000000000000, 1000000000000] excluding 0." };
   const percentError = ((experimentalValue - trueValue) / trueValue) * 100;
   return finiteOk({ ok: true, percentError, tableData: { columns: ["Percent Error", "Value"], rows: [["Percent error (%)", percentError.toFixed(3)]] } });
 }
@@ -15,6 +15,7 @@ export function computePerTrue(input: { experimentalValue?: number, percentError
   const experimentalValue = input?.experimentalValue ?? 95, percentError = input?.percentError ?? -5;
   if (!Number.isFinite(experimentalValue) || experimentalValue < -1000000000000 || experimentalValue > 1000000000000 || !Number.isFinite(percentError) || percentError <= -100 || percentError > 1000000000)
     return { ok: false, error: "Require experimentalValue in [-1000000000000, 1000000000000], percentError in (-100, 1000000000]." };
+  if (experimentalValue === 0) return { ok: false, error: "A zero experimental value cannot imply a true value from percent error (percent error is undefined at true value 0)." };
   const trueValue = experimentalValue / (1 + percentError / 100);
   return finiteOk({ ok: true, trueValue, tableData: { columns: ["True Value", "Value"], rows: [["True value", trueValue.toFixed(4)]] } });
 }
