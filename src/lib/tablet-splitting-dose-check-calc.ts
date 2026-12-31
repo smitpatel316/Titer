@@ -17,8 +17,8 @@ export function computeTabSplitDose(input: { tabletMg?: number; fraction?: numbe
 
 export function computeTabSupply(input: { tabletsOnHand?: number; fractionsPerDay?: number; fraction?: number }): Result<{ daysSupply: number; tableData: TableData }> {
   const onHand = input?.tabletsOnHand ?? 30, perDay = input?.fractionsPerDay ?? 2, f = input?.fraction ?? 0.5;
-  if (!pos(onHand) || !pos(perDay) || perDay > 100 || !frac(f))
-    return { ok: false, error: "Require tabletsOnHand > 0, fractionsPerDay in (0, 100], fraction in (0, 1]." };
+  if (!pos(onHand) || !Number.isInteger(onHand) || !pos(perDay) || !Number.isInteger(perDay) || perDay > 100 || !frac(f))
+    return { ok: false, error: "Require integer tabletsOnHand > 0, integer fractionsPerDay in (0, 100], fraction in (0, 1]." };
   const daysSupply = onHand / (perDay * f);
   return finiteOk({ ok: true, daysSupply, tableData: { columns: ["Split Tablet Supply", "Value"], rows: [["Days supply", daysSupply.toFixed(1)]] } });
 }

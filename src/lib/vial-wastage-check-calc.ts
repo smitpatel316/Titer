@@ -16,7 +16,7 @@ export function computeViaVials(input: { doseMg?: number; vialMg?: number; patie
   const dispensed = vialsNeeded * vial;
   const wasteMg = dispensed - totalDose;
   const wastePct = (wasteMg / dispensed) * 100;
-  return finiteOk({ ok: true, vialsNeeded, wasteMg, wastePct, tableData: { columns: ["Vial Wastage", "Value"], rows: [["Vials needed", String(vialsNeeded)], ["Waste (mg)", wasteMg.toFixed(0)], ["Waste % of dispensed", `${wastePct.toFixed(1)}%`]] } });
+  return finiteOk({ ok: true, vialsNeeded, wasteMg, wastePct, tableData: { columns: ["Vial Wastage", "Value"], rows: [["Vials needed", String(vialsNeeded)], ["Waste (mg)", String(Number(wasteMg.toPrecision(6)))], ["Waste % of dispensed", `${wastePct.toFixed(1)}%`]] } });
 }
 
 export function computeViaWasteGate(input: { wasteMg?: number; totalMg?: number; maxWastePct?: number }): Result<{ wastePct: number; status: string; tableData: TableData }> {

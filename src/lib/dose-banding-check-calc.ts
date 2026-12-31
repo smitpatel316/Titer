@@ -11,7 +11,7 @@ export function computeBanNearest(input: { calculatedMg?: number; bandStepMg?: n
   const bandedMg = Math.round(calc / step) * step;
   if (bandedMg <= 0) return { ok: false, error: "Calculated dose rounds to a zero band; use a smaller band step." };
   const deviationPct = ((bandedMg - calc) / calc) * 100;
-  return finiteOk({ ok: true, bandedMg, deviationPct, tableData: { columns: ["Dose Banding", "Value"], rows: [["Banded dose (mg)", bandedMg.toFixed(0)], ["Deviation %", `${deviationPct.toFixed(2)}%`]] } });
+  return finiteOk({ ok: true, bandedMg, deviationPct, tableData: { columns: ["Dose Banding", "Value"], rows: [["Banded dose (mg)", String(Number(bandedMg.toPrecision(6)))], ["Deviation %", `${deviationPct.toFixed(2)}%`]] } });
 }
 
 export function computeBanDeviationGate(input: { calculatedMg?: number; bandedMg?: number; maxDeviationPct?: number }): Result<{ deviationPct: number; status: string; tableData: TableData }> {
