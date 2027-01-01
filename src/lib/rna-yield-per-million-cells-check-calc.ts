@@ -10,6 +10,7 @@ export function computeRypYield(input: { totalRnaUg?: number, cellCountMillion?:
   if (!(totalRnaUg >= 0 && totalRnaUg <= 1000000 && cellCountMillion > 0 && cellCountMillion <= 1000000000))
     return { ok: false, error: "Require total RNA in [0, 1000000] ug and cell count in (0, 1000000000] millions." };
   const yieldUgPerMillionCells = totalRnaUg / cellCountMillion;
+  if (yieldUgPerMillionCells > 1000000) return { ok: false, error: "Implied yield exceeds the supported maximum 1000000 ug/million cells." };
   return finiteOk({ ok: true, yieldUgPerMillionCells, tableData: { columns: ["RNA Yield per Million Cells", "Value"], rows: [["Yield (ug/million cells)", fmt(yieldUgPerMillionCells)]] } });
 }
 export function computeRypTotal(input: { yieldUgPerMillionCells?: number, cellCountMillion?: number }): Result<{ totalRnaUg: number; tableData: TableData }> {
@@ -17,5 +18,6 @@ export function computeRypTotal(input: { yieldUgPerMillionCells?: number, cellCo
   if (!(yieldUgPerMillionCells >= 0 && yieldUgPerMillionCells <= 1000000 && cellCountMillion > 0 && cellCountMillion <= 1000000000))
     return { ok: false, error: "Require yield in [0, 1000000] ug/million cells and cell count in (0, 1000000000] millions." };
   const totalRnaUg = yieldUgPerMillionCells * cellCountMillion;
+  if (totalRnaUg > 1000000) return { ok: false, error: "Implied total RNA exceeds the supported maximum 1000000 ug." };
   return finiteOk({ ok: true, totalRnaUg, tableData: { columns: ["RNA Yield per Million Cells", "Value"], rows: [["Total RNA (ug)", fmt(totalRnaUg)]] } });
 }

@@ -10,6 +10,7 @@ export function computeAtsSegment(input: { averageConcentration?: number, timeIn
   if (!(averageConcentration >= 0 && averageConcentration <= 1000000000 && timeIntervalHours > 0 && timeIntervalHours <= 100000))
     return { ok: false, error: "Require average concentration in [0, 1000000000] and time interval in (0, 100000] hours." };
   const aucSegment = averageConcentration * timeIntervalHours;
+  if (aucSegment > 1000000000000) return { ok: false, error: "Implied AUC segment exceeds the supported maximum 1000000000000." };
   return finiteOk({ ok: true, aucSegment, tableData: { columns: ["AUC Trapezoid Segment", "Value"], rows: [["AUC segment", fmt(aucSegment)]] } });
 }
 export function computeAtsAverage(input: { aucSegment?: number, timeIntervalHours?: number }): Result<{ averageConcentration: number; tableData: TableData }> {
@@ -17,5 +18,6 @@ export function computeAtsAverage(input: { aucSegment?: number, timeIntervalHour
   if (!(aucSegment >= 0 && aucSegment <= 1000000000000 && timeIntervalHours > 0 && timeIntervalHours <= 100000))
     return { ok: false, error: "Require AUC segment in [0, 1000000000000] and time interval in (0, 100000] hours." };
   const averageConcentration = aucSegment / timeIntervalHours;
+  if (averageConcentration > 1000000000) return { ok: false, error: "Implied average concentration exceeds the supported maximum 1000000000." };
   return finiteOk({ ok: true, averageConcentration, tableData: { columns: ["AUC Trapezoid Segment", "Value"], rows: [["Average concentration", fmt(averageConcentration)]] } });
 }

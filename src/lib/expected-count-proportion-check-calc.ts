@@ -7,8 +7,8 @@ const fmt = (x: number): string => String(Number(x.toPrecision(6)));
 
 export function computeEcpExpected(input: { totalCount?: number, proportion?: number }): Result<{ expectedCount: number; tableData: TableData }> {
   const totalCount = input?.totalCount ?? 200, proportion = input?.proportion ?? 0.25;
-  if (!(Number.isInteger(totalCount) && totalCount >= 1 && totalCount <= 1000000000 && proportion >= 0 && proportion <= 1))
-    return { ok: false, error: "Require a whole total count in [1, 1000000000] and proportion in [0, 1]." };
+  if (!(Number.isInteger(totalCount) && totalCount >= 0 && totalCount <= 1000000000 && proportion >= 0 && proportion <= 1))
+    return { ok: false, error: "Require a whole total count in [0, 1000000000] and proportion in [0, 1]." };
   const expectedCount = totalCount * proportion;
   return finiteOk({ ok: true, expectedCount, tableData: { columns: ["Expected Count from Proportion", "Value"], rows: [["Expected count", fmt(expectedCount)]] } });
 }

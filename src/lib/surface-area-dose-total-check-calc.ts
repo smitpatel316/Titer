@@ -17,5 +17,6 @@ export function computeSadtPerM2(input: { totalDoseMg?: number, bodySurfaceAreaM
   if (!(totalDoseMg >= 0 && totalDoseMg <= 10000000 && bodySurfaceAreaM2 > 0 && bodySurfaceAreaM2 <= 10))
     return { ok: false, error: "Require total dose in [0, 10000000] mg and body surface area in (0, 10] m2." };
   const doseMgPerM2 = totalDoseMg / bodySurfaceAreaM2;
+  if (doseMgPerM2 > 1000000) return { ok: false, error: "Implied dose exceeds the supported maximum 1000000 mg/m2." };
   return finiteOk({ ok: true, doseMgPerM2, tableData: { columns: ["Surface Area Dose Total", "Value"], rows: [["Dose (mg/m2)", fmt(doseMgPerM2)]] } });
 }

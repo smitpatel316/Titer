@@ -17,5 +17,6 @@ export function computeItvRate(input: { totalVolumeMl?: number, durationHours?: 
   if (!(totalVolumeMl >= 0 && totalVolumeMl <= 100000000 && durationHours > 0 && durationHours <= 10000))
     return { ok: false, error: "Require total volume in [0, 100000000] mL and duration in (0, 10000] hours." };
   const rateMlPerHour = totalVolumeMl / durationHours;
+  if (rateMlPerHour > 100000) return { ok: false, error: "Implied rate exceeds the supported maximum 100000 mL/hour." };
   return finiteOk({ ok: true, rateMlPerHour, tableData: { columns: ["Infusion Total Volume", "Value"], rows: [["Rate (mL/hour)", fmt(rateMlPerHour)]] } });
 }

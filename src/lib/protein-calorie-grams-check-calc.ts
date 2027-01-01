@@ -7,9 +7,10 @@ const fmt = (x: number): string => String(Number(x.toPrecision(6)));
 
 export function computePcgGrams(input: { totalCaloriesKcal?: number, proteinPercent?: number }): Result<{ proteinGrams: number; tableData: TableData }> {
   const totalCaloriesKcal = input?.totalCaloriesKcal ?? 2000, proteinPercent = input?.proteinPercent ?? 20;
-  if (!(totalCaloriesKcal > 0 && totalCaloriesKcal <= 100000 && proteinPercent >= 0 && proteinPercent <= 100))
-    return { ok: false, error: "Require total calories in (0, 100000] kcal and protein percent in [0, 100]." };
+  if (!(totalCaloriesKcal >= 0 && totalCaloriesKcal <= 100000 && proteinPercent >= 0 && proteinPercent <= 100))
+    return { ok: false, error: "Require total calories in [0, 100000] kcal and protein percent in [0, 100]." };
   const proteinGrams = totalCaloriesKcal * proteinPercent / 400;
+  if (proteinGrams > 10000) return { ok: false, error: "Implied protein exceeds the supported maximum 10000 g." };
   return finiteOk({ ok: true, proteinGrams, tableData: { columns: ["Protein Calorie Grams", "Value"], rows: [["Protein (g)", fmt(proteinGrams)]] } });
 }
 export function computePcgPercent(input: { proteinGrams?: number, totalCaloriesKcal?: number }): Result<{ proteinPercent: number; tableData: TableData }> {
