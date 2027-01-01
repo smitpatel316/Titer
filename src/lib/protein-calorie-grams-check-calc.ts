@@ -4,6 +4,9 @@ import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 const fmt = (x: number): string => String(Number(x.toPrecision(6)));
+// Bounded percent/proportion strictly below its cap must not display as
+// exactly the cap (100 / 1) at 6 sig figs; keep enough digits (sweep204 odds).
+const fmtBounded = (x: number): string => String(Number(x.toPrecision(15)));
 
 export function computePcgGrams(input: { totalCaloriesKcal?: number, proteinPercent?: number }): Result<{ proteinGrams: number; tableData: TableData }> {
   const totalCaloriesKcal = input?.totalCaloriesKcal ?? 2000, proteinPercent = input?.proteinPercent ?? 20;
@@ -17,5 +20,5 @@ export function computePcgPercent(input: { proteinGrams?: number, totalCaloriesK
   if (!(proteinGrams >= 0 && proteinGrams <= 10000 && totalCaloriesKcal > 0 && totalCaloriesKcal <= 100000 && 4 * proteinGrams <= totalCaloriesKcal))
     return { ok: false, error: "Require protein in [0, 10000] g, total calories in (0, 100000] kcal, and protein calories not exceeding total." };
   const proteinPercent = 400 * proteinGrams / totalCaloriesKcal;
-  return finiteOk({ ok: true, proteinPercent, tableData: { columns: ["Protein Calorie Grams", "Value"], rows: [["Protein (%)", fmt(proteinPercent)]] } });
+  return finiteOk({ ok: true, proteinPercent, tableData: { columns: ["Protein Calorie Grams", "Value"], rows: [["Protein (%)", fmtBounded(proteinPercent)]] } });
 }
