@@ -15,6 +15,7 @@ export function computeFdcTotal(input: { freeConcentration?: number, freeFractio
   const freeConcentration = input?.freeConcentration ?? 5, freeFractionPercent = input?.freeFractionPercent ?? 5;
   if (!Number.isFinite(freeConcentration) || freeConcentration < 0 || freeConcentration > 1000000000000 || !Number.isFinite(freeFractionPercent) || freeFractionPercent <= 0 || freeFractionPercent > 100)
     return { ok: false, error: "Require freeConcentration in [0, 1000000000000], freeFractionPercent in (0, 100]." };
-  const totalConcentration = freeConcentration * 100 / freeFractionPercent;
+  const totalCandidates = [(freeConcentration / freeFractionPercent) * 100, freeConcentration * (100 / freeFractionPercent), freeConcentration * 100 / freeFractionPercent];
+  const totalConcentration = totalCandidates.find((v) => Number.isFinite(v) && (freeConcentration === 0 || v !== 0)) ?? totalCandidates[0];
   return finiteOk({ ok: true, totalConcentration, tableData: { columns: ["Total concentration", "Value"], rows: [["Total concentration", totalConcentration.toFixed(4)]] } });
 }

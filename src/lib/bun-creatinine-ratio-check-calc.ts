@@ -16,5 +16,6 @@ export function computeBcrBun(input: { ratio?: number, creatinineMgDl?: number }
   if (!Number.isFinite(ratio) || ratio < 0 || ratio > 1000000 || !Number.isFinite(creatinineMgDl) || creatinineMgDl <= 0 || creatinineMgDl > 1000)
     return { ok: false, error: "Require ratio in [0, 1000000], creatinineMgDl in (0, 1000]." };
   const bunMgDl = ratio * creatinineMgDl;
+  if (bunMgDl > 10000) return { ok: false, error: "Implied BUN exceeds the supported maximum 10000 mg/dL." };
   return finiteOk({ ok: true, bunMgDl, tableData: { columns: ["BUN (mg/dL)", "Value"], rows: [["BUN (mg/dL)", bunMgDl.toFixed(2)]] } });
 }

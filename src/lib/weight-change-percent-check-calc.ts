@@ -16,5 +16,6 @@ export function computeWcpFinal(input: { initialWeightKg?: number, changePercent
   if (!Number.isFinite(initialWeightKg) || initialWeightKg <= 0 || initialWeightKg > 1000 || !Number.isFinite(changePercent) || changePercent <= -100 || changePercent > 10000)
     return { ok: false, error: "Require initialWeightKg in (0, 1000], changePercent in (-100, 10000]." };
   const finalWeightKg = initialWeightKg * (1 + changePercent / 100);
+  if (finalWeightKg > 1000) return { ok: false, error: "Implied final weight exceeds the supported maximum 1000 kg." };
   return finiteOk({ ok: true, finalWeightKg, tableData: { columns: ["Final weight (kg)", "Value"], rows: [["Final weight (kg)", finalWeightKg.toFixed(2)]] } });
 }

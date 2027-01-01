@@ -16,5 +16,6 @@ export function computeGamPercent(input: { agaroseG?: number, volumeMl?: number 
   if (!Number.isFinite(agaroseG) || agaroseG < 0 || agaroseG > 10000 || !Number.isFinite(volumeMl) || volumeMl <= 0 || volumeMl > 100000)
     return { ok: false, error: "Require agaroseG in [0, 10000], volumeMl in (0, 100000]." };
   const percentWv = agaroseG / volumeMl * 100;
+  if (percentWv > 20) return { ok: false, error: "Implied agarose percentage exceeds the supported maximum 20% w/v." };
   return finiteOk({ ok: true, percentWv, tableData: { columns: ["Agarose (% w/v)", "Value"], rows: [["Agarose (% w/v)", percentWv.toFixed(3)]] } });
 }

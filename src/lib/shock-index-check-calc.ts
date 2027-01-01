@@ -16,5 +16,6 @@ export function computeShiHr(input: { shockIndex?: number, systolicBpMmHg?: numb
   if (!Number.isFinite(shockIndex) || shockIndex <= 0 || shockIndex > 10 || !Number.isFinite(systolicBpMmHg) || systolicBpMmHg <= 0 || systolicBpMmHg > 400)
     return { ok: false, error: "Require shockIndex in (0, 10], systolicBpMmHg in (0, 400]." };
   const heartRateBpm = shockIndex * systolicBpMmHg;
+  if (heartRateBpm > 400) return { ok: false, error: "Implied heart rate exceeds the supported maximum 400 bpm." };
   return finiteOk({ ok: true, heartRateBpm, tableData: { columns: ["Heart rate (bpm)", "Value"], rows: [["Heart rate (bpm)", heartRateBpm.toFixed(1)]] } });
 }

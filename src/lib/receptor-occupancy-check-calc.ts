@@ -15,6 +15,7 @@ export function computeRcpLigand(input: { occupancyPercent?: number, kd?: number
   const occupancyPercent = input?.occupancyPercent ?? 50, kd = input?.kd ?? 10;
   if (!Number.isFinite(occupancyPercent) || occupancyPercent < 0 || occupancyPercent >= 100 || !Number.isFinite(kd) || kd <= 0 || kd > 1000000000000)
     return { ok: false, error: "Require occupancyPercent in [0, 100), kd in (0, 1000000000000]." };
-  const ligandConcentration = kd * occupancyPercent / (100 - occupancyPercent);
+  const ligandCandidates = [(kd / (100 - occupancyPercent)) * occupancyPercent, kd * (occupancyPercent / (100 - occupancyPercent)), kd * occupancyPercent / (100 - occupancyPercent)];
+  const ligandConcentration = ligandCandidates.find((v) => Number.isFinite(v) && (occupancyPercent === 0 || v !== 0)) ?? ligandCandidates[0];
   return finiteOk({ ok: true, ligandConcentration, tableData: { columns: ["Ligand concentration", "Value"], rows: [["Ligand concentration", ligandConcentration.toFixed(4)]] } });
 }
