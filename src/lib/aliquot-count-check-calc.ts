@@ -10,7 +10,7 @@ export function computeAlqCount(input: { totalVolumeUl?: number, aliquotVolumeUl
   if (!(totalVolumeUl >= 0 && totalVolumeUl <= 1000000000 && aliquotVolumeUl > 0 && aliquotVolumeUl <= 1000000000 && totalVolumeUl / aliquotVolumeUl <= 10000000 && Math.abs(totalVolumeUl / aliquotVolumeUl - Math.round(totalVolumeUl / aliquotVolumeUl)) < 1e-9))
     return { ok: false, error: "Require total volume in [0, 1000000000] uL, volume per aliquot in (0, 1000000000] uL, and an implied whole aliquot count <= 10000000." };
   const aliquotCount = Math.round(totalVolumeUl / aliquotVolumeUl);
-  return finiteOk({ ok: true, aliquotCount, tableData: { columns: ["Aliquot Count", "Value"], rows: [["Aliquot count", fmt(aliquotCount)]] } });
+  return finiteOk({ ok: true, aliquotCount, tableData: { columns: ["Aliquot Count", "Value"], rows: [["Aliquot count", String(aliquotCount)]] } });
 }
 export function computeAlqTotal(input: { aliquotCount?: number, aliquotVolumeUl?: number }): Result<{ totalVolumeUl: number; tableData: TableData }> {
   const aliquotCount = input?.aliquotCount ?? 20, aliquotVolumeUl = input?.aliquotVolumeUl ?? 50;
