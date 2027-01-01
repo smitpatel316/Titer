@@ -9,5 +9,6 @@ assert.ok(r.ok && r.probability < 1);
 assert.ok(r.ok && Number(r.tableData.rows[0][1]) < 1, "table probability must not display as 1");
 assert.ok(r.ok && Number(r.tableData.rows[0][1]) > 0.99999999999);
 const dialog = readFileSync("src/components/odds-from-probability-check-dialog.tsx", "utf8");
-assert.ok(!dialog.includes("r1.probability.toPrecision(6)"), "dialog probability must not display as 1");
+assert.ok(dialog.includes("r1.probability.toPrecision(15)"), "dialog probability formats at 15 sig figs");
+assert.ok(r.ok && Number(r.probability.toPrecision(15)) < 1 && Number(r.probability.toPrecision(15)) > 0.99999999999, "dialog displayed probability strictly below 1");
 console.log("ok   sweep204 display tests passed");
