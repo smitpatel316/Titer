@@ -987,6 +987,23 @@ import { computeVomVarianceMean, computeVomVariance } from "./variance-of-mean-c
 import { computePrkPercent, computePrkCountBelow } from "./percentile-rank-percent-check-calc";
 import { computeTsmStatistic, computeTsmDifference } from "./t-statistic-mean-difference-check-calc";
 
+import { computeCfcCount, computeCfcTotal } from "./culture-flask-count-check-calc";
+import { computeDmlMass, computeDmlConcentration } from "./dna-mass-per-lane-check-calc";
+import { computeEurUnits, computeEurActivity } from "./enzyme-units-per-reaction-check-calc";
+import { computeAmsMass, computeAmsVolume } from "./antibody-mass-per-sample-check-calc";
+import { computeEpdExposure, computeEpdAuc } from "./exposure-per-dose-check-calc";
+import { computeMcdDays, computeMcdTablets } from "./medication-course-days-check-calc";
+import { computeIbcCount, computeIbcTotal } from "./infusion-bag-count-check-calc";
+import { computeCpkPerKg, computeCpkTotal } from "./clearance-per-kg-check-calc";
+import { computeBfmMass, computeBfmPercent } from "./body-fat-mass-check-calc";
+import { computeCdtTotal, computeCdtDays } from "./calorie-deficit-total-check-calc";
+import { computeEstTotal, computeEstSessions } from "./exercise-session-total-duration-check-calc";
+import { computePikPerKg, computePikTotal } from "./protein-intake-per-kg-check-calc";
+import { computeMftMean, computeMftTotal } from "./mean-from-total-check-calc";
+import { computeCiwWidth, computeCiwUpper } from "./confidence-interval-width-check-calc";
+import { computeRvcResidual, computeRvcObserved } from "./residual-value-check-calc";
+import { computeSrrSlope, computeSrrRise } from "./slope-rise-run-check-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -3052,6 +3069,22 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "variance-of-mean-check": { mode: "vom-variance-mean", variance: 36, sampleSize: 9 },
   "percentile-rank-percent-check": { mode: "prk-percent", countBelow: 45, totalCount: 60 },
   "t-statistic-mean-difference-check": { mode: "tsm-statistic", meanDifference: 2, standardError: 0.5 },
+  "culture-flask-count-check": { mode: "cfc-count", totalMediaMl: 2000, mediaPerFlaskMl: 500 },
+  "dna-mass-per-lane-check": { mode: "dml-mass", dnaConcentrationNgPerUl: 50, loadingVolumeUl: 10 },
+  "enzyme-units-per-reaction-check": { mode: "eur-units", enzymeActivityUnitsPerUl: 5, enzymeVolumeUl: 2 },
+  "antibody-mass-per-sample-check": { mode: "ams-mass", antibodyConcentrationUgPerMl: 20, sampleVolumeMl: 0.5 },
+  "exposure-per-dose-check": { mode: "epd-exposure", aucMgHourPerL: 120, doseMg: 30 },
+  "medication-course-days-check": { mode: "mcd-days", totalTabletCount: 84, tabletsPerDay: 2 },
+  "infusion-bag-count-check": { mode: "ibc-count", totalInfusionVolumeMl: 3000, volumePerBagMl: 1000 },
+  "clearance-per-kg-check": { mode: "cpk-per-kg", totalClearanceMlPerMin: 420, bodyWeightKg: 70 },
+  "body-fat-mass-check": { mode: "bfm-mass", bodyFatPercent: 20, bodyWeightKg: 70 },
+  "calorie-deficit-total-check": { mode: "cdt-total", dailyDeficitKcal: 500, dayCount: 14 },
+  "exercise-session-total-duration-check": { mode: "est-total", sessionCount: 12, minutesPerSession: 45 },
+  "protein-intake-per-kg-check": { mode: "pik-per-kg", totalProteinG: 140, bodyWeightKg: 70 },
+  "mean-from-total-check": { mode: "mft-mean", totalValue: 240, sampleCount: 12 },
+  "confidence-interval-width-check": { mode: "ciw-width", upperBound: 12, lowerBound: 7 },
+  "residual-value-check": { mode: "rvc-residual", observedValue: 12, predictedValue: 10 },
+  "slope-rise-run-check": { mode: "srr-slope", riseValue: 6, runValue: 3 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6545,6 +6578,86 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         const mode = modeOf(input, ["tsm-statistic", "tsm-difference"], "tsm-statistic");
         if (mode === "tsm-difference") return computeTsmDifference(input as never);
         return computeTsmStatistic(input as never);
+      }
+      case "culture-flask-count-check": {
+        const mode = modeOf(input, ["cfc-count", "cfc-total"], "cfc-count");
+        if (mode === "cfc-total") return computeCfcTotal(input as never);
+        return computeCfcCount(input as never);
+      }
+      case "dna-mass-per-lane-check": {
+        const mode = modeOf(input, ["dml-mass", "dml-concentration"], "dml-mass");
+        if (mode === "dml-concentration") return computeDmlConcentration(input as never);
+        return computeDmlMass(input as never);
+      }
+      case "enzyme-units-per-reaction-check": {
+        const mode = modeOf(input, ["eur-units", "eur-activity"], "eur-units");
+        if (mode === "eur-activity") return computeEurActivity(input as never);
+        return computeEurUnits(input as never);
+      }
+      case "antibody-mass-per-sample-check": {
+        const mode = modeOf(input, ["ams-mass", "ams-volume"], "ams-mass");
+        if (mode === "ams-volume") return computeAmsVolume(input as never);
+        return computeAmsMass(input as never);
+      }
+      case "exposure-per-dose-check": {
+        const mode = modeOf(input, ["epd-exposure", "epd-auc"], "epd-exposure");
+        if (mode === "epd-auc") return computeEpdAuc(input as never);
+        return computeEpdExposure(input as never);
+      }
+      case "medication-course-days-check": {
+        const mode = modeOf(input, ["mcd-days", "mcd-tablets"], "mcd-days");
+        if (mode === "mcd-tablets") return computeMcdTablets(input as never);
+        return computeMcdDays(input as never);
+      }
+      case "infusion-bag-count-check": {
+        const mode = modeOf(input, ["ibc-count", "ibc-total"], "ibc-count");
+        if (mode === "ibc-total") return computeIbcTotal(input as never);
+        return computeIbcCount(input as never);
+      }
+      case "clearance-per-kg-check": {
+        const mode = modeOf(input, ["cpk-per-kg", "cpk-total"], "cpk-per-kg");
+        if (mode === "cpk-total") return computeCpkTotal(input as never);
+        return computeCpkPerKg(input as never);
+      }
+      case "body-fat-mass-check": {
+        const mode = modeOf(input, ["bfm-mass", "bfm-percent"], "bfm-mass");
+        if (mode === "bfm-percent") return computeBfmPercent(input as never);
+        return computeBfmMass(input as never);
+      }
+      case "calorie-deficit-total-check": {
+        const mode = modeOf(input, ["cdt-total", "cdt-days"], "cdt-total");
+        if (mode === "cdt-days") return computeCdtDays(input as never);
+        return computeCdtTotal(input as never);
+      }
+      case "exercise-session-total-duration-check": {
+        const mode = modeOf(input, ["est-total", "est-sessions"], "est-total");
+        if (mode === "est-sessions") return computeEstSessions(input as never);
+        return computeEstTotal(input as never);
+      }
+      case "protein-intake-per-kg-check": {
+        const mode = modeOf(input, ["pik-per-kg", "pik-total"], "pik-per-kg");
+        if (mode === "pik-total") return computePikTotal(input as never);
+        return computePikPerKg(input as never);
+      }
+      case "mean-from-total-check": {
+        const mode = modeOf(input, ["mft-mean", "mft-total"], "mft-mean");
+        if (mode === "mft-total") return computeMftTotal(input as never);
+        return computeMftMean(input as never);
+      }
+      case "confidence-interval-width-check": {
+        const mode = modeOf(input, ["ciw-width", "ciw-upper"], "ciw-width");
+        if (mode === "ciw-upper") return computeCiwUpper(input as never);
+        return computeCiwWidth(input as never);
+      }
+      case "residual-value-check": {
+        const mode = modeOf(input, ["rvc-residual", "rvc-observed"], "rvc-residual");
+        if (mode === "rvc-observed") return computeRvcObserved(input as never);
+        return computeRvcResidual(input as never);
+      }
+      case "slope-rise-run-check": {
+        const mode = modeOf(input, ["srr-slope", "srr-rise"], "srr-slope");
+        if (mode === "srr-rise") return computeSrrRise(input as never);
+        return computeSrrSlope(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

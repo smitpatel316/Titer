@@ -31,10 +31,10 @@ function entry(version: string): string {
   return whatsNew.slice(start, next < 0 ? undefined : next);
 }
 
-check("registry holds 952 tools (936 shipped + Batch 225 adds 16)", () => {
-  assert.equal(WORKBENCH_TOOLS.length, 952);
+check("registry holds 968 tools (952 shipped + Batch 226 adds 16)", () => {
+  assert.equal(WORKBENCH_TOOLS.length, 968);
   const ids = new Set(WORKBENCH_TOOLS.map((t) => t.id));
-  assert.equal(ids.size, 952);
+  assert.equal(ids.size, 968);
 });
 
 check("whats-new 2.47.0 stays historical at 788 tools, Batches 191-208", () => {
@@ -66,9 +66,9 @@ check("whats-new 2.48.0 claims 824 tools, adds 36, Batches 209-217", () => {
     assert.ok(e.includes(name), `2.48.0 entry does not name ${name}`);
   }
   // 788 (2.47.0) + 36 (2.48.0) = 824; Batch 218 shipped 840 in
-  // 2.50.0; Batch 219 shipped 856 in 2.51.0; Batch 220 shipped 872 in 2.52.0; Batch 221 shipped 888 in 2.53.0; Batch 222 shipped 904 in 2.54.0; Batch 223 shipped 920 in 2.55.0; Batch 224 shipped 936 in 2.56.0; Batch 225 adds 16 unreleased, registry 952, history stays.
+  // 2.50.0; Batch 219 shipped 856 in 2.51.0; Batch 220 shipped 872 in 2.52.0; Batch 221 shipped 888 in 2.53.0; Batch 222 shipped 904 in 2.54.0; Batch 223 shipped 920 in 2.55.0; Batch 224 shipped 936 in 2.56.0; Batch 225 shipped 952 in 2.57.0; Batch 226 adds 16 unreleased, registry 968, history stays.
   assert.equal(788 + 36, 824);
-  assert.equal(936 + 16, WORKBENCH_TOOLS.length);
+  assert.equal(952 + 16, WORKBENCH_TOOLS.length);
 });
 
 check("whats-new 2.46.0 stays historical at 716 tools, Batches 171-190", () => {
