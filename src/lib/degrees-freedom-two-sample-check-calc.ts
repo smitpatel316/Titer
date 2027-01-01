@@ -10,12 +10,12 @@ export function computeDftDegrees(input: { firstSampleSize?: number, secondSampl
   if (!(Number.isInteger(firstSampleSize) && Number.isInteger(secondSampleSize) && firstSampleSize >= 1 && secondSampleSize >= 1 && firstSampleSize <= 1000000000 && secondSampleSize <= 1000000000))
     return { ok: false, error: "Require whole sample sizes in [1, 1000000000]." };
   const degreesOfFreedom = firstSampleSize + secondSampleSize - 2;
-  return finiteOk({ ok: true, degreesOfFreedom, tableData: { columns: ["Degrees of Freedom (Two Sample)", "Value"], rows: [["Degrees of freedom", fmt(degreesOfFreedom)]] } });
+  return finiteOk({ ok: true, degreesOfFreedom, tableData: { columns: ["Degrees of Freedom (Two Sample)", "Value"], rows: [["Degrees of freedom", String(degreesOfFreedom)]] } });
 }
 export function computeDftSecond(input: { degreesOfFreedom?: number, firstSampleSize?: number }): Result<{ secondSampleSize: number; tableData: TableData }> {
   const degreesOfFreedom = input?.degreesOfFreedom ?? 24, firstSampleSize = input?.firstSampleSize ?? 12;
   if (!(Number.isInteger(degreesOfFreedom) && Number.isInteger(firstSampleSize) && degreesOfFreedom >= 0 && degreesOfFreedom <= 2000000000 && firstSampleSize >= 1 && firstSampleSize <= 1000000000 && degreesOfFreedom - firstSampleSize + 2 >= 1 && degreesOfFreedom - firstSampleSize + 2 <= 1000000000))
     return { ok: false, error: "Require whole degrees of freedom in [0, 2000000000], a whole first sample size in [1, 1000000000], and an implied second sample size in [1, 1000000000]." };
   const secondSampleSize = degreesOfFreedom - firstSampleSize + 2;
-  return finiteOk({ ok: true, secondSampleSize, tableData: { columns: ["Degrees of Freedom (Two Sample)", "Value"], rows: [["Second sample size", fmt(secondSampleSize)]] } });
+  return finiteOk({ ok: true, secondSampleSize, tableData: { columns: ["Degrees of Freedom (Two Sample)", "Value"], rows: [["Second sample size", String(secondSampleSize)]] } });
 }
