@@ -17,5 +17,6 @@ export function computeIqrQ3(input: { firstQuartile?: number, interquartileRange
   if (!(firstQuartile >= -1000000000000 && firstQuartile <= 1000000000000 && interquartileRange >= 0 && interquartileRange <= 2000000000000))
     return { ok: false, error: "Require Q1 in [-1000000000000, 1000000000000] and interquartileRange in [0, 2000000000000]." };
   const thirdQuartile = firstQuartile + interquartileRange;
+  if (thirdQuartile > 1000000000000) return { ok: false, error: "Implied Q3 exceeds the supported maximum 1000000000000." };
   return finiteOk({ ok: true, thirdQuartile, tableData: { columns: ["Interquartile Range (IQR)", "Value"], rows: [["Third quartile Q3", fmt(thirdQuartile)]] } });
 }

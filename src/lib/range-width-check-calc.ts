@@ -17,5 +17,6 @@ export function computeRgwMaximum(input: { minimum?: number, rangeWidth?: number
   if (!(minimum >= -1000000000000 && minimum <= 1000000000000 && rangeWidth >= 0 && rangeWidth <= 2000000000000))
     return { ok: false, error: "Require minimum in [-1000000000000, 1000000000000] and rangeWidth in [0, 2000000000000]." };
   const maximum = minimum + rangeWidth;
+  if (maximum > 1000000000000) return { ok: false, error: "Implied maximum exceeds the supported maximum 1000000000000." };
   return finiteOk({ ok: true, maximum, tableData: { columns: ["Range Width", "Value"], rows: [["Maximum", fmt(maximum)]] } });
 }

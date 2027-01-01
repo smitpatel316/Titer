@@ -17,5 +17,6 @@ export function computeFbnIntake(input: { netMl?: number, outputMl?: number }): 
   if (!(netMl >= -10000000 && netMl <= 10000000 && outputMl >= 0 && outputMl <= 10000000 && netMl + outputMl >= 0))
     return { ok: false, error: "Require netMl in [-10000000, 10000000], outputMl in [0, 10000000], and netMl + outputMl >= 0 (intake cannot be negative)." };
   const intakeMl = netMl + outputMl;
+  if (intakeMl > 10000000) return { ok: false, error: "Implied intake exceeds the supported maximum 10000000 mL." };
   return finiteOk({ ok: true, intakeMl, tableData: { columns: ["Fluid Balance (Net)", "Value"], rows: [["Intake (mL)", fmt(intakeMl)]] } });
 }

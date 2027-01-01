@@ -17,5 +17,6 @@ export function computeMidMaximum(input: { midrange?: number, minimum?: number }
   if (!(midrange >= -1000000000000 && midrange <= 1000000000000 && minimum >= -1000000000000 && minimum <= 1000000000000 && midrange >= minimum))
     return { ok: false, error: "Require midrange and minimum in [-1000000000000, 1000000000000] with midrange >= minimum." };
   const maximum = 2 * midrange - minimum;
+  if (maximum > 1000000000000) return { ok: false, error: "Implied maximum exceeds the supported maximum 1000000000000." };
   return finiteOk({ ok: true, maximum, tableData: { columns: ["Midrange", "Value"], rows: [["Maximum", fmt(maximum)]] } });
 }

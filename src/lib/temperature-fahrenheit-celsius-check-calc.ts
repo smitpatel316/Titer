@@ -17,5 +17,6 @@ export function computeTfcFahrenheit(input: { celsius?: number }): Result<{ fahr
   if (!(celsius >= -273.15 && celsius <= 10000))
     return { ok: false, error: "Require celsius in [-273.15, 10000] (not below absolute zero)." };
   const fahrenheit = celsius * 9 / 5 + 32;
+  if (fahrenheit > 10000) return { ok: false, error: "Implied Fahrenheit temperature exceeds the supported maximum 10000." };
   return finiteOk({ ok: true, fahrenheit, tableData: { columns: ["Temperature Fahrenheit / Celsius", "Value"], rows: [["Temperature (Fahrenheit)", fmt(fahrenheit)]] } });
 }

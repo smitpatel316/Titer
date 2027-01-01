@@ -7,15 +7,16 @@ const fmt = (x: number): string => String(Number(x.toPrecision(6)));
 
 export function computeOfpOdds(input: { probability?: number }): Result<{ odds: number; tableData: TableData }> {
   const probability = input?.probability ?? 0.75;
-  if (!(probability > 0 && probability < 1))
-    return { ok: false, error: "Require probability in (0, 1), exclusive." };
+  if (!(probability >= 0 && probability < 1))
+    return { ok: false, error: "Require probability in [0, 1)." };
   const odds = probability / (1 - probability);
+  if (odds > 1000000000000) return { ok: false, error: "Implied odds exceed the supported maximum 1000000000000." };
   return finiteOk({ ok: true, odds, tableData: { columns: ["Odds from Probability", "Value"], rows: [["Odds", fmt(odds)]] } });
 }
 export function computeOfpProbability(input: { odds?: number }): Result<{ probability: number; tableData: TableData }> {
   const odds = input?.odds ?? 3;
-  if (!(odds > 0 && odds <= 1000000000000))
-    return { ok: false, error: "Require odds in (0, 1000000000000]." };
+  if (!(odds >= 0 && odds <= 1000000000000))
+    return { ok: false, error: "Require odds in [0, 1000000000000]." };
   const probability = odds / (1 + odds);
   return finiteOk({ ok: true, probability, tableData: { columns: ["Odds from Probability", "Value"], rows: [["Probability", fmt(probability)]] } });
 }
