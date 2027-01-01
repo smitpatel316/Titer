@@ -1,8 +1,8 @@
-// Batch 223 pins: hub grows 904 -> 920 (adds 16), registry = hub
+// Batch 223 pins: hub grows 904 -> 920 (adds 16; Batch 224 -> 936), registry = hub
 // dialog mounts = MCP cases/examples set-equal, every new example
 // computes, mode typos fail loudly, every dialog input is labeled.
-// What's New history stays exactly as shipped (2.54.0 = 904;
-// 920 is unreleased and must not appear as a shipped claim).
+// What's New history stays exactly as shipped (2.54.0 = 904,
+// 2.55.0 = 920 shipped; Batch 224 grows the registry to 936 unreleased).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { WORKBENCH_TOOLS } from "../src/lib/lab-workbench-registry";
@@ -27,17 +27,17 @@ const NEW_TOOLS = [
   "expected-count-proportion-check"
 ];
 
-assert.equal(WORKBENCH_TOOLS.length, 920);
-assert.equal(904 + 16, WORKBENCH_TOOLS.length);
+assert.equal(WORKBENCH_TOOLS.length, 936);
+assert.equal(920 + 16, WORKBENCH_TOOLS.length);
 const ids = WORKBENCH_TOOLS.map((t) => t.id);
-assert.equal(new Set(ids).size, 920);
+assert.equal(new Set(ids).size, 936);
 const hub = readFileSync("src/components/lab-workbench-dialog.tsx", "utf8");
 const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
 const dialogMounts = [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]);
 const calc = readFileSync("src/lib/workbench-calculator.ts", "utf8");
 const mcpCases = [...calc.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
-assert.equal(mcpCases.length, 920, "MCP adapter cases");
-assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 920, "MCP examples");
+assert.equal(mcpCases.length, 936, "MCP adapter cases");
+assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 936, "MCP examples");
 const panelIds = WORKBENCH_TOOLS.filter((t) => t.kind === "panel").map((t) => t.id);
 const dialogIds = WORKBENCH_TOOLS.filter((t) => t.kind === "dialog").map((t) => t.id);
 assert.deepEqual([...panelCases].sort(), [...panelIds].sort(), "hub panels set-equal registry panels");
@@ -66,4 +66,4 @@ for (const claim of ["grows to 716 tools", "grows to 788 tools", "grows to 824 t
 assert.ok(whatsNew.includes('version: "2.55.0"'), "whats-new 2.55.0 entry ships the 920 claim");
 assert.ok(whatsNew.includes('version: "2.53.0"'), "whats-new 2.53.0 entry ships the 888 claim");
 assert.ok(whatsNew.includes('version: "2.54.0"'), "whats-new 2.54.0 entry ships the 904 claim");
-console.log("ok   batch223 wiring tests passed (920 tools, adds 16)");
+console.log("ok   batch223 wiring tests passed (936 tools, adds 16)");

@@ -954,6 +954,22 @@ import { computeSdvVariance, computeSdvSd } from "./sd-variance-check-calc";
 import { computePpcPercent, computePpcTotal } from "./proportion-percent-check-calc";
 import { computeSsmMean, computeSsmSs } from "./sum-of-squares-mean-check-calc";
 import { computeEcpExpected, computeEcpProportion } from "./expected-count-proportion-check-calc";
+import { computeItdTotal, computeItdPerCycle } from "./incubation-total-duration-check-calc";
+import { computeCvpPercent, computeCvpTotal } from "./cell-viability-percent-check-calc";
+import { computeDcaConcentration, computeDcaAbsorbance } from "./dna-concentration-a260-check-calc";
+import { computeGrdDistance, computeGrdRate } from "./gel-run-distance-check-calc";
+import { computeVodVolume, computeVodConcentration } from "./volume-distribution-check-calc";
+import { computeErkRate, computeErkHalfLife } from "./elimination-rate-constant-check-calc";
+import { computeBavPercent, computeBavOralAuc } from "./bioavailability-percent-check-calc";
+import { computePtrRatio, computePtrTrough } from "./peak-trough-ratio-check-calc";
+import { computePprPulse, computePprSystolic } from "./pulse-pressure-check-calc";
+import { computeMvnVentilation, computeMvnTidal } from "./minute-ventilation-check-calc";
+import { computeWipPerKg, computeWipTotal } from "./water-intake-per-kg-check-calc";
+import { computeSepPercent, computeSepInBed } from "./sleep-efficiency-percent-check-calc";
+import { computeFrvRatio, computeFrvVariance } from "./f-ratio-variances-check-calc";
+import { computeDftDegrees, computeDftSecond } from "./degrees-freedom-two-sample-check-calc";
+import { computeStgTotal, computeStgPerGroup } from "./sample-total-groups-check-calc";
+import { computeVmrRatio, computeVmrVariance } from "./variance-mean-ratio-check-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2988,6 +3004,22 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "proportion-percent-check": { mode: "ppc-percent", successes: 45, totalCount: 60 },
   "sum-of-squares-mean-check": { mode: "ssm-mean", sumOfSquares: 120, degreesOfFreedom: 12 },
   "expected-count-proportion-check": { mode: "ecp-expected", totalCount: 200, proportion: 0.25 },
+  "incubation-total-duration-check": { mode: "itd-total", cycleCount: 30, minutesPerCycle: 2 },
+  "cell-viability-percent-check": { mode: "cvp-percent", viableCells: 90, totalCells: 100 },
+  "dna-concentration-a260-check": { mode: "dca-concentration", absorbance260: 0.8, dilutionFactor: 10 },
+  "gel-run-distance-check": { mode: "grd-distance", rateMmPerMinute: 2.5, durationMinutes: 40 },
+  "volume-distribution-check": { mode: "vod-volume", doseMg: 500, concentrationMgPerL: 10 },
+  "elimination-rate-constant-check": { mode: "erk-rate", halfLifeHours: 6 },
+  "bioavailability-percent-check": { mode: "bav-percent", oralAuc: 80, intravenousAuc: 100 },
+  "peak-trough-ratio-check": { mode: "ptr-ratio", peakConcentration: 40, troughConcentration: 10 },
+  "pulse-pressure-check": { mode: "ppr-pulse", systolicMmHg: 120, diastolicMmHg: 80 },
+  "minute-ventilation-check": { mode: "mvn-ventilation", tidalVolumeMl: 500, breathsPerMinute: 12 },
+  "water-intake-per-kg-check": { mode: "wip-per-kg", totalWaterMl: 2100, bodyWeightKg: 70 },
+  "sleep-efficiency-percent-check": { mode: "sep-percent", minutesAsleep: 420, minutesInBed: 480 },
+  "f-ratio-variances-check": { mode: "frv-ratio", firstVariance: 18, secondVariance: 9 },
+  "degrees-freedom-two-sample-check": { mode: "dft-degrees", firstSampleSize: 12, secondSampleSize: 14 },
+  "sample-total-groups-check": { mode: "stg-total", groupCount: 4, perGroupCount: 25 },
+  "variance-mean-ratio-check": { mode: "vmr-ratio", variance: 30, mean: 10 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6321,6 +6353,86 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         const mode = modeOf(input, ["ecp-expected", "ecp-proportion"], "ecp-expected");
         if (mode === "ecp-proportion") return computeEcpProportion(input as never);
         return computeEcpExpected(input as never);
+      }
+      case "incubation-total-duration-check": {
+        const mode = modeOf(input, ["itd-total", "itd-per-cycle"], "itd-total");
+        if (mode === "itd-per-cycle") return computeItdPerCycle(input as never);
+        return computeItdTotal(input as never);
+      }
+      case "cell-viability-percent-check": {
+        const mode = modeOf(input, ["cvp-percent", "cvp-total"], "cvp-percent");
+        if (mode === "cvp-total") return computeCvpTotal(input as never);
+        return computeCvpPercent(input as never);
+      }
+      case "dna-concentration-a260-check": {
+        const mode = modeOf(input, ["dca-concentration", "dca-absorbance"], "dca-concentration");
+        if (mode === "dca-absorbance") return computeDcaAbsorbance(input as never);
+        return computeDcaConcentration(input as never);
+      }
+      case "gel-run-distance-check": {
+        const mode = modeOf(input, ["grd-distance", "grd-rate"], "grd-distance");
+        if (mode === "grd-rate") return computeGrdRate(input as never);
+        return computeGrdDistance(input as never);
+      }
+      case "volume-distribution-check": {
+        const mode = modeOf(input, ["vod-volume", "vod-concentration"], "vod-volume");
+        if (mode === "vod-concentration") return computeVodConcentration(input as never);
+        return computeVodVolume(input as never);
+      }
+      case "elimination-rate-constant-check": {
+        const mode = modeOf(input, ["erk-rate", "erk-half-life"], "erk-rate");
+        if (mode === "erk-half-life") return computeErkHalfLife(input as never);
+        return computeErkRate(input as never);
+      }
+      case "bioavailability-percent-check": {
+        const mode = modeOf(input, ["bav-percent", "bav-oral-auc"], "bav-percent");
+        if (mode === "bav-oral-auc") return computeBavOralAuc(input as never);
+        return computeBavPercent(input as never);
+      }
+      case "peak-trough-ratio-check": {
+        const mode = modeOf(input, ["ptr-ratio", "ptr-trough"], "ptr-ratio");
+        if (mode === "ptr-trough") return computePtrTrough(input as never);
+        return computePtrRatio(input as never);
+      }
+      case "pulse-pressure-check": {
+        const mode = modeOf(input, ["ppr-pulse", "ppr-systolic"], "ppr-pulse");
+        if (mode === "ppr-systolic") return computePprSystolic(input as never);
+        return computePprPulse(input as never);
+      }
+      case "minute-ventilation-check": {
+        const mode = modeOf(input, ["mvn-ventilation", "mvn-tidal"], "mvn-ventilation");
+        if (mode === "mvn-tidal") return computeMvnTidal(input as never);
+        return computeMvnVentilation(input as never);
+      }
+      case "water-intake-per-kg-check": {
+        const mode = modeOf(input, ["wip-per-kg", "wip-total"], "wip-per-kg");
+        if (mode === "wip-total") return computeWipTotal(input as never);
+        return computeWipPerKg(input as never);
+      }
+      case "sleep-efficiency-percent-check": {
+        const mode = modeOf(input, ["sep-percent", "sep-in-bed"], "sep-percent");
+        if (mode === "sep-in-bed") return computeSepInBed(input as never);
+        return computeSepPercent(input as never);
+      }
+      case "f-ratio-variances-check": {
+        const mode = modeOf(input, ["frv-ratio", "frv-variance"], "frv-ratio");
+        if (mode === "frv-variance") return computeFrvVariance(input as never);
+        return computeFrvRatio(input as never);
+      }
+      case "degrees-freedom-two-sample-check": {
+        const mode = modeOf(input, ["dft-degrees", "dft-second-sample"], "dft-degrees");
+        if (mode === "dft-second-sample") return computeDftSecond(input as never);
+        return computeDftDegrees(input as never);
+      }
+      case "sample-total-groups-check": {
+        const mode = modeOf(input, ["stg-total", "stg-per-group"], "stg-total");
+        if (mode === "stg-per-group") return computeStgPerGroup(input as never);
+        return computeStgTotal(input as never);
+      }
+      case "variance-mean-ratio-check": {
+        const mode = modeOf(input, ["vmr-ratio", "vmr-variance"], "vmr-ratio");
+        if (mode === "vmr-variance") return computeVmrVariance(input as never);
+        return computeVmrRatio(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
