@@ -9,8 +9,9 @@ export function computeSdfFactor(input: { finalVolumeMl?: number, initialVolumeM
   const finalVolumeMl = input?.finalVolumeMl ?? 50, initialVolumeMl = input?.initialVolumeMl ?? 5;
   if (!(initialVolumeMl > 0 && initialVolumeMl <= 1000000 && finalVolumeMl >= initialVolumeMl && finalVolumeMl <= 1000000))
     return { ok: false, error: "Require 0 < initial volume <= final volume <= 1000000 mL." };
-  const dilutionFactor = finalVolumeMl / initialVolumeMl;
-  if (dilutionFactor > 1000000) return { ok: false, error: "Implied dilution factor exceeds the supported maximum 1000000." };
+  const rawFactor = finalVolumeMl / initialVolumeMl;
+  if (rawFactor > 1000000 * (1 + 1e-9)) return { ok: false, error: "Implied dilution factor exceeds the supported maximum 1000000." };
+  const dilutionFactor = Math.min(rawFactor, 1000000);
   return finiteOk({ ok: true, dilutionFactor, tableData: { columns: ["Sample Dilution Factor", "Value"], rows: [["Dilution factor", fmt(dilutionFactor)]] } });
 }
 export function computeSdfInitial(input: { finalVolumeMl?: number, dilutionFactor?: number }): Result<{ initialVolumeMl: number; tableData: TableData }> {

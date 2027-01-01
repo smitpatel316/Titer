@@ -49,4 +49,10 @@ assert.ok(computeEcpExpected({ totalCount: 0, proportion: 0.25 }).ok);
 assert.ok(!computePpcTotal({ successes: 0, percent: 75 }).ok);
 const near = computePpcTotal({ successes: 1, percent: 33.3333333333 });
 assert.ok(near.ok && near.totalCount === 3 && near.tableData.rows[0][1] === "3");
+// Exact-boundary results at the inclusive cap survive float error (CR #1043).
+const sdfEdge = computeSdfFactor({ finalVolumeMl: 2.7, initialVolumeMl: 0.0000027 });
+assert.ok(sdfEdge.ok && sdfEdge.dilutionFactor === 1000000);
+const sadtEdge = computeSadtPerM2({ totalDoseMg: 700000, bodySurfaceAreaM2: 0.7 });
+assert.ok(sadtEdge.ok && sadtEdge.doseMgPerM2 === 1000000);
+assert.ok(!computeSdfFactor({ finalVolumeMl: 2.8, initialVolumeMl: 0.0000027 }).ok);
 console.log("ok   sweep205 math tests passed");
