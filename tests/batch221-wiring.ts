@@ -27,17 +27,17 @@ const NEW_TOOLS = [
   "coefficient-determination-check"
 ];
 
-assert.equal(WORKBENCH_TOOLS.length, 952);
-assert.equal(936 + 16, WORKBENCH_TOOLS.length);
+assert.equal(WORKBENCH_TOOLS.length, 968);
+assert.equal(952 + 16, WORKBENCH_TOOLS.length);
 const ids = WORKBENCH_TOOLS.map((t) => t.id);
-assert.equal(new Set(ids).size, 952);
+assert.equal(new Set(ids).size, 968);
 const hub = readFileSync("src/components/lab-workbench-dialog.tsx", "utf8");
 const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
 const dialogMounts = [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]);
 const calc = readFileSync("src/lib/workbench-calculator.ts", "utf8");
 const mcpCases = [...calc.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
-assert.equal(mcpCases.length, 952, "MCP adapter cases");
-assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 952, "MCP examples");
+assert.equal(mcpCases.length, 968, "MCP adapter cases");
+assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 968, "MCP examples");
 const panelIds = WORKBENCH_TOOLS.filter((t) => t.kind === "panel").map((t) => t.id);
 const dialogIds = WORKBENCH_TOOLS.filter((t) => t.kind === "dialog").map((t) => t.id);
 assert.deepEqual([...panelCases].sort(), [...panelIds].sort(), "hub panels set-equal registry panels");
@@ -69,4 +69,4 @@ assert.ok(whatsNew.includes('version: "2.54.0"'), "whats-new 2.54.0 entry ships 
 assert.ok(whatsNew.includes('version: "2.55.0"'), "whats-new 2.55.0 entry ships the 920 claim");
 assert.ok(whatsNew.includes('version: "2.56.0"'), "whats-new 2.56.0 entry ships the 936 claim");
 assert.ok(whatsNew.includes('version: "2.57.0"'), "whats-new 2.57.0 entry ships the 952 claim");
-console.log("ok   batch221 wiring tests passed (952 tools, adds 16)");
+console.log("ok   batch221 wiring tests passed (968 tools, adds 16)");

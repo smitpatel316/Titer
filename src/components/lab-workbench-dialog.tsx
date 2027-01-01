@@ -826,6 +826,22 @@ import { MarginOfErrorCheckDialog } from "./margin-of-error-check-dialog";
 import { VarianceOfMeanCheckDialog } from "./variance-of-mean-check-dialog";
 import { PercentileRankPercentCheckDialog } from "./percentile-rank-percent-check-dialog";
 import { TStatisticMeanDifferenceCheckDialog } from "./t-statistic-mean-difference-check-dialog";
+import { CultureFlaskCountCheckDialog } from "./culture-flask-count-check-dialog";
+import { DnaMassPerLaneCheckDialog } from "./dna-mass-per-lane-check-dialog";
+import { EnzymeUnitsPerReactionCheckDialog } from "./enzyme-units-per-reaction-check-dialog";
+import { AntibodyMassPerSampleCheckDialog } from "./antibody-mass-per-sample-check-dialog";
+import { ExposurePerDoseCheckDialog } from "./exposure-per-dose-check-dialog";
+import { MedicationCourseDaysCheckDialog } from "./medication-course-days-check-dialog";
+import { InfusionBagCountCheckDialog } from "./infusion-bag-count-check-dialog";
+import { ClearancePerKgCheckDialog } from "./clearance-per-kg-check-dialog";
+import { BodyFatMassCheckDialog } from "./body-fat-mass-check-dialog";
+import { CalorieDeficitTotalCheckDialog } from "./calorie-deficit-total-check-dialog";
+import { ExerciseSessionTotalDurationCheckDialog } from "./exercise-session-total-duration-check-dialog";
+import { ProteinIntakePerKgCheckDialog } from "./protein-intake-per-kg-check-dialog";
+import { MeanFromTotalCheckDialog } from "./mean-from-total-check-dialog";
+import { ConfidenceIntervalWidthCheckDialog } from "./confidence-interval-width-check-dialog";
+import { ResidualValueCheckDialog } from "./residual-value-check-dialog";
+import { SlopeRiseRunCheckDialog } from "./slope-rise-run-check-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -4588,6 +4604,86 @@ export function LabWorkbenchDialog({
         open={openDialogId === "t-statistic-mean-difference-check"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("T Statistic from Mean Difference")}
+      />
+      <CultureFlaskCountCheckDialog
+        open={openDialogId === "culture-flask-count-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Culture Flask Count")}
+      />
+      <DnaMassPerLaneCheckDialog
+        open={openDialogId === "dna-mass-per-lane-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DNA Mass per Lane")}
+      />
+      <EnzymeUnitsPerReactionCheckDialog
+        open={openDialogId === "enzyme-units-per-reaction-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Enzyme Units per Reaction")}
+      />
+      <AntibodyMassPerSampleCheckDialog
+        open={openDialogId === "antibody-mass-per-sample-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Antibody Mass per Sample")}
+      />
+      <ExposurePerDoseCheckDialog
+        open={openDialogId === "exposure-per-dose-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Exposure per Dose")}
+      />
+      <MedicationCourseDaysCheckDialog
+        open={openDialogId === "medication-course-days-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Medication Course Days")}
+      />
+      <InfusionBagCountCheckDialog
+        open={openDialogId === "infusion-bag-count-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Infusion Bag Count")}
+      />
+      <ClearancePerKgCheckDialog
+        open={openDialogId === "clearance-per-kg-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Clearance per kg")}
+      />
+      <BodyFatMassCheckDialog
+        open={openDialogId === "body-fat-mass-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Body Fat Mass")}
+      />
+      <CalorieDeficitTotalCheckDialog
+        open={openDialogId === "calorie-deficit-total-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Calorie Deficit Total")}
+      />
+      <ExerciseSessionTotalDurationCheckDialog
+        open={openDialogId === "exercise-session-total-duration-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Exercise Session Total Duration")}
+      />
+      <ProteinIntakePerKgCheckDialog
+        open={openDialogId === "protein-intake-per-kg-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Protein Intake per kg")}
+      />
+      <MeanFromTotalCheckDialog
+        open={openDialogId === "mean-from-total-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Mean from Total")}
+      />
+      <ConfidenceIntervalWidthCheckDialog
+        open={openDialogId === "confidence-interval-width-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Confidence Interval Width")}
+      />
+      <ResidualValueCheckDialog
+        open={openDialogId === "residual-value-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Residual Value")}
+      />
+      <SlopeRiseRunCheckDialog
+        open={openDialogId === "slope-rise-run-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Slope from Rise and Run")}
       />
     </>
   );
