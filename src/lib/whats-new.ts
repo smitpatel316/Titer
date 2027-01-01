@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.58.0",
+    title: "Titer 2.58.0 \u2014 Scientific Workbench grows to 968 tools (Batch 226)",
+    items: [
+      "The Scientific Workbench hub of 968 tools adds 16 new calculators in Batch 226 \u2014 antibody mass per sample, body fat mass, calorie deficit total, clearance per kg, confidence interval width, culture flask count, DNA mass per lane, enzyme units per reaction, exercise session total duration, exposure per dose, infusion bag count, mean from total, medication course days, protein intake per kg, residual value, and slope from rise over run \u2014 each with two modes, visible labels on every input, and finite/range guards, runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 207 audit fixes ride along: exact whole counts at large magnitude (aliquot count, cumulative-dose cycles, gel buffer count, percentile count below) are accepted with a scale-aware tolerance instead of being rejected by float dust below one ulp, while genuinely fractional implied counts still reject; aliquot count and percentile count below display exactly instead of rounding to six significant figures; and the displayed percentile rank percent round-trips, so re-entering it recovers the same whole count below.",
+    ],
+  },
+  {
     version: "2.57.0",
     title: "Titer 2.57.0 \u2014 Scientific Workbench grows to 952 tools (Batch 225)",
     items: [
