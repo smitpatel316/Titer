@@ -14,7 +14,7 @@ export function computeCdoCumulative(input: { dosePerCycleMg?: number, cycleCoun
 }
 export function computeCdoCycles(input: { cumulativeDoseMg?: number, dosePerCycleMg?: number }): Result<{ cycleCount: number; tableData: TableData }> {
   const cumulativeDoseMg = input?.cumulativeDoseMg ?? 450, dosePerCycleMg = input?.dosePerCycleMg ?? 75;
-  if (!(cumulativeDoseMg >= 0 && cumulativeDoseMg <= 1000000000 && dosePerCycleMg > 0 && dosePerCycleMg <= 1000000 && cumulativeDoseMg / dosePerCycleMg <= 100000 && Math.abs(cumulativeDoseMg / dosePerCycleMg - Math.round(cumulativeDoseMg / dosePerCycleMg)) < 1e-9))
+  if (!(cumulativeDoseMg >= 0 && cumulativeDoseMg <= 1000000000 && dosePerCycleMg > 0 && dosePerCycleMg <= 1000000 && cumulativeDoseMg / dosePerCycleMg <= 100000 && Math.abs(cumulativeDoseMg / dosePerCycleMg - Math.round(cumulativeDoseMg / dosePerCycleMg)) <= Math.max(1e-9, 8 * Number.EPSILON * Math.abs(cumulativeDoseMg / dosePerCycleMg))))
     return { ok: false, error: "Require cumulative dose in [0, 1000000000] mg, dose per cycle in (0, 1000000] mg, and an implied whole cycle count <= 100000." };
   const cycleCount = Math.round(cumulativeDoseMg / dosePerCycleMg);
   return finiteOk({ ok: true, cycleCount, tableData: { columns: ["Cumulative Dose", "Value"], rows: [["Cycle count", fmt(cycleCount)]] } });

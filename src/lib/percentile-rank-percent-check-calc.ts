@@ -17,7 +17,7 @@ export function computePrkPercent(input: { countBelow?: number, totalCount?: num
 }
 export function computePrkCountBelow(input: { percentileRankPercent?: number, totalCount?: number }): Result<{ countBelow: number; tableData: TableData }> {
   const percentileRankPercent = input?.percentileRankPercent ?? 75, totalCount = input?.totalCount ?? 60;
-  if (!(percentileRankPercent >= 0 && percentileRankPercent <= 100 && Number.isInteger(totalCount) && totalCount >= 1 && totalCount <= 1000000000 && Math.abs(percentileRankPercent * totalCount / 100 - Math.round(percentileRankPercent * totalCount / 100)) < 1e-9))
+  if (!(percentileRankPercent >= 0 && percentileRankPercent <= 100 && Number.isInteger(totalCount) && totalCount >= 1 && totalCount <= 1000000000 && Math.abs(percentileRankPercent * totalCount / 100 - Math.round(percentileRankPercent * totalCount / 100)) <= Math.max(1e-9, 8 * Number.EPSILON * Math.abs(percentileRankPercent * totalCount / 100))))
     return { ok: false, error: "Require percentile rank percent in [0, 100], a whole total count in [1, 1000000000], and an implied whole count below." };
   const countBelow = Math.round(percentileRankPercent * totalCount / 100);
   return finiteOk({ ok: true, countBelow, tableData: { columns: ["Percentile Rank Percent", "Value"], rows: [["Count below", fmt(countBelow)]] } });
