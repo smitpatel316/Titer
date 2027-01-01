@@ -22,4 +22,8 @@ assert.ok(!computeGbvGels({ totalBufferMl: 1000, bufferPerGelMl: 300 }).ok);
 // Small exact wholes still pass.
 assert.ok(computeCdoCycles({ cumulativeDoseMg: 450, dosePerCycleMg: 75 }).ok);
 assert.ok(computeGbvGels({ totalBufferMl: 2000, bufferPerGelMl: 500 }).ok);
+// Fractional implied counts at large magnitude still reject (scaled
+// tolerance must not widen into genuine fractions; CR #1049).
+assert.ok(!computeAlqCount({ totalVolumeUl: 9999999.000001, aliquotVolumeUl: 1 }).ok);
+assert.ok(!computePrkCountBelow({ percentileRankPercent: 60.0000000001, totalCount: 1e9 }).ok);
 console.log("ok   sweep207 math tests passed");

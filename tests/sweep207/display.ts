@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { computeAlqCount } from "../../src/lib/aliquot-count-check-calc";
-import { computePrkCountBelow } from "../../src/lib/percentile-rank-percent-check-calc";
+import { computePrkCountBelow, computePrkPercent } from "../../src/lib/percentile-rank-percent-check-calc";
 
 const alq = computeAlqCount({ totalVolumeUl: 1234567, aliquotVolumeUl: 1 });
 assert.ok(alq.ok && alq.tableData.rows[0][1] === "1234567", "aliquot count exact, not 1234570");
@@ -14,4 +14,10 @@ for (const [file, needle] of [
   ["percentile-rank-percent-check-dialog.tsx", "String(r1.countBelow)"],
 ] as const)
   assert.ok(readFileSync(`src/components/${file}`, "utf8").includes(needle), `${file} exact whole count`);
+// Displayed percent round-trips: feeding the table string back into
+// count-below recovers the exact count (CR #1049).
+const pct = computePrkPercent({ countBelow: 86932389, totalCount: 587659745 });
+assert.ok(pct.ok);
+const back = computePrkCountBelow({ percentileRankPercent: Number(pct.tableData.rows[0][1]), totalCount: 587659745 });
+assert.ok(back.ok && back.countBelow === 86932389, "displayed percent re-enters to same count");
 console.log("ok   sweep207 display tests passed");

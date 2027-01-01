@@ -3,10 +3,9 @@ import { finiteOk } from "./finite-result";
 import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
-const fmt = (x: number): string => String(Number(x.toPrecision(6)));
 // Bounded percent strictly below 100 must not display as exactly
 // the cap at 6 sig figs; keep enough digits (sweep205).
-const fmtBounded = (x: number): string => String(Number(x.toPrecision(15)));
+const fmtBounded = (x: number): string => String(x); // shortest round-trip: re-entering displayed percent must imply the same whole count (CR #1049)
 
 export function computePrkPercent(input: { countBelow?: number, totalCount?: number }): Result<{ percentileRankPercent: number; tableData: TableData }> {
   const countBelow = input?.countBelow ?? 45, totalCount = input?.totalCount ?? 60;
