@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.55.0",
+    title: "Titer 2.55.0 \u2014 Scientific Workbench grows to 920 tools (Batch 223)",
+    items: [
+      "The Scientific Workbench hub of 920 tools adds 16 new calculators in Batch 223 \u2014 molecular (cell suspension volume, sample dilution factor, gel well volume, RNA yield per million cells), pharmacology (infusion total volume, surface area dose total, AUC trapezoid segment, percent remaining), clinical (heart rate period, protein calorie grams, sleep cycle duration, hydration rate), and statistics (SD/variance, proportion percent, sum of squares mean, expected count from proportion) \u2014 each with two modes, visible labels on every input, and finite/range guards, runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 204 audit fixes ride along: Batch 222 inverse results far outside the forward input domain (implied volume, dose, interval, intake, dye, sample, quartiles, odds, mass, period, rate, stride, strength, Fahrenheit) are rejected instead of exported as valid; zero volume/dose/concentration/mass/distance/strength and zero probability/odds are allowed where the result is defined; whole-cells-needed no longer undercounts a real fraction just above an integer; and odds-from-probability never displays probability as exactly 1 for large finite odds.",
+    ],
+  },
+  {
     version: "2.54.0",
     title: "Titer 2.54.0 \u2014 Scientific Workbench grows to 904 tools (Batch 222)",
     items: [
