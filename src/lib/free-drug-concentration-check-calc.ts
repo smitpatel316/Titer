@@ -9,12 +9,12 @@ export function computeFdcFree(input: { totalConcentration?: number, freeFractio
   if (!Number.isFinite(totalConcentration) || totalConcentration < 0 || totalConcentration > 1000000000000 || !Number.isFinite(freeFractionPercent) || freeFractionPercent < 0 || freeFractionPercent > 100)
     return { ok: false, error: "Require totalConcentration in [0, 1000000000000], freeFractionPercent in [0, 100]." };
   const freeConcentration = totalConcentration * freeFractionPercent / 100;
-  return finiteOk({ ok: true, freeConcentration, tableData: { columns: ["Free concentration", "Value"], rows: [["Free concentration", freeConcentration.toFixed(4)]] } });
+  return finiteOk({ ok: true, freeConcentration, tableData: { columns: ["Free concentration", "Value"], rows: [["Free concentration", String(Number(freeConcentration.toPrecision(6)))]] } });
 }
 export function computeFdcTotal(input: { freeConcentration?: number, freeFractionPercent?: number }): Result<{ totalConcentration: number; tableData: TableData }> {
   const freeConcentration = input?.freeConcentration ?? 5, freeFractionPercent = input?.freeFractionPercent ?? 5;
   if (!Number.isFinite(freeConcentration) || freeConcentration < 0 || freeConcentration > 1000000000000 || !Number.isFinite(freeFractionPercent) || freeFractionPercent <= 0 || freeFractionPercent > 100)
     return { ok: false, error: "Require freeConcentration in [0, 1000000000000], freeFractionPercent in (0, 100]." };
   const totalConcentration = freeConcentration * 100 / freeFractionPercent;
-  return finiteOk({ ok: true, totalConcentration, tableData: { columns: ["Total concentration", "Value"], rows: [["Total concentration", totalConcentration.toFixed(4)]] } });
+  return finiteOk({ ok: true, totalConcentration, tableData: { columns: ["Total concentration", "Value"], rows: [["Total concentration", String(Number(totalConcentration.toPrecision(6)))]] } });
 }

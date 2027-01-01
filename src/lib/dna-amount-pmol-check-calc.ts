@@ -9,12 +9,12 @@ export function computeDapPmol(input: { massNg?: number, lengthBp?: number }): R
   if (!Number.isFinite(massNg) || massNg <= 0 || massNg > 1000000000 || !Number.isFinite(lengthBp) || lengthBp <= 0 || lengthBp > 1000000000)
     return { ok: false, error: "Require massNg in (0, 1000000000], lengthBp in (0, 1000000000]." };
   const amountPmol = massNg * 1000 / (lengthBp * 650);
-  return finiteOk({ ok: true, amountPmol, tableData: { columns: ["Amount (pmol)", "Value"], rows: [["Amount (pmol)", amountPmol.toFixed(4)]] } });
+  return finiteOk({ ok: true, amountPmol, tableData: { columns: ["Amount (pmol)", "Value"], rows: [["Amount (pmol)", String(Number(amountPmol.toPrecision(6)))]] } });
 }
 export function computeDapNg(input: { amountPmol?: number, lengthBp?: number }): Result<{ massNg: number; tableData: TableData }> {
   const amountPmol = input?.amountPmol ?? 0.15, lengthBp = input?.lengthBp ?? 1000;
   if (!Number.isFinite(amountPmol) || amountPmol <= 0 || amountPmol > 1000000000 || !Number.isFinite(lengthBp) || lengthBp <= 0 || lengthBp > 1000000000)
     return { ok: false, error: "Require amountPmol in (0, 1000000000], lengthBp in (0, 1000000000]." };
   const massNg = amountPmol * lengthBp * 650 / 1000;
-  return finiteOk({ ok: true, massNg, tableData: { columns: ["DNA mass (ng)", "Value"], rows: [["DNA mass (ng)", massNg.toFixed(2)]] } });
+  return finiteOk({ ok: true, massNg, tableData: { columns: ["DNA mass (ng)", "Value"], rows: [["DNA mass (ng)", String(Number(massNg.toPrecision(6)))]] } });
 }
