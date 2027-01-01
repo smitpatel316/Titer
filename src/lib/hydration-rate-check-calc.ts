@@ -10,6 +10,7 @@ export function computeHydRate(input: { totalVolumeMl?: number, durationHours?: 
   if (!(totalVolumeMl >= 0 && totalVolumeMl <= 1000000 && durationHours > 0 && durationHours <= 10000))
     return { ok: false, error: "Require total volume in [0, 1000000] mL and duration in (0, 10000] hours." };
   const rateMlPerHour = totalVolumeMl / durationHours;
+  if (rateMlPerHour > 100000) return { ok: false, error: "Implied rate exceeds the supported maximum 100000 mL/hour." };
   return finiteOk({ ok: true, rateMlPerHour, tableData: { columns: ["Hydration Rate", "Value"], rows: [["Rate (mL/hour)", fmt(rateMlPerHour)]] } });
 }
 export function computeHydTotal(input: { rateMlPerHour?: number, durationHours?: number }): Result<{ totalVolumeMl: number; tableData: TableData }> {
@@ -17,5 +18,6 @@ export function computeHydTotal(input: { rateMlPerHour?: number, durationHours?:
   if (!(rateMlPerHour >= 0 && rateMlPerHour <= 100000 && durationHours > 0 && durationHours <= 10000))
     return { ok: false, error: "Require rate in [0, 100000] mL/hour and duration in (0, 10000] hours." };
   const totalVolumeMl = rateMlPerHour * durationHours;
+  if (totalVolumeMl > 1000000) return { ok: false, error: "Implied total volume exceeds the supported maximum 1000000 mL." };
   return finiteOk({ ok: true, totalVolumeMl, tableData: { columns: ["Hydration Rate", "Value"], rows: [["Total volume (mL)", fmt(totalVolumeMl)]] } });
 }

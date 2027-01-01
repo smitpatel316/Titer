@@ -17,5 +17,6 @@ export function computeSsmSs(input: { meanSquare?: number, degreesOfFreedom?: nu
   if (!(meanSquare >= 0 && meanSquare <= 1000000000000 && Number.isInteger(degreesOfFreedom) && degreesOfFreedom >= 1 && degreesOfFreedom <= 1000000000))
     return { ok: false, error: "Require mean square in [0, 1000000000000] and whole degrees of freedom in [1, 1000000000]." };
   const sumOfSquares = meanSquare * degreesOfFreedom;
+  if (sumOfSquares > 1000000000000) return { ok: false, error: "Implied sum of squares exceeds the supported maximum 1000000000000." };
   return finiteOk({ ok: true, sumOfSquares, tableData: { columns: ["Sum of Squares Mean", "Value"], rows: [["Sum of squares", fmt(sumOfSquares)]] } });
 }

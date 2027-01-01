@@ -14,8 +14,9 @@ export function computePpcPercent(input: { successes?: number, totalCount?: numb
 }
 export function computePpcTotal(input: { successes?: number, percent?: number }): Result<{ totalCount: number; tableData: TableData }> {
   const successes = input?.successes ?? 45, percent = input?.percent ?? 75;
-  if (!(Number.isInteger(successes) && successes >= 0 && successes <= 1000000000 && percent > 0 && percent <= 100 && Math.abs(100 * successes / percent - Math.round(100 * successes / percent)) < 1e-9))
-    return { ok: false, error: "Require whole successes in [0, 1000000000], percent in (0, 100], and an implied whole total count." };
-  const totalCount = 100 * successes / percent;
-  return finiteOk({ ok: true, totalCount, tableData: { columns: ["Proportion Percent", "Value"], rows: [["Total count", fmt(totalCount)]] } });
+  if (!(Number.isInteger(successes) && successes >= 1 && successes <= 1000000000 && percent > 0 && percent <= 100 && Math.abs(100 * successes / percent - Math.round(100 * successes / percent)) < 1e-9))
+    return { ok: false, error: "Require whole successes in [1, 1000000000], percent in (0, 100], and an implied whole total count." };
+  const totalCount = Math.round(100 * successes / percent);
+  if (totalCount > 1000000000) return { ok: false, error: "Implied total count exceeds the supported maximum 1000000000." };
+  return finiteOk({ ok: true, totalCount, tableData: { columns: ["Proportion Percent", "Value"], rows: [["Total count", String(totalCount)]] } });
 }
