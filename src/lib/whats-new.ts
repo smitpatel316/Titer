@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.57.0",
+    title: "Titer 2.57.0 \u2014 Scientific Workbench grows to 952 tools (Batch 225)",
+    items: [
+      "The Scientific Workbench hub of 952 tools adds 16 new calculators in Batch 225 \u2014 aliquot count, ankle-brachial index, cumulative dose, drug amount per vial, ejection fraction percent, gel buffer volume, half-life count, heart rate reserve, margin of error, percentile rank percent, plasmid mass per reaction, protein yield per litre, t statistic for a mean difference, variance of the mean, waist-hip ratio, and weight-based infusion rate \u2014 each with two modes, visible labels on every input, and finite/range guards, runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 206 audit fixes ride along: Batch 224 results far outside the paired mode's input domain (bioavailability percent/oral AUC, A260 absorbance, elimination rate/half-life, F ratio/first variance, gel migration rate, incubation minutes per cycle, tidal volume, peak/trough ratio, variance/mean ratio/variance, volume of distribution/concentration, water intake per kg/total) are rejected instead of exported as valid, with exact-boundary round trips preserved; whole total cells and time in bed return exact integers; pooled two-sample degrees of freedom requires at least two per sample; peak concentration must be at least the trough (ratio at least 1); fractional average breath rates are allowed; viability percent strictly below 100 never displays as exactly 100; and whole counts (total cells, degrees of freedom, second sample size, sample total, time in bed) display exactly.",
+    ],
+  },
+  {
     version: "2.56.0",
     title: "Titer 2.56.0 \u2014 Scientific Workbench grows to 936 tools (Batch 224)",
     items: [
