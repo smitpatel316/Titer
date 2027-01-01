@@ -3,7 +3,6 @@ import { finiteOk } from "./finite-result";
 import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
-const fmt = (x: number): string => String(Number(x.toPrecision(6)));
 
 export function computeDftDegrees(input: { firstSampleSize?: number, secondSampleSize?: number }): Result<{ degreesOfFreedom: number; tableData: TableData }> {
   const firstSampleSize = input?.firstSampleSize ?? 12, secondSampleSize = input?.secondSampleSize ?? 14;

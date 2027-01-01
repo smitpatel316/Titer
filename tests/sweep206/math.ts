@@ -51,4 +51,22 @@ assert.ok(!computePtrTrough({ peakConcentration: 40, ratio: 0.5 }).ok);
 // A fractional average breath rate is valid.
 assert.ok(computeMvnVentilation({ tidalVolumeMl: 500, breathsPerMinute: 12.5 }).ok);
 assert.ok(computeMvnTidal({ minuteVentilationMlPerMinute: 6250, breathsPerMinute: 12.5 }).ok);
+// Exact-boundary round trips survive float error at paired caps (CR #1046).
+const bav = computeBavPercent({ oralAuc: 109.00000000000001, intravenousAuc: 1.09 });
+assert.ok(bav.ok && bav.percent === 10000);
+const dca = computeDcaAbsorbance({ concentrationUgPerMl: 5650, dilutionFactor: 1.13 });
+assert.ok(dca.ok && dca.absorbance260 === 100);
+const frv = computeFrvRatio({ firstVariance: 1130000, secondVariance: 1.13 });
+assert.ok(frv.ok && frv.ratio === 1000000);
+const grd = computeGrdRate({ distanceMm: 290, durationMinutes: 0.29 });
+assert.ok(grd.ok && grd.rateMmPerMinute === 1000);
+const vmr = computeVmrRatio({ variance: 1130000, mean: 1.13 });
+assert.ok(vmr.ok && vmr.ratio === 1000000);
+const ptr = computePtrRatio({ peakConcentration: 9000, troughConcentration: 0.009 });
+assert.ok(ptr.ok && ptr.ratio === 1000000);
+const vod = computeVodConcentration({ doseMg: 9000, volumeLiters: 0.009 });
+assert.ok(vod.ok && vod.concentrationMgPerL === 1000000);
+const wip = computeWipPerKg({ totalWaterMl: 900, bodyWeightKg: 0.009 });
+assert.ok(wip.ok && wip.waterMlPerKg === 100000);
+assert.ok(!computePtrRatio({ peakConcentration: 9001, troughConcentration: 0.009 }).ok);
 console.log("ok   sweep206 math tests passed");

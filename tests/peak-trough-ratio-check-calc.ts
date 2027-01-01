@@ -9,6 +9,6 @@ assert.ok(!computePtrRatio({ peakConcentration: Number.NaN } as never).ok, "non-
 assert.ok(!computePtrRatio({ peakConcentration: 1e308 } as never).ok, "overflow magnitude rejected");
 assert.ok(!computePtrRatio({ troughConcentration: 0 } as never).ok, "invalid bound rejected");
 assert.ok(!computePtrTrough({ ratio: 0 } as never).ok, "second-mode invalid bound rejected");
-assert.equal((computePtrRatio({ peakConcentration: 0 }) as any).ratio, 0, "zero peak allowed");
+assert.ok(!computePtrRatio({ peakConcentration: 0 }).ok, "peak below trough rejected");
 assert.ok(!computePtrTrough({ peakConcentration: 0, ratio: 4 }).ok, "inverse with zero peak and positive ratio is undefined");
 console.log("ok   peak-trough-ratio-check-calc tests passed");

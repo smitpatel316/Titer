@@ -16,7 +16,8 @@ export function computeGrdRate(input: { distanceMm?: number, durationMinutes?: n
   const distanceMm = input?.distanceMm ?? 100, durationMinutes = input?.durationMinutes ?? 40;
   if (!(distanceMm >= 0 && distanceMm <= 100000000 && durationMinutes > 0 && durationMinutes <= 100000))
     return { ok: false, error: "Require distance in [0, 100000000] mm and duration in (0, 100000] minutes." };
-  const rateMmPerMinute = distanceMm / durationMinutes;
-  if (rateMmPerMinute > 1000) return { ok: false, error: "Implied migration rate exceeds the supported maximum 1000." };
+  let rateMmPerMinute = distanceMm / durationMinutes;
+  if (rateMmPerMinute > 1000 * (1 + 1e-9)) return { ok: false, error: "Implied migration rate exceeds the supported maximum 1000." };
+  rateMmPerMinute = Math.min(rateMmPerMinute, 1000);
   return finiteOk({ ok: true, rateMmPerMinute, tableData: { columns: ["Gel Run Distance", "Value"], rows: [["Rate (mm/min)", fmt(rateMmPerMinute)]] } });
 }

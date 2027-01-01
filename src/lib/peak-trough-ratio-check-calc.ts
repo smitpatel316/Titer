@@ -9,8 +9,9 @@ export function computePtrRatio(input: { peakConcentration?: number, troughConce
   const peakConcentration = input?.peakConcentration ?? 40, troughConcentration = input?.troughConcentration ?? 10;
   if (!(peakConcentration >= 0 && peakConcentration <= 1000000 && troughConcentration > 0 && troughConcentration <= 1000000 && peakConcentration >= troughConcentration))
     return { ok: false, error: "Require peak concentration in [0, 1000000] and trough concentration in (0, 1000000] with peak >= trough." };
-  const ratio = peakConcentration / troughConcentration;
-  if (ratio > 1000000) return { ok: false, error: "Implied peak/trough ratio exceeds the supported maximum 1000000." };
+  let ratio = peakConcentration / troughConcentration;
+  if (ratio > 1000000 * (1 + 1e-9)) return { ok: false, error: "Implied peak/trough ratio exceeds the supported maximum 1000000." };
+  ratio = Math.min(ratio, 1000000);
   return finiteOk({ ok: true, ratio, tableData: { columns: ["Peak / Trough Ratio", "Value"], rows: [["Peak/trough ratio", fmt(ratio)]] } });
 }
 export function computePtrTrough(input: { peakConcentration?: number, ratio?: number }): Result<{ troughConcentration: number; tableData: TableData }> {

@@ -9,6 +9,6 @@ assert.ok(!computeDftDegrees({ firstSampleSize: Number.NaN } as never).ok, "non-
 assert.ok(!computeDftDegrees({ firstSampleSize: 1e308 } as never).ok, "overflow magnitude rejected");
 assert.ok(!computeDftDegrees({ firstSampleSize: 0 } as never).ok, "invalid bound rejected");
 assert.ok(!computeDftSecond({ degreesOfFreedom: 5 } as never).ok, "second-mode invalid bound rejected");
-assert.equal((computeDftDegrees({ firstSampleSize: 1, secondSampleSize: 1 }) as any).degreesOfFreedom, 0, "zero degrees of freedom allowed");
-assert.equal((computeDftSecond({ degreesOfFreedom: 0, firstSampleSize: 1 }) as any).secondSampleSize, 1, "inverse at zero degrees of freedom allowed");
+assert.ok(!computeDftDegrees({ firstSampleSize: 1, secondSampleSize: 1 }).ok, "pooled df needs >= 2 per sample");
+assert.ok(!computeDftSecond({ degreesOfFreedom: 0, firstSampleSize: 1 }).ok, "inverse sample size 1 rejected");
 console.log("ok   degrees-freedom-two-sample-check-calc tests passed");

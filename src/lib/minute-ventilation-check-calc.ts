@@ -16,7 +16,8 @@ export function computeMvnTidal(input: { minuteVentilationMlPerMinute?: number, 
   const minuteVentilationMlPerMinute = input?.minuteVentilationMlPerMinute ?? 6000, breathsPerMinute = input?.breathsPerMinute ?? 12;
   if (!(minuteVentilationMlPerMinute >= 0 && minuteVentilationMlPerMinute <= 10000000 && breathsPerMinute > 0 && breathsPerMinute <= 1000))
     return { ok: false, error: "Require minute ventilation in [0, 10000000] mL/min and a breath rate in (0, 1000] per minute." };
-  const tidalVolumeMl = minuteVentilationMlPerMinute / breathsPerMinute;
-  if (tidalVolumeMl > 10000) return { ok: false, error: "Implied tidal volume exceeds the supported maximum 10000." };
+  let tidalVolumeMl = minuteVentilationMlPerMinute / breathsPerMinute;
+  if (tidalVolumeMl > 10000 * (1 + 1e-9)) return { ok: false, error: "Implied tidal volume exceeds the supported maximum 10000." };
+  tidalVolumeMl = Math.min(tidalVolumeMl, 10000);
   return finiteOk({ ok: true, tidalVolumeMl, tableData: { columns: ["Minute Ventilation", "Value"], rows: [["Tidal volume (mL)", fmt(tidalVolumeMl)]] } });
 }
