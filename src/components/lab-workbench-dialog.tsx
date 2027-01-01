@@ -810,6 +810,22 @@ import { FRatioVariancesCheckDialog } from "./f-ratio-variances-check-dialog";
 import { DegreesFreedomTwoSampleCheckDialog } from "./degrees-freedom-two-sample-check-dialog";
 import { SampleTotalGroupsCheckDialog } from "./sample-total-groups-check-dialog";
 import { VarianceMeanRatioCheckDialog } from "./variance-mean-ratio-check-dialog";
+import { AliquotCountCheckDialog } from "./aliquot-count-check-dialog";
+import { GelBufferVolumeCheckDialog } from "./gel-buffer-volume-check-dialog";
+import { ProteinYieldPerLitreCheckDialog } from "./protein-yield-per-litre-check-dialog";
+import { PlasmidMassPerReactionCheckDialog } from "./plasmid-mass-per-reaction-check-dialog";
+import { HalfLifeCountCheckDialog } from "./half-life-count-check-dialog";
+import { DrugAmountPerVialCheckDialog } from "./drug-amount-per-vial-check-dialog";
+import { CumulativeDoseCheckDialog } from "./cumulative-dose-check-dialog";
+import { WeightBasedInfusionRateCheckDialog } from "./weight-based-infusion-rate-check-dialog";
+import { AnkleBrachialIndexCheckDialog } from "./ankle-brachial-index-check-dialog";
+import { WaistHipRatioCheckDialog } from "./waist-hip-ratio-check-dialog";
+import { HeartRateReserveCheckDialog } from "./heart-rate-reserve-check-dialog";
+import { EjectionFractionPercentCheckDialog } from "./ejection-fraction-percent-check-dialog";
+import { MarginOfErrorCheckDialog } from "./margin-of-error-check-dialog";
+import { VarianceOfMeanCheckDialog } from "./variance-of-mean-check-dialog";
+import { PercentileRankPercentCheckDialog } from "./percentile-rank-percent-check-dialog";
+import { TStatisticMeanDifferenceCheckDialog } from "./t-statistic-mean-difference-check-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -4492,6 +4508,86 @@ export function LabWorkbenchDialog({
         open={openDialogId === "variance-mean-ratio-check"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Variance / Mean Ratio")}
+      />
+      <AliquotCountCheckDialog
+        open={openDialogId === "aliquot-count-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Aliquot Count")}
+      />
+      <GelBufferVolumeCheckDialog
+        open={openDialogId === "gel-buffer-volume-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Gel Buffer Volume")}
+      />
+      <ProteinYieldPerLitreCheckDialog
+        open={openDialogId === "protein-yield-per-litre-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Protein Yield per Litre")}
+      />
+      <PlasmidMassPerReactionCheckDialog
+        open={openDialogId === "plasmid-mass-per-reaction-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Plasmid Mass per Reaction")}
+      />
+      <HalfLifeCountCheckDialog
+        open={openDialogId === "half-life-count-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Half-Life Count")}
+      />
+      <DrugAmountPerVialCheckDialog
+        open={openDialogId === "drug-amount-per-vial-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Drug Amount per Vial")}
+      />
+      <CumulativeDoseCheckDialog
+        open={openDialogId === "cumulative-dose-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cumulative Dose")}
+      />
+      <WeightBasedInfusionRateCheckDialog
+        open={openDialogId === "weight-based-infusion-rate-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Weight-Based Infusion Rate")}
+      />
+      <AnkleBrachialIndexCheckDialog
+        open={openDialogId === "ankle-brachial-index-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Ankle-Brachial Index")}
+      />
+      <WaistHipRatioCheckDialog
+        open={openDialogId === "waist-hip-ratio-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Waist-Hip Ratio")}
+      />
+      <HeartRateReserveCheckDialog
+        open={openDialogId === "heart-rate-reserve-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Heart Rate Reserve")}
+      />
+      <EjectionFractionPercentCheckDialog
+        open={openDialogId === "ejection-fraction-percent-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Ejection Fraction Percent")}
+      />
+      <MarginOfErrorCheckDialog
+        open={openDialogId === "margin-of-error-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Margin of Error")}
+      />
+      <VarianceOfMeanCheckDialog
+        open={openDialogId === "variance-of-mean-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Variance of the Mean")}
+      />
+      <PercentileRankPercentCheckDialog
+        open={openDialogId === "percentile-rank-percent-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Percentile Rank Percent")}
+      />
+      <TStatisticMeanDifferenceCheckDialog
+        open={openDialogId === "t-statistic-mean-difference-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("T Statistic from Mean Difference")}
       />
     </>
   );

@@ -970,6 +970,22 @@ import { computeFrvRatio, computeFrvVariance } from "./f-ratio-variances-check-c
 import { computeDftDegrees, computeDftSecond } from "./degrees-freedom-two-sample-check-calc";
 import { computeStgTotal, computeStgPerGroup } from "./sample-total-groups-check-calc";
 import { computeVmrRatio, computeVmrVariance } from "./variance-mean-ratio-check-calc";
+import { computeAlqCount, computeAlqTotal } from "./aliquot-count-check-calc";
+import { computeGbvTotal, computeGbvGels } from "./gel-buffer-volume-check-calc";
+import { computePylPerLitre, computePylTotal } from "./protein-yield-per-litre-check-calc";
+import { computePmaPerReaction, computePmaTotal } from "./plasmid-mass-per-reaction-check-calc";
+import { computeHlcCount, computeHlcElapsed } from "./half-life-count-check-calc";
+import { computeDavAmount, computeDavConcentration } from "./drug-amount-per-vial-check-calc";
+import { computeCdoCumulative, computeCdoCycles } from "./cumulative-dose-check-calc";
+import { computeWbiRate, computeWbiDoseRate } from "./weight-based-infusion-rate-check-calc";
+import { computeAbiIndex, computeAbiAnkle } from "./ankle-brachial-index-check-calc";
+import { computeWhrRatio, computeWhrWaist } from "./waist-hip-ratio-check-calc";
+import { computeHrrReserve, computeHrrMaximum } from "./heart-rate-reserve-check-calc";
+import { computeEfpPercent, computeEfpStroke } from "./ejection-fraction-percent-check-calc";
+import { computeMoeMargin, computeMoeStandardError } from "./margin-of-error-check-calc";
+import { computeVomVarianceMean, computeVomVariance } from "./variance-of-mean-check-calc";
+import { computePrkPercent, computePrkCountBelow } from "./percentile-rank-percent-check-calc";
+import { computeTsmStatistic, computeTsmDifference } from "./t-statistic-mean-difference-check-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3020,6 +3036,22 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "degrees-freedom-two-sample-check": { mode: "dft-degrees", firstSampleSize: 12, secondSampleSize: 14 },
   "sample-total-groups-check": { mode: "stg-total", groupCount: 4, perGroupCount: 25 },
   "variance-mean-ratio-check": { mode: "vmr-ratio", variance: 30, mean: 10 },
+  "aliquot-count-check": { mode: "alq-count", totalVolumeUl: 1000, aliquotVolumeUl: 50 },
+  "gel-buffer-volume-check": { mode: "gbv-total", bufferPerGelMl: 500, gelCount: 4 },
+  "protein-yield-per-litre-check": { mode: "pyl-per-litre", totalProteinMg: 250, cultureVolumeL: 0.5 },
+  "plasmid-mass-per-reaction-check": { mode: "pma-per-reaction", totalPlasmidNg: 500, reactionCount: 10 },
+  "half-life-count-check": { mode: "hlc-count", elapsedHours: 24, halfLifeHours: 6 },
+  "drug-amount-per-vial-check": { mode: "dav-amount", concentrationMgPerMl: 10, vialVolumeMl: 20 },
+  "cumulative-dose-check": { mode: "cdo-cumulative", dosePerCycleMg: 75, cycleCount: 6 },
+  "weight-based-infusion-rate-check": { mode: "wbi-rate", doseRateMcgPerKgMin: 5, bodyWeightKg: 70 },
+  "ankle-brachial-index-check": { mode: "abi-index", ankleSystolicMmHg: 120, brachialSystolicMmHg: 125 },
+  "waist-hip-ratio-check": { mode: "whr-ratio", waistCm: 84, hipCm: 100 },
+  "heart-rate-reserve-check": { mode: "hrr-reserve", maxHeartRateBpm: 180, restingHeartRateBpm: 60 },
+  "ejection-fraction-percent-check": { mode: "efp-percent", strokeVolumeMl: 60, endDiastolicVolumeMl: 120 },
+  "margin-of-error-check": { mode: "moe-margin", zScore: 1.96, standardError: 2.5 },
+  "variance-of-mean-check": { mode: "vom-variance-mean", variance: 36, sampleSize: 9 },
+  "percentile-rank-percent-check": { mode: "prk-percent", countBelow: 45, totalCount: 60 },
+  "t-statistic-mean-difference-check": { mode: "tsm-statistic", meanDifference: 2, standardError: 0.5 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6433,6 +6465,86 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         const mode = modeOf(input, ["vmr-ratio", "vmr-variance"], "vmr-ratio");
         if (mode === "vmr-variance") return computeVmrVariance(input as never);
         return computeVmrRatio(input as never);
+      }
+      case "aliquot-count-check": {
+        const mode = modeOf(input, ["alq-count", "alq-total"], "alq-count");
+        if (mode === "alq-total") return computeAlqTotal(input as never);
+        return computeAlqCount(input as never);
+      }
+      case "gel-buffer-volume-check": {
+        const mode = modeOf(input, ["gbv-total", "gbv-gels"], "gbv-total");
+        if (mode === "gbv-gels") return computeGbvGels(input as never);
+        return computeGbvTotal(input as never);
+      }
+      case "protein-yield-per-litre-check": {
+        const mode = modeOf(input, ["pyl-per-litre", "pyl-total"], "pyl-per-litre");
+        if (mode === "pyl-total") return computePylTotal(input as never);
+        return computePylPerLitre(input as never);
+      }
+      case "plasmid-mass-per-reaction-check": {
+        const mode = modeOf(input, ["pma-per-reaction", "pma-total"], "pma-per-reaction");
+        if (mode === "pma-total") return computePmaTotal(input as never);
+        return computePmaPerReaction(input as never);
+      }
+      case "half-life-count-check": {
+        const mode = modeOf(input, ["hlc-count", "hlc-elapsed"], "hlc-count");
+        if (mode === "hlc-elapsed") return computeHlcElapsed(input as never);
+        return computeHlcCount(input as never);
+      }
+      case "drug-amount-per-vial-check": {
+        const mode = modeOf(input, ["dav-amount", "dav-concentration"], "dav-amount");
+        if (mode === "dav-concentration") return computeDavConcentration(input as never);
+        return computeDavAmount(input as never);
+      }
+      case "cumulative-dose-check": {
+        const mode = modeOf(input, ["cdo-cumulative", "cdo-cycles"], "cdo-cumulative");
+        if (mode === "cdo-cycles") return computeCdoCycles(input as never);
+        return computeCdoCumulative(input as never);
+      }
+      case "weight-based-infusion-rate-check": {
+        const mode = modeOf(input, ["wbi-rate", "wbi-dose-rate"], "wbi-rate");
+        if (mode === "wbi-dose-rate") return computeWbiDoseRate(input as never);
+        return computeWbiRate(input as never);
+      }
+      case "ankle-brachial-index-check": {
+        const mode = modeOf(input, ["abi-index", "abi-ankle"], "abi-index");
+        if (mode === "abi-ankle") return computeAbiAnkle(input as never);
+        return computeAbiIndex(input as never);
+      }
+      case "waist-hip-ratio-check": {
+        const mode = modeOf(input, ["whr-ratio", "whr-waist"], "whr-ratio");
+        if (mode === "whr-waist") return computeWhrWaist(input as never);
+        return computeWhrRatio(input as never);
+      }
+      case "heart-rate-reserve-check": {
+        const mode = modeOf(input, ["hrr-reserve", "hrr-maximum"], "hrr-reserve");
+        if (mode === "hrr-maximum") return computeHrrMaximum(input as never);
+        return computeHrrReserve(input as never);
+      }
+      case "ejection-fraction-percent-check": {
+        const mode = modeOf(input, ["efp-percent", "efp-stroke"], "efp-percent");
+        if (mode === "efp-stroke") return computeEfpStroke(input as never);
+        return computeEfpPercent(input as never);
+      }
+      case "margin-of-error-check": {
+        const mode = modeOf(input, ["moe-margin", "moe-standard-error"], "moe-margin");
+        if (mode === "moe-standard-error") return computeMoeStandardError(input as never);
+        return computeMoeMargin(input as never);
+      }
+      case "variance-of-mean-check": {
+        const mode = modeOf(input, ["vom-variance-mean", "vom-variance"], "vom-variance-mean");
+        if (mode === "vom-variance") return computeVomVariance(input as never);
+        return computeVomVarianceMean(input as never);
+      }
+      case "percentile-rank-percent-check": {
+        const mode = modeOf(input, ["prk-percent", "prk-count-below"], "prk-percent");
+        if (mode === "prk-count-below") return computePrkCountBelow(input as never);
+        return computePrkPercent(input as never);
+      }
+      case "t-statistic-mean-difference-check": {
+        const mode = modeOf(input, ["tsm-statistic", "tsm-difference"], "tsm-statistic");
+        if (mode === "tsm-difference") return computeTsmDifference(input as never);
+        return computeTsmStatistic(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
