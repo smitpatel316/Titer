@@ -7,6 +7,6 @@ assert.ok(Math.abs((a as any).massUg - (30.0)) < 1e-9 * Math.max(1, Math.abs(30.
 assert.ok(Math.abs((b as any).volumeUl - (15.0)) < 1e-9 * Math.max(1, Math.abs(15.0)), String((b as any).volumeUl));
 assert.ok(!computePlmMass({ concentrationMgPerMl: Number.NaN } as never).ok, "non-finite rejected");
 assert.ok(!computePlmMass({ concentrationMgPerMl: 1e308 } as never).ok, "overflow magnitude rejected");
-assert.ok(!computePlmMass({ volumeUl: 0 } as never).ok, "invalid bound rejected");
+assert.equal((computePlmMass({ volumeUl: 0 } as never) as any).massUg, 0, "zero volume allowed (sweep204)");
 assert.ok(!computePlmVolume({ concentrationMgPerMl: 0 } as never).ok, "second-mode invalid bound rejected");
 console.log("ok   protein-loading-mass-check-calc tests passed");

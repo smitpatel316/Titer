@@ -8,5 +8,5 @@ assert.ok(Math.abs((b as any).probability - (0.75)) < 1e-9 * Math.max(1, Math.ab
 assert.ok(!computeOfpOdds({ probability: Number.NaN } as never).ok, "non-finite rejected");
 assert.ok(!computeOfpOdds({ probability: 1e308 } as never).ok, "overflow magnitude rejected");
 assert.ok(!computeOfpOdds({ probability: 1 } as never).ok, "invalid bound rejected");
-assert.ok(!computeOfpProbability({ odds: 0 } as never).ok, "second-mode invalid bound rejected");
+assert.equal((computeOfpProbability({ odds: 0 } as never) as any).probability, 0, "second-mode zero odds allowed (sweep204)");
 console.log("ok   odds-from-probability-check-calc tests passed");

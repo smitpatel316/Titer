@@ -7,6 +7,6 @@ assert.ok(Math.abs((a as any).ugPerMl - (1500.0)) < 1e-9 * Math.max(1, Math.abs(
 assert.ok(Math.abs((b as any).mgPerMl - (1.5)) < 1e-9 * Math.max(1, Math.abs(1.5)), String((b as any).mgPerMl));
 assert.ok(!computeCucUgPerMl({ mgPerMl: Number.NaN } as never).ok, "non-finite rejected");
 assert.ok(!computeCucUgPerMl({ mgPerMl: 1e308 } as never).ok, "overflow magnitude rejected");
-assert.ok(!computeCucUgPerMl({ mgPerMl: 0 } as never).ok, "invalid bound rejected");
-assert.ok(!computeCucMgPerMl({ ugPerMl: 0 } as never).ok, "second-mode invalid bound rejected");
+assert.equal((computeCucUgPerMl({ mgPerMl: 0 } as never) as any).ugPerMl, 0, "zero concentration allowed (sweep204)");
+assert.equal((computeCucMgPerMl({ ugPerMl: 0 } as never) as any).mgPerMl, 0, "second-mode zero allowed (sweep204)");
 console.log("ok   mgml-ugml-concentration-check-calc tests passed");
