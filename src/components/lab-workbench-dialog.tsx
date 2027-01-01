@@ -778,6 +778,22 @@ import { MidrangeCheckDialog } from "./midrange-check-dialog";
 import { RangeWidthCheckDialog } from "./range-width-check-dialog";
 import { OddsFromProbabilityCheckDialog } from "./odds-from-probability-check-dialog";
 import { InterquartileRangeCheckDialog } from "./interquartile-range-check-dialog";
+import { CellSuspensionVolumeCheckDialog } from "./cell-suspension-volume-check-dialog";
+import { SampleDilutionFactorCheckDialog } from "./sample-dilution-factor-check-dialog";
+import { GelWellVolumeCheckDialog } from "./gel-well-volume-check-dialog";
+import { RnaYieldPerMillionCellsCheckDialog } from "./rna-yield-per-million-cells-check-dialog";
+import { InfusionTotalVolumeCheckDialog } from "./infusion-total-volume-check-dialog";
+import { SurfaceAreaDoseTotalCheckDialog } from "./surface-area-dose-total-check-dialog";
+import { AucTrapezoidSegmentCheckDialog } from "./auc-trapezoid-segment-check-dialog";
+import { PercentRemainingCheckDialog } from "./percent-remaining-check-dialog";
+import { HeartRatePeriodCheckDialog } from "./heart-rate-period-check-dialog";
+import { ProteinCalorieGramsCheckDialog } from "./protein-calorie-grams-check-dialog";
+import { SleepCycleDurationCheckDialog } from "./sleep-cycle-duration-check-dialog";
+import { HydrationRateCheckDialog } from "./hydration-rate-check-dialog";
+import { SdVarianceCheckDialog } from "./sd-variance-check-dialog";
+import { ProportionPercentCheckDialog } from "./proportion-percent-check-dialog";
+import { SumOfSquaresMeanCheckDialog } from "./sum-of-squares-mean-check-dialog";
+import { ExpectedCountProportionCheckDialog } from "./expected-count-proportion-check-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -4300,6 +4316,86 @@ export function LabWorkbenchDialog({
         open={openDialogId === "interquartile-range-check"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Interquartile Range (IQR)")}
+      />
+      <CellSuspensionVolumeCheckDialog
+        open={openDialogId === "cell-suspension-volume-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cell Suspension Volume")}
+      />
+      <SampleDilutionFactorCheckDialog
+        open={openDialogId === "sample-dilution-factor-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Sample Dilution Factor")}
+      />
+      <GelWellVolumeCheckDialog
+        open={openDialogId === "gel-well-volume-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Gel Well Volume")}
+      />
+      <RnaYieldPerMillionCellsCheckDialog
+        open={openDialogId === "rna-yield-per-million-cells-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("RNA Yield per Million Cells")}
+      />
+      <InfusionTotalVolumeCheckDialog
+        open={openDialogId === "infusion-total-volume-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Infusion Total Volume")}
+      />
+      <SurfaceAreaDoseTotalCheckDialog
+        open={openDialogId === "surface-area-dose-total-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Surface Area Dose Total")}
+      />
+      <AucTrapezoidSegmentCheckDialog
+        open={openDialogId === "auc-trapezoid-segment-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("AUC Trapezoid Segment")}
+      />
+      <PercentRemainingCheckDialog
+        open={openDialogId === "percent-remaining-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Percent Remaining")}
+      />
+      <HeartRatePeriodCheckDialog
+        open={openDialogId === "heart-rate-period-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Heart Rate Period")}
+      />
+      <ProteinCalorieGramsCheckDialog
+        open={openDialogId === "protein-calorie-grams-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Protein Calorie Grams")}
+      />
+      <SleepCycleDurationCheckDialog
+        open={openDialogId === "sleep-cycle-duration-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Sleep Cycle Duration")}
+      />
+      <HydrationRateCheckDialog
+        open={openDialogId === "hydration-rate-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Hydration Rate")}
+      />
+      <SdVarianceCheckDialog
+        open={openDialogId === "sd-variance-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("SD / Variance")}
+      />
+      <ProportionPercentCheckDialog
+        open={openDialogId === "proportion-percent-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Proportion Percent")}
+      />
+      <SumOfSquaresMeanCheckDialog
+        open={openDialogId === "sum-of-squares-mean-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Sum of Squares Mean")}
+      />
+      <ExpectedCountProportionCheckDialog
+        open={openDialogId === "expected-count-proportion-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Expected Count from Proportion")}
       />
     </>
   );
