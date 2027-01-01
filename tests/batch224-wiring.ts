@@ -2,7 +2,7 @@
 // dialog mounts = MCP cases/examples set-equal, every new example
 // computes, mode typos fail loudly, every dialog input is labeled.
 // What's New history stays exactly as shipped (2.55.0 = 920;
-// 936 is unreleased and must not appear as a shipped claim).
+// 2.56.0 ships the 936 claim).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { WORKBENCH_TOOLS } from "../src/lib/lab-workbench-registry";
@@ -61,9 +61,9 @@ for (const id of NEW_TOOLS) {
   assert.ok(inputs > 0 && labels >= inputs && aria >= inputs, `${id} every input visibly labeled (${labels}/${inputs})`);
 }
 const whatsNew = readFileSync("src/lib/whats-new.ts", "utf8");
-for (const claim of ["grows to 716 tools", "grows to 788 tools", "grows to 824 tools", "stays at 824 tools", "grows to 840 tools", "grows to 856 tools", "grows to 872 tools", "grows to 888 tools", "grows to 904 tools", "grows to 920 tools"])
+for (const claim of ["grows to 716 tools", "grows to 788 tools", "grows to 824 tools", "stays at 824 tools", "grows to 840 tools", "grows to 856 tools", "grows to 872 tools", "grows to 888 tools", "grows to 904 tools", "grows to 920 tools", "grows to 936 tools"])
   assert.ok(whatsNew.includes(claim), `whats-new history claim missing: ${claim}`);
-assert.ok(!whatsNew.includes("936 tools"), "936 must not appear as a shipped claim");
+assert.ok(whatsNew.includes('version: "2.56.0"'), "whats-new 2.56.0 entry ships the 936 claim");
 assert.ok(whatsNew.includes('version: "2.55.0"'), "whats-new 2.55.0 entry ships the 920 claim");
 assert.ok(whatsNew.includes('version: "2.54.0"'), "whats-new 2.54.0 entry ships the 904 claim");
 console.log("ok   batch224 wiring tests passed (936 tools, adds 16)");

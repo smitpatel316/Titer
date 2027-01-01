@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.56.0",
+    title: "Titer 2.56.0 \u2014 Scientific Workbench grows to 936 tools (Batch 224)",
+    items: [
+      "The Scientific Workbench hub of 936 tools adds 16 new calculators in Batch 224 \u2014 molecular (incubation total duration, cell viability percent, DNA concentration from A260, gel run distance), pharmacology (volume of distribution, elimination rate constant, bioavailability percent, peak/trough ratio), clinical (pulse pressure, minute ventilation, water intake per kg, sleep efficiency percent), and statistics (F ratio of variances, two-sample degrees of freedom, sample total from groups, variance/mean ratio) \u2014 each with two modes, visible labels on every input, and finite/range guards, runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 205 audit fixes ride along: Batch 223 inverse results far outside the forward input domain (AUC segment/average, cell suspension volume/concentration, gel per-well volume, hydration rate/total, infusion rate, protein grams, RNA yield/total, dilution factor, sleep duration/cycle, sum of squares, BSA dose, proportion total) are rejected instead of exported as valid; zero total cells, gel volume, total calories, sleep cycle/duration and expected-count total are allowed where the result is defined; proportion-total requires at least one success and returns the whole total exactly; percent/proportion results strictly below 100 or 1 never display as exactly the cap; and exact-boundary dilution factor and dose per square metre survive floating-point error at the inclusive cap.",
+    ],
+  },
+  {
     version: "2.55.0",
     title: "Titer 2.55.0 \u2014 Scientific Workbench grows to 920 tools (Batch 223)",
     items: [
