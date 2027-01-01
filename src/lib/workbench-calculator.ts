@@ -922,6 +922,22 @@ import { computeGmeMean, computeGmeValue2 } from "./geometric-mean-check-calc";
 import { computeHmeMean, computeHmeValue2 } from "./harmonic-mean-check-calc";
 import { computeRmsValue, computeRmsValue2 } from "./root-mean-square-check-calc";
 import { computeCodR2, computeCodR } from "./coefficient-determination-check-calc";
+import { computeCmvTotal, computeCmvPerWell } from "./culture-media-volume-check-calc";
+import { computeGspVolume, computeGspPercent } from "./glycerol-stock-percent-check-calc";
+import { computePlmMass, computePlmVolume } from "./protein-loading-mass-check-calc";
+import { computeGldDye, computeGldSample } from "./gel-loading-dye-volume-check-calc";
+import { computeDifPerDay, computeDifInterval } from "./dose-interval-frequency-check-calc";
+import { computeTtdTotal, computeTtdStrength } from "./tablet-total-dose-check-calc";
+import { computeCucUgPerMl, computeCucMgPerMl } from "./mgml-ugml-concentration-check-calc";
+import { computeDdaTotal, computeDdaPerDose } from "./daily-dose-total-check-calc";
+import { computeFbnNet, computeFbnIntake } from "./fluid-balance-net-check-calc";
+import { computeRpePeriod, computeRpeRate } from "./respiratory-period-check-calc";
+import { computeTfcCelsius, computeTfcFahrenheit } from "./temperature-fahrenheit-celsius-check-calc";
+import { computeScdDistance, computeScdStride } from "./step-count-distance-check-calc";
+import { computeMidValue, computeMidMaximum } from "./midrange-check-calc";
+import { computeRgwWidth, computeRgwMaximum } from "./range-width-check-calc";
+import { computeOfpOdds, computeOfpProbability } from "./odds-from-probability-check-calc";
+import { computeIqrValue, computeIqrQ3 } from "./interquartile-range-check-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2924,6 +2940,22 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "harmonic-mean-check": { mode: "hme-mean", value1: 4, value2: 12 },
   "root-mean-square-check": { mode: "rms-value", value1: 3, value2: 4 },
   "coefficient-determination-check": { mode: "cod-r2", correlationR: 0.8 },
+  "culture-media-volume-check": { mode: "cmv-total", volumePerWellMl: 2, wells: 24, overagePercent: 10 },
+  "glycerol-stock-percent-check": { mode: "gsp-volume", finalVolumeMl: 10, glycerolPercent: 15 },
+  "protein-loading-mass-check": { mode: "plm-mass", concentrationMgPerMl: 2, volumeUl: 15 },
+  "gel-loading-dye-volume-check": { mode: "gld-dye", sampleVolumeUl: 25, dyeFold: 6 },
+  "dose-interval-frequency-check": { mode: "dif-per-day", intervalHours: 8 },
+  "tablet-total-dose-check": { mode: "ttd-total", tabletCount: 2, strengthMgPerTablet: 250 },
+  "mgml-ugml-concentration-check": { mode: "cuc-ug", mgPerMl: 1.5 },
+  "daily-dose-total-check": { mode: "dda-total", doseMgPerAdministration: 250, administrationsPerDay: 3 },
+  "fluid-balance-net-check": { mode: "fbn-net", intakeMl: 2500, outputMl: 2000 },
+  "respiratory-period-check": { mode: "rpe-period", ratePerMin: 15 },
+  "temperature-fahrenheit-celsius-check": { mode: "tfc-celsius", fahrenheit: 98.6 },
+  "step-count-distance-check": { mode: "scd-distance", steps: 10000, strideLengthM: 0.75 },
+  "midrange-check": { mode: "mid-value", minimum: 2, maximum: 10 },
+  "range-width-check": { mode: "rgw-width", minimum: 2, maximum: 10 },
+  "odds-from-probability-check": { mode: "ofp-odds", probability: 0.75 },
+  "interquartile-range-check": { mode: "iqr-value", firstQuartile: 5, thirdQuartile: 9 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6097,6 +6129,86 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         const mode = modeOf(input, ["cod-r2", "cod-r"], "cod-r2");
         if (mode === "cod-r") return computeCodR(input as never);
         return computeCodR2(input as never);
+      }
+      case "culture-media-volume-check": {
+        const mode = modeOf(input, ["cmv-total", "cmv-per-well"], "cmv-total");
+        if (mode === "cmv-per-well") return computeCmvPerWell(input as never);
+        return computeCmvTotal(input as never);
+      }
+      case "glycerol-stock-percent-check": {
+        const mode = modeOf(input, ["gsp-volume", "gsp-percent"], "gsp-volume");
+        if (mode === "gsp-percent") return computeGspPercent(input as never);
+        return computeGspVolume(input as never);
+      }
+      case "protein-loading-mass-check": {
+        const mode = modeOf(input, ["plm-mass", "plm-volume"], "plm-mass");
+        if (mode === "plm-volume") return computePlmVolume(input as never);
+        return computePlmMass(input as never);
+      }
+      case "gel-loading-dye-volume-check": {
+        const mode = modeOf(input, ["gld-dye", "gld-sample"], "gld-dye");
+        if (mode === "gld-sample") return computeGldSample(input as never);
+        return computeGldDye(input as never);
+      }
+      case "dose-interval-frequency-check": {
+        const mode = modeOf(input, ["dif-per-day", "dif-interval"], "dif-per-day");
+        if (mode === "dif-interval") return computeDifInterval(input as never);
+        return computeDifPerDay(input as never);
+      }
+      case "tablet-total-dose-check": {
+        const mode = modeOf(input, ["ttd-total", "ttd-strength"], "ttd-total");
+        if (mode === "ttd-strength") return computeTtdStrength(input as never);
+        return computeTtdTotal(input as never);
+      }
+      case "mgml-ugml-concentration-check": {
+        const mode = modeOf(input, ["cuc-ug", "cuc-mg"], "cuc-ug");
+        if (mode === "cuc-mg") return computeCucMgPerMl(input as never);
+        return computeCucUgPerMl(input as never);
+      }
+      case "daily-dose-total-check": {
+        const mode = modeOf(input, ["dda-total", "dda-per-dose"], "dda-total");
+        if (mode === "dda-per-dose") return computeDdaPerDose(input as never);
+        return computeDdaTotal(input as never);
+      }
+      case "fluid-balance-net-check": {
+        const mode = modeOf(input, ["fbn-net", "fbn-intake"], "fbn-net");
+        if (mode === "fbn-intake") return computeFbnIntake(input as never);
+        return computeFbnNet(input as never);
+      }
+      case "respiratory-period-check": {
+        const mode = modeOf(input, ["rpe-period", "rpe-rate"], "rpe-period");
+        if (mode === "rpe-rate") return computeRpeRate(input as never);
+        return computeRpePeriod(input as never);
+      }
+      case "temperature-fahrenheit-celsius-check": {
+        const mode = modeOf(input, ["tfc-celsius", "tfc-fahrenheit"], "tfc-celsius");
+        if (mode === "tfc-fahrenheit") return computeTfcFahrenheit(input as never);
+        return computeTfcCelsius(input as never);
+      }
+      case "step-count-distance-check": {
+        const mode = modeOf(input, ["scd-distance", "scd-stride"], "scd-distance");
+        if (mode === "scd-stride") return computeScdStride(input as never);
+        return computeScdDistance(input as never);
+      }
+      case "midrange-check": {
+        const mode = modeOf(input, ["mid-value", "mid-maximum"], "mid-value");
+        if (mode === "mid-maximum") return computeMidMaximum(input as never);
+        return computeMidValue(input as never);
+      }
+      case "range-width-check": {
+        const mode = modeOf(input, ["rgw-width", "rgw-maximum"], "rgw-width");
+        if (mode === "rgw-maximum") return computeRgwMaximum(input as never);
+        return computeRgwWidth(input as never);
+      }
+      case "odds-from-probability-check": {
+        const mode = modeOf(input, ["ofp-odds", "ofp-probability"], "ofp-odds");
+        if (mode === "ofp-probability") return computeOfpProbability(input as never);
+        return computeOfpOdds(input as never);
+      }
+      case "interquartile-range-check": {
+        const mode = modeOf(input, ["iqr-value", "iqr-q3"], "iqr-value");
+        if (mode === "iqr-q3") return computeIqrQ3(input as never);
+        return computeIqrValue(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
