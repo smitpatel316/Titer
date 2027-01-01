@@ -4,6 +4,9 @@ import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 const fmt = (x: number): string => String(Number(x.toPrecision(6)));
+// Probability from finite odds is strictly below 1; 6 sig figs would display
+// large-odds results as exactly "1", so keep enough digits to stay below 1.
+const fmtProbability = (x: number): string => String(Number(x.toPrecision(15)));
 
 export function computeOfpOdds(input: { probability?: number }): Result<{ odds: number; tableData: TableData }> {
   const probability = input?.probability ?? 0.75;
@@ -18,5 +21,5 @@ export function computeOfpProbability(input: { odds?: number }): Result<{ probab
   if (!(odds >= 0 && odds <= 1000000000000))
     return { ok: false, error: "Require odds in [0, 1000000000000]." };
   const probability = odds / (1 + odds);
-  return finiteOk({ ok: true, probability, tableData: { columns: ["Odds from Probability", "Value"], rows: [["Probability", fmt(probability)]] } });
+  return finiteOk({ ok: true, probability, tableData: { columns: ["Odds from Probability", "Value"], rows: [["Probability", fmtProbability(probability)]] } });
 }
