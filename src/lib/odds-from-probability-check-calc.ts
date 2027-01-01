@@ -1,0 +1,21 @@
+// Batch 222: Odds from a probability p / (1 - p) for p strictly between 0 and 1, plus probability from odds.
+import { finiteOk } from "./finite-result";
+import type { TableData } from "../store/types";
+export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
+const fmt = (x: number): string => String(Number(x.toPrecision(6)));
+
+export function computeOfpOdds(input: { probability?: number }): Result<{ odds: number; tableData: TableData }> {
+  const probability = input?.probability ?? 0.75;
+  if (!(probability > 0 && probability < 1))
+    return { ok: false, error: "Require probability in (0, 1), exclusive." };
+  const odds = probability / (1 - probability);
+  return finiteOk({ ok: true, odds, tableData: { columns: ["Odds from Probability", "Value"], rows: [["Odds", fmt(odds)]] } });
+}
+export function computeOfpProbability(input: { odds?: number }): Result<{ probability: number; tableData: TableData }> {
+  const odds = input?.odds ?? 3;
+  if (!(odds > 0 && odds <= 1000000000000))
+    return { ok: false, error: "Require odds in (0, 1000000000000]." };
+  const probability = odds / (1 + odds);
+  return finiteOk({ ok: true, probability, tableData: { columns: ["Odds from Probability", "Value"], rows: [["Probability", fmt(probability)]] } });
+}

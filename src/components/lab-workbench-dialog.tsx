@@ -762,6 +762,22 @@ import { GeometricMeanCheckDialog } from "./geometric-mean-check-dialog";
 import { HarmonicMeanCheckDialog } from "./harmonic-mean-check-dialog";
 import { RootMeanSquareCheckDialog } from "./root-mean-square-check-dialog";
 import { CoefficientDeterminationCheckDialog } from "./coefficient-determination-check-dialog";
+import { CultureMediaVolumeCheckDialog } from "./culture-media-volume-check-dialog";
+import { GlycerolStockPercentCheckDialog } from "./glycerol-stock-percent-check-dialog";
+import { ProteinLoadingMassCheckDialog } from "./protein-loading-mass-check-dialog";
+import { GelLoadingDyeVolumeCheckDialog } from "./gel-loading-dye-volume-check-dialog";
+import { DoseIntervalFrequencyCheckDialog } from "./dose-interval-frequency-check-dialog";
+import { TabletTotalDoseCheckDialog } from "./tablet-total-dose-check-dialog";
+import { MgmlUgmlConcentrationCheckDialog } from "./mgml-ugml-concentration-check-dialog";
+import { DailyDoseTotalCheckDialog } from "./daily-dose-total-check-dialog";
+import { FluidBalanceNetCheckDialog } from "./fluid-balance-net-check-dialog";
+import { RespiratoryPeriodCheckDialog } from "./respiratory-period-check-dialog";
+import { TemperatureFahrenheitCelsiusCheckDialog } from "./temperature-fahrenheit-celsius-check-dialog";
+import { StepCountDistanceCheckDialog } from "./step-count-distance-check-dialog";
+import { MidrangeCheckDialog } from "./midrange-check-dialog";
+import { RangeWidthCheckDialog } from "./range-width-check-dialog";
+import { OddsFromProbabilityCheckDialog } from "./odds-from-probability-check-dialog";
+import { InterquartileRangeCheckDialog } from "./interquartile-range-check-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -4204,6 +4220,86 @@ export function LabWorkbenchDialog({
         open={openDialogId === "coefficient-determination-check"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Coefficient of Determination (R2)")}
+      />
+      <CultureMediaVolumeCheckDialog
+        open={openDialogId === "culture-media-volume-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Culture Media Volume")}
+      />
+      <GlycerolStockPercentCheckDialog
+        open={openDialogId === "glycerol-stock-percent-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Glycerol Stock Percent (v/v)")}
+      />
+      <ProteinLoadingMassCheckDialog
+        open={openDialogId === "protein-loading-mass-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Protein Loading Mass")}
+      />
+      <GelLoadingDyeVolumeCheckDialog
+        open={openDialogId === "gel-loading-dye-volume-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Gel Loading Dye Volume")}
+      />
+      <DoseIntervalFrequencyCheckDialog
+        open={openDialogId === "dose-interval-frequency-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Dose Interval Frequency")}
+      />
+      <TabletTotalDoseCheckDialog
+        open={openDialogId === "tablet-total-dose-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Tablet Total Dose")}
+      />
+      <MgmlUgmlConcentrationCheckDialog
+        open={openDialogId === "mgml-ugml-concentration-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Concentration mg/mL to ug/mL")}
+      />
+      <DailyDoseTotalCheckDialog
+        open={openDialogId === "daily-dose-total-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Daily Dose Total")}
+      />
+      <FluidBalanceNetCheckDialog
+        open={openDialogId === "fluid-balance-net-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Fluid Balance (Net)")}
+      />
+      <RespiratoryPeriodCheckDialog
+        open={openDialogId === "respiratory-period-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Respiratory Period")}
+      />
+      <TemperatureFahrenheitCelsiusCheckDialog
+        open={openDialogId === "temperature-fahrenheit-celsius-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Temperature Fahrenheit / Celsius")}
+      />
+      <StepCountDistanceCheckDialog
+        open={openDialogId === "step-count-distance-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Step Count Distance")}
+      />
+      <MidrangeCheckDialog
+        open={openDialogId === "midrange-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Midrange")}
+      />
+      <RangeWidthCheckDialog
+        open={openDialogId === "range-width-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Range Width")}
+      />
+      <OddsFromProbabilityCheckDialog
+        open={openDialogId === "odds-from-probability-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Odds from Probability")}
+      />
+      <InterquartileRangeCheckDialog
+        open={openDialogId === "interquartile-range-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Interquartile Range (IQR)")}
       />
     </>
   );
