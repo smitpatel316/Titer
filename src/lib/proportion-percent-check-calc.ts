@@ -4,13 +4,16 @@ import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 const fmt = (x: number): string => String(Number(x.toPrecision(6)));
+// Bounded percent/proportion strictly below its cap must not display as
+// exactly the cap (100 / 1) at 6 sig figs; keep enough digits (sweep204 odds).
+const fmtBounded = (x: number): string => String(Number(x.toPrecision(15)));
 
 export function computePpcPercent(input: { successes?: number, totalCount?: number }): Result<{ percent: number; tableData: TableData }> {
   const successes = input?.successes ?? 45, totalCount = input?.totalCount ?? 60;
   if (!(Number.isInteger(successes) && Number.isInteger(totalCount) && successes >= 0 && totalCount >= 1 && successes <= totalCount && totalCount <= 1000000000))
     return { ok: false, error: "Require whole counts with 0 <= successes <= total count <= 1000000000 and total count >= 1." };
   const percent = 100 * successes / totalCount;
-  return finiteOk({ ok: true, percent, tableData: { columns: ["Proportion Percent", "Value"], rows: [["Percent (%)", fmt(percent)]] } });
+  return finiteOk({ ok: true, percent, tableData: { columns: ["Proportion Percent", "Value"], rows: [["Percent (%)", fmtBounded(percent)]] } });
 }
 export function computePpcTotal(input: { successes?: number, percent?: number }): Result<{ totalCount: number; tableData: TableData }> {
   const successes = input?.successes ?? 45, percent = input?.percent ?? 75;
