@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.54.0",
+    title: "Titer 2.54.0 \u2014 Scientific Workbench grows to 904 tools (Batch 222)",
+    items: [
+      "The Scientific Workbench hub of 904 tools adds 16 new calculators in Batch 222 \u2014 molecular (culture media volume, glycerol stock percent, protein loading mass, gel loading dye volume), pharmacology (dose interval frequency, tablet total dose, mg/mL to ug/mL concentration, daily dose total), clinical (fluid balance net, respiratory period, Fahrenheit/Celsius temperature, step count distance), and statistics (midrange, range width, odds from probability, interquartile range) \u2014 each with two modes, visible labels on every input, and finite/range guards, runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 203 audit fixes ride along: geometric/harmonic mean, RMS, urine rate, free-drug, receptor, DNA and antibiotic arithmetic preserve representable tiny results instead of underflowing to zero; impossible antibiotic dilutions (target above stock, stock volume above final volume) are rejected while zero target is allowed; percent-error inverse accepts below -100 for negative true values (only exactly -100 rejected); cell seeding requires integer counts and reports whole cells needed, zero DNA mass/amount is allowed; inverse results outside the forward domain (gel percent, implied heart rate, final weight, BUN, implied mean/RMS values) are rejected; and small nonzero Batch 221 results are no longer display-zeroed in tables or dialogs (significant-figure formatting throughout).",
+    ],
+  },
+  {
     version: "2.53.0",
     title: "Titer 2.53.0 \u2014 Scientific Workbench grows to 888 tools (Batch 221)",
     items: [
