@@ -10,6 +10,7 @@ export function computeRpePeriod(input: { ratePerMin?: number }): Result<{ perio
   if (!(ratePerMin > 0 && ratePerMin <= 300))
     return { ok: false, error: "Require ratePerMin in (0, 300]." };
   const periodSeconds = 60 / ratePerMin;
+  if (periodSeconds > 600) return { ok: false, error: "Implied breath period exceeds the supported maximum 600 s." };
   return finiteOk({ ok: true, periodSeconds, tableData: { columns: ["Respiratory Period", "Value"], rows: [["Breath period (s/breath)", fmt(periodSeconds)]] } });
 }
 export function computeRpeRate(input: { periodSeconds?: number }): Result<{ ratePerMin: number; tableData: TableData }> {
@@ -17,5 +18,6 @@ export function computeRpeRate(input: { periodSeconds?: number }): Result<{ rate
   if (!(periodSeconds > 0 && periodSeconds <= 600))
     return { ok: false, error: "Require periodSeconds in (0, 600]." };
   const ratePerMin = 60 / periodSeconds;
+  if (ratePerMin > 300) return { ok: false, error: "Implied respiratory rate exceeds the supported maximum 300 breaths/min." };
   return finiteOk({ ok: true, ratePerMin, tableData: { columns: ["Respiratory Period", "Value"], rows: [["Respiratory rate (breaths/min)", fmt(ratePerMin)]] } });
 }

@@ -11,7 +11,7 @@ export function computeCsdCells(input: { densityCellsPerCm2?: number, areaCm2?: 
   const cellsNeeded = densityCellsPerCm2 * areaCm2;
   // Cells are whole: seeding to reach the density needs the ceiling,
   // not a fractional count rounded down in the table.
-  const wholeCellsNeeded = Math.ceil(cellsNeeded - Math.max(1e-12, cellsNeeded * 1e-12));
+  const wholeCellsNeeded = Math.ceil(cellsNeeded - Math.max(1e-12, cellsNeeded * Number.EPSILON * 4));
   return finiteOk({ ok: true, cellsNeeded, wholeCellsNeeded, tableData: { columns: ["Cells needed", "Value"], rows: [["Cells needed (exact)", String(cellsNeeded)], ["Whole cells needed", String(wholeCellsNeeded)]] } });
 }
 export function computeCsdDensity(input: { cellsSeeded?: number, areaCm2?: number }): Result<{ seedingDensity: number; tableData: TableData }> {
