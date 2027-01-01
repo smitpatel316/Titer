@@ -938,6 +938,22 @@ import { computeMidValue, computeMidMaximum } from "./midrange-check-calc";
 import { computeRgwWidth, computeRgwMaximum } from "./range-width-check-calc";
 import { computeOfpOdds, computeOfpProbability } from "./odds-from-probability-check-calc";
 import { computeIqrValue, computeIqrQ3 } from "./interquartile-range-check-calc";
+import { computeCsusVolume, computeCsusConcentration } from "./cell-suspension-volume-check-calc";
+import { computeSdfFactor, computeSdfInitial } from "./sample-dilution-factor-check-calc";
+import { computeGwvTotal, computeGwvPerWell } from "./gel-well-volume-check-calc";
+import { computeRypYield, computeRypTotal } from "./rna-yield-per-million-cells-check-calc";
+import { computeItvTotal, computeItvRate } from "./infusion-total-volume-check-calc";
+import { computeSadtTotal, computeSadtPerM2 } from "./surface-area-dose-total-check-calc";
+import { computeAtsSegment, computeAtsAverage } from "./auc-trapezoid-segment-check-calc";
+import { computePrcPercent, computePrcRemaining } from "./percent-remaining-check-calc";
+import { computeHrpPeriod, computeHrpRate } from "./heart-rate-period-check-calc";
+import { computePcgGrams, computePcgPercent } from "./protein-calorie-grams-check-calc";
+import { computeScyDuration, computeScyCycle } from "./sleep-cycle-duration-check-calc";
+import { computeHydRate, computeHydTotal } from "./hydration-rate-check-calc";
+import { computeSdvVariance, computeSdvSd } from "./sd-variance-check-calc";
+import { computePpcPercent, computePpcTotal } from "./proportion-percent-check-calc";
+import { computeSsmMean, computeSsmSs } from "./sum-of-squares-mean-check-calc";
+import { computeEcpExpected, computeEcpProportion } from "./expected-count-proportion-check-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -2956,6 +2972,22 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "range-width-check": { mode: "rgw-width", minimum: 2, maximum: 10 },
   "odds-from-probability-check": { mode: "ofp-odds", probability: 0.75 },
   "interquartile-range-check": { mode: "iqr-value", firstQuartile: 5, thirdQuartile: 9 },
+  "cell-suspension-volume-check": { mode: "csus-volume", totalCellsMillion: 10, concentrationMillionPerMl: 2 },
+  "sample-dilution-factor-check": { mode: "sdf-factor", finalVolumeMl: 50, initialVolumeMl: 5 },
+  "gel-well-volume-check": { mode: "gwv-total", wellCount: 12, volumePerWellUl: 20 },
+  "rna-yield-per-million-cells-check": { mode: "ryp-yield", totalRnaUg: 30, cellCountMillion: 5 },
+  "infusion-total-volume-check": { mode: "itv-total", rateMlPerHour: 25, durationHours: 8 },
+  "surface-area-dose-total-check": { mode: "sadt-total", doseMgPerM2: 75, bodySurfaceAreaM2: 1.8 },
+  "auc-trapezoid-segment-check": { mode: "ats-segment", averageConcentration: 4, timeIntervalHours: 2 },
+  "percent-remaining-check": { mode: "prc-percent", remainingAmount: 30, initialAmount: 200 },
+  "heart-rate-period-check": { mode: "hrp-period", heartRateBpm: 60 },
+  "protein-calorie-grams-check": { mode: "pcg-grams", totalCaloriesKcal: 2000, proteinPercent: 20 },
+  "sleep-cycle-duration-check": { mode: "scy-duration", cycleCount: 5, cycleMinutes: 90 },
+  "hydration-rate-check": { mode: "hyd-rate", totalVolumeMl: 2400, durationHours: 12 },
+  "sd-variance-check": { mode: "sdv-variance", standardDeviation: 3 },
+  "proportion-percent-check": { mode: "ppc-percent", successes: 45, totalCount: 60 },
+  "sum-of-squares-mean-check": { mode: "ssm-mean", sumOfSquares: 120, degreesOfFreedom: 12 },
+  "expected-count-proportion-check": { mode: "ecp-expected", totalCount: 200, proportion: 0.25 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6209,6 +6241,86 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         const mode = modeOf(input, ["iqr-value", "iqr-q3"], "iqr-value");
         if (mode === "iqr-q3") return computeIqrQ3(input as never);
         return computeIqrValue(input as never);
+      }
+      case "cell-suspension-volume-check": {
+        const mode = modeOf(input, ["csus-volume", "csus-concentration"], "csus-volume");
+        if (mode === "csus-concentration") return computeCsusConcentration(input as never);
+        return computeCsusVolume(input as never);
+      }
+      case "sample-dilution-factor-check": {
+        const mode = modeOf(input, ["sdf-factor", "sdf-initial"], "sdf-factor");
+        if (mode === "sdf-initial") return computeSdfInitial(input as never);
+        return computeSdfFactor(input as never);
+      }
+      case "gel-well-volume-check": {
+        const mode = modeOf(input, ["gwv-total", "gwv-per-well"], "gwv-total");
+        if (mode === "gwv-per-well") return computeGwvPerWell(input as never);
+        return computeGwvTotal(input as never);
+      }
+      case "rna-yield-per-million-cells-check": {
+        const mode = modeOf(input, ["ryp-yield", "ryp-total"], "ryp-yield");
+        if (mode === "ryp-total") return computeRypTotal(input as never);
+        return computeRypYield(input as never);
+      }
+      case "infusion-total-volume-check": {
+        const mode = modeOf(input, ["itv-total", "itv-rate"], "itv-total");
+        if (mode === "itv-rate") return computeItvRate(input as never);
+        return computeItvTotal(input as never);
+      }
+      case "surface-area-dose-total-check": {
+        const mode = modeOf(input, ["sadt-total", "sadt-per-m2"], "sadt-total");
+        if (mode === "sadt-per-m2") return computeSadtPerM2(input as never);
+        return computeSadtTotal(input as never);
+      }
+      case "auc-trapezoid-segment-check": {
+        const mode = modeOf(input, ["ats-segment", "ats-average"], "ats-segment");
+        if (mode === "ats-average") return computeAtsAverage(input as never);
+        return computeAtsSegment(input as never);
+      }
+      case "percent-remaining-check": {
+        const mode = modeOf(input, ["prc-percent", "prc-remaining"], "prc-percent");
+        if (mode === "prc-remaining") return computePrcRemaining(input as never);
+        return computePrcPercent(input as never);
+      }
+      case "heart-rate-period-check": {
+        const mode = modeOf(input, ["hrp-period", "hrp-rate"], "hrp-period");
+        if (mode === "hrp-rate") return computeHrpRate(input as never);
+        return computeHrpPeriod(input as never);
+      }
+      case "protein-calorie-grams-check": {
+        const mode = modeOf(input, ["pcg-grams", "pcg-percent"], "pcg-grams");
+        if (mode === "pcg-percent") return computePcgPercent(input as never);
+        return computePcgGrams(input as never);
+      }
+      case "sleep-cycle-duration-check": {
+        const mode = modeOf(input, ["scy-duration", "scy-cycle"], "scy-duration");
+        if (mode === "scy-cycle") return computeScyCycle(input as never);
+        return computeScyDuration(input as never);
+      }
+      case "hydration-rate-check": {
+        const mode = modeOf(input, ["hyd-rate", "hyd-total"], "hyd-rate");
+        if (mode === "hyd-total") return computeHydTotal(input as never);
+        return computeHydRate(input as never);
+      }
+      case "sd-variance-check": {
+        const mode = modeOf(input, ["sdv-variance", "sdv-sd"], "sdv-variance");
+        if (mode === "sdv-sd") return computeSdvSd(input as never);
+        return computeSdvVariance(input as never);
+      }
+      case "proportion-percent-check": {
+        const mode = modeOf(input, ["ppc-percent", "ppc-total"], "ppc-percent");
+        if (mode === "ppc-total") return computePpcTotal(input as never);
+        return computePpcPercent(input as never);
+      }
+      case "sum-of-squares-mean-check": {
+        const mode = modeOf(input, ["ssm-mean", "ssm-ss"], "ssm-mean");
+        if (mode === "ssm-ss") return computeSsmSs(input as never);
+        return computeSsmMean(input as never);
+      }
+      case "expected-count-proportion-check": {
+        const mode = modeOf(input, ["ecp-expected", "ecp-proportion"], "ecp-expected");
+        if (mode === "ecp-proportion") return computeEcpProportion(input as never);
+        return computeEcpExpected(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
