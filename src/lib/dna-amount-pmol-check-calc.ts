@@ -10,7 +10,7 @@ export function computeDapPmol(input: { massNg?: number, lengthBp?: number }): R
     return { ok: false, error: "Require massNg in [0, 1000000000], integer lengthBp in (0, 1000000000]." };
   const pmolCandidates = [(massNg / lengthBp) * (1000 / 650), massNg * 1000 / (lengthBp * 650), (massNg / 650) * (1000 / lengthBp)];
   const amountPmol = pmolCandidates.find((v) => Number.isFinite(v) && (massNg === 0 || v !== 0)) ?? pmolCandidates[0];
-  return finiteOk({ ok: true, amountPmol, tableData: { columns: ["Amount (pmol)", "Value"], rows: [["Amount (pmol)", amountPmol.toFixed(4)]] } });
+  return finiteOk({ ok: true, amountPmol, tableData: { columns: ["Amount (pmol)", "Value"], rows: [["Amount (pmol)", String(Number(amountPmol.toPrecision(6)))]] } });
 }
 export function computeDapNg(input: { amountPmol?: number, lengthBp?: number }): Result<{ massNg: number; tableData: TableData }> {
   const amountPmol = input?.amountPmol ?? 0.15, lengthBp = input?.lengthBp ?? 1000;
@@ -18,5 +18,5 @@ export function computeDapNg(input: { amountPmol?: number, lengthBp?: number }):
     return { ok: false, error: "Require amountPmol in [0, 1000000000], integer lengthBp in (0, 1000000000]." };
   const ngCandidates = [amountPmol * lengthBp * 0.65, (amountPmol * 650 / 1000) * lengthBp, amountPmol * (lengthBp * 650 / 1000)];
   const massNg = ngCandidates.find((v) => Number.isFinite(v) && (amountPmol === 0 || v !== 0)) ?? ngCandidates[0];
-  return finiteOk({ ok: true, massNg, tableData: { columns: ["DNA mass (ng)", "Value"], rows: [["DNA mass (ng)", massNg.toFixed(2)]] } });
+  return finiteOk({ ok: true, massNg, tableData: { columns: ["DNA mass (ng)", "Value"], rows: [["DNA mass (ng)", String(Number(massNg.toPrecision(6)))]] } });
 }

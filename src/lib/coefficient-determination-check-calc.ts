@@ -9,12 +9,12 @@ export function computeCodR2(input: { correlationR?: number }): Result<{ rSquare
   if (!Number.isFinite(correlationR) || correlationR < -1 || correlationR > 1)
     return { ok: false, error: "Require correlationR in [-1, 1]." };
   const rSquared = correlationR * correlationR;
-  return finiteOk({ ok: true, rSquared, tableData: { columns: ["R squared", "Value"], rows: [["R squared", rSquared.toFixed(4)]] } });
+  return finiteOk({ ok: true, rSquared, tableData: { columns: ["R squared", "Value"], rows: [["R squared", String(Number(rSquared.toPrecision(6)))]] } });
 }
 export function computeCodR(input: { rSquared?: number }): Result<{ correlationR: number; tableData: TableData }> {
   const rSquared = input?.rSquared ?? 0.64;
   if (!Number.isFinite(rSquared) || rSquared < 0 || rSquared > 1)
     return { ok: false, error: "Require rSquared in [0, 1]." };
   const correlationR = Math.sqrt(rSquared);
-  return finiteOk({ ok: true, correlationR, tableData: { columns: ["Correlation r (positive root)", "Value"], rows: [["Correlation r (positive root)", correlationR.toFixed(4)]] } });
+  return finiteOk({ ok: true, correlationR, tableData: { columns: ["Correlation r (positive root)", "Value"], rows: [["Correlation r (positive root)", String(Number(correlationR.toPrecision(6)))]] } });
 }

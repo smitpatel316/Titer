@@ -12,7 +12,7 @@ export function computeUorRate(input: { urineVolumeMl?: number, weightKg?: numbe
   // is representable (1e-200 mL / 1e-200 kg / 1e-200 h -> 1e200).
   const rateCandidates = [(urineVolumeMl / weightKg) / hours, (urineVolumeMl / hours) / weightKg, urineVolumeMl / (weightKg * hours)];
   const rateMlKgH = rateCandidates.find((v) => Number.isFinite(v) && (urineVolumeMl === 0 || v !== 0)) ?? rateCandidates[0];
-  return finiteOk({ ok: true, rateMlKgH, tableData: { columns: ["Urine output (mL/kg/h)", "Value"], rows: [["Urine output (mL/kg/h)", rateMlKgH.toFixed(3)]] } });
+  return finiteOk({ ok: true, rateMlKgH, tableData: { columns: ["Urine output (mL/kg/h)", "Value"], rows: [["Urine output (mL/kg/h)", String(Number(rateMlKgH.toPrecision(6)))]] } });
 }
 export function computeUorVolume(input: { rateMlKgH?: number, weightKg?: number, hours?: number }): Result<{ urineVolumeMl: number; tableData: TableData }> {
   const rateMlKgH = input?.rateMlKgH ?? 1, weightKg = input?.weightKg ?? 60, hours = input?.hours ?? 12;
@@ -20,5 +20,5 @@ export function computeUorVolume(input: { rateMlKgH?: number, weightKg?: number,
     return { ok: false, error: "Require rateMlKgH in [0, 1000], weightKg in (0, 1000], hours in (0, 10000]." };
   const volCandidates = [(rateMlKgH * weightKg) * hours, (rateMlKgH * hours) * weightKg, rateMlKgH * (weightKg * hours)];
   const urineVolumeMl = volCandidates.find((v) => Number.isFinite(v) && (rateMlKgH === 0 || v !== 0)) ?? volCandidates[0];
-  return finiteOk({ ok: true, urineVolumeMl, tableData: { columns: ["Urine volume (mL)", "Value"], rows: [["Urine volume (mL)", urineVolumeMl.toFixed(1)]] } });
+  return finiteOk({ ok: true, urineVolumeMl, tableData: { columns: ["Urine volume (mL)", "Value"], rows: [["Urine volume (mL)", String(Number(urineVolumeMl.toPrecision(6)))]] } });
 }

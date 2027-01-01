@@ -12,7 +12,7 @@ export function computeRmsValue(input: { value1?: number, value2?: number }): Re
   // (1e-200, 0 -> 0) although the RMS ~7.07e-201 is representable.
   const scale = Math.max(Math.abs(value1), Math.abs(value2));
   const rootMeanSquare = scale === 0 ? 0 : scale * Math.sqrt(((value1 / scale) ** 2 + (value2 / scale) ** 2) / 2);
-  return finiteOk({ ok: true, rootMeanSquare, tableData: { columns: ["Root mean square", "Value"], rows: [["Root mean square", rootMeanSquare.toFixed(4)]] } });
+  return finiteOk({ ok: true, rootMeanSquare, tableData: { columns: ["Root mean square", "Value"], rows: [["Root mean square", String(Number(rootMeanSquare.toPrecision(6)))]] } });
 }
 export function computeRmsValue2(input: { rootMeanSquare?: number, value1?: number }): Result<{ value2: number; tableData: TableData }> {
   const rootMeanSquare = input?.rootMeanSquare ?? 5, value1 = input?.value1 ?? 3;
@@ -23,5 +23,5 @@ export function computeRmsValue2(input: { rootMeanSquare?: number, value1?: numb
   // Factored roots avoid square underflow/cancellation at tiny scales.
   const value2 = Math.sqrt(a - b) * Math.sqrt(a + b);
   if (value2 > 1000000000000) return { ok: false, error: "Implied value2 exceeds the supported maximum 1000000000000." };
-  return finiteOk({ ok: true, value2, tableData: { columns: ["Value 2 (positive root)", "Value"], rows: [["Value 2 (positive root)", value2.toFixed(4)]] } });
+  return finiteOk({ ok: true, value2, tableData: { columns: ["Value 2 (positive root)", "Value"], rows: [["Value 2 (positive root)", String(Number(value2.toPrecision(6)))]] } });
 }

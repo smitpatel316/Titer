@@ -19,5 +19,5 @@ export function computeCsdDensity(input: { cellsSeeded?: number, areaCm2?: numbe
   if (!Number.isFinite(cellsSeeded) || !Number.isInteger(cellsSeeded) || cellsSeeded < 0 || cellsSeeded > 1000000000000 || !Number.isFinite(areaCm2) || areaCm2 <= 0 || areaCm2 > 10000)
     return { ok: false, error: "Require integer cellsSeeded in [0, 1000000000000], areaCm2 in (0, 10000]." };
   const seedingDensity = cellsSeeded / areaCm2;
-  return finiteOk({ ok: true, seedingDensity, tableData: { columns: ["Seeding density (cells/cm2)", "Value"], rows: [["Seeding density (cells/cm2)", seedingDensity.toFixed(2)]] } });
+  return finiteOk({ ok: true, seedingDensity, tableData: { columns: ["Seeding density (cells/cm2)", "Value"], rows: [["Seeding density (cells/cm2)", String(Number(seedingDensity.toPrecision(6)))]] } });
 }

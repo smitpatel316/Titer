@@ -13,7 +13,7 @@ export function computeAsvVolume(input: { targetUgPerMl?: number, finalVolumeMl?
   if (targetUgPerMl > stockMgPerMl * 1000) return { ok: false, error: "Target concentration exceeds stock concentration; dilution cannot concentrate." };
   const volCandidates = [(targetUgPerMl / stockMgPerMl) * finalVolumeMl, targetUgPerMl * (finalVolumeMl / stockMgPerMl), targetUgPerMl * finalVolumeMl / stockMgPerMl];
   const stockVolumeUl = volCandidates.find((v) => Number.isFinite(v) && (targetUgPerMl === 0 || v !== 0)) ?? volCandidates[0];
-  return finiteOk({ ok: true, stockVolumeUl, tableData: { columns: ["Stock volume (uL)", "Value"], rows: [["Stock volume (uL)", stockVolumeUl.toFixed(1)]] } });
+  return finiteOk({ ok: true, stockVolumeUl, tableData: { columns: ["Stock volume (uL)", "Value"], rows: [["Stock volume (uL)", String(Number(stockVolumeUl.toPrecision(6)))]] } });
 }
 export function computeAsvConc(input: { stockVolumeUl?: number, stockMgPerMl?: number, finalVolumeMl?: number }): Result<{ targetUgPerMl: number; tableData: TableData }> {
   const stockVolumeUl = input?.stockVolumeUl ?? 1000, stockMgPerMl = input?.stockMgPerMl ?? 50, finalVolumeMl = input?.finalVolumeMl ?? 500;
@@ -22,5 +22,5 @@ export function computeAsvConc(input: { stockVolumeUl?: number, stockMgPerMl?: n
   if (stockVolumeUl > finalVolumeMl * 1000) return { ok: false, error: "Stock volume exceeds final volume; dilution cannot concentrate." };
   const concCandidates = [(stockVolumeUl / finalVolumeMl) * stockMgPerMl, stockVolumeUl * (stockMgPerMl / finalVolumeMl), stockVolumeUl * stockMgPerMl / finalVolumeMl];
   const targetUgPerMl = concCandidates.find((v) => Number.isFinite(v) && (stockVolumeUl === 0 || v !== 0)) ?? concCandidates[0];
-  return finiteOk({ ok: true, targetUgPerMl, tableData: { columns: ["Final concentration (ug/mL)", "Value"], rows: [["Final concentration (ug/mL)", targetUgPerMl.toFixed(2)]] } });
+  return finiteOk({ ok: true, targetUgPerMl, tableData: { columns: ["Final concentration (ug/mL)", "Value"], rows: [["Final concentration (ug/mL)", String(Number(targetUgPerMl.toPrecision(6)))]] } });
 }

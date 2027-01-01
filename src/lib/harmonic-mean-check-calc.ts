@@ -12,7 +12,7 @@ export function computeHmeMean(input: { value1?: number, value2?: number }): Res
   // (1e-308 x 1e-308 -> 0) although the mean 1e-308 is representable.
   const m = Math.min(value1, value2), big = Math.max(value1, value2);
   const harmonicMean = big / m > 1e150 ? 2 * m : m * (2 * (value1 / m) * (value2 / m) / ((value1 / m) + (value2 / m)));
-  return finiteOk({ ok: true, harmonicMean, tableData: { columns: ["Harmonic mean", "Value"], rows: [["Harmonic mean", harmonicMean.toFixed(4)]] } });
+  return finiteOk({ ok: true, harmonicMean, tableData: { columns: ["Harmonic mean", "Value"], rows: [["Harmonic mean", String(Number(harmonicMean.toPrecision(6)))]] } });
 }
 export function computeHmeValue2(input: { harmonicMean?: number, value1?: number }): Result<{ value2: number; tableData: TableData }> {
   const harmonicMean = input?.harmonicMean ?? 6, value1 = input?.value1 ?? 4;
@@ -23,5 +23,5 @@ export function computeHmeValue2(input: { harmonicMean?: number, value1?: number
   const candidates = [(harmonicMean / (2 * value1 - harmonicMean)) * value1, harmonicMean * value1 / (2 * value1 - harmonicMean), value1 / (2 * value1 / harmonicMean - 1)];
   const value2 = candidates.find((v) => Number.isFinite(v) && v !== 0) ?? candidates[0];
   if (value2 > 1000000000000) return { ok: false, error: "Implied value2 exceeds the supported maximum 1000000000000." };
-  return finiteOk({ ok: true, value2, tableData: { columns: ["Value 2", "Value"], rows: [["Value 2", value2.toFixed(4)]] } });
+  return finiteOk({ ok: true, value2, tableData: { columns: ["Value 2", "Value"], rows: [["Value 2", String(Number(value2.toPrecision(6)))]] } });
 }

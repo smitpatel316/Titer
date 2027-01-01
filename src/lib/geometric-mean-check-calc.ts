@@ -11,7 +11,7 @@ export function computeGmeMean(input: { value1?: number, value2?: number }): Res
   // sqrt each first: value1*value2 underflows to 0 for tiny pairs
   // (1e-200 x 1e-200) although the mean 1e-200 is representable.
   const geometricMean = Math.sqrt(value1) * Math.sqrt(value2);
-  return finiteOk({ ok: true, geometricMean, tableData: { columns: ["Geometric mean", "Value"], rows: [["Geometric mean", geometricMean.toFixed(4)]] } });
+  return finiteOk({ ok: true, geometricMean, tableData: { columns: ["Geometric mean", "Value"], rows: [["Geometric mean", String(Number(geometricMean.toPrecision(6)))]] } });
 }
 export function computeGmeValue2(input: { geometricMean?: number, value1?: number }): Result<{ value2: number; tableData: TableData }> {
   const geometricMean = input?.geometricMean ?? 6, value1 = input?.value1 ?? 4;
@@ -20,5 +20,5 @@ export function computeGmeValue2(input: { geometricMean?: number, value1?: numbe
   const candidates = [(geometricMean / value1) * geometricMean, geometricMean * (geometricMean / value1), geometricMean * geometricMean / value1];
   const value2 = candidates.find((v) => Number.isFinite(v) && v !== 0) ?? candidates[0];
   if (value2 > 1000000000000) return { ok: false, error: "Implied value2 exceeds the supported maximum 1000000000000." };
-  return finiteOk({ ok: true, value2, tableData: { columns: ["Value 2", "Value"], rows: [["Value 2", value2.toFixed(4)]] } });
+  return finiteOk({ ok: true, value2, tableData: { columns: ["Value 2", "Value"], rows: [["Value 2", String(Number(value2.toPrecision(6)))]] } });
 }

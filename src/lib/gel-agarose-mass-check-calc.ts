@@ -9,7 +9,7 @@ export function computeGamMass(input: { percentWv?: number, volumeMl?: number })
   if (!Number.isFinite(percentWv) || percentWv <= 0 || percentWv > 20 || !Number.isFinite(volumeMl) || volumeMl <= 0 || volumeMl > 100000)
     return { ok: false, error: "Require percentWv in (0, 20], volumeMl in (0, 100000]." };
   const agaroseG = percentWv * volumeMl / 100;
-  return finiteOk({ ok: true, agaroseG, tableData: { columns: ["Agarose (g)", "Value"], rows: [["Agarose (g)", agaroseG.toFixed(3)]] } });
+  return finiteOk({ ok: true, agaroseG, tableData: { columns: ["Agarose (g)", "Value"], rows: [["Agarose (g)", String(Number(agaroseG.toPrecision(6)))]] } });
 }
 export function computeGamPercent(input: { agaroseG?: number, volumeMl?: number }): Result<{ percentWv: number; tableData: TableData }> {
   const agaroseG = input?.agaroseG ?? 1, volumeMl = input?.volumeMl ?? 100;
@@ -17,5 +17,5 @@ export function computeGamPercent(input: { agaroseG?: number, volumeMl?: number 
     return { ok: false, error: "Require agaroseG in [0, 10000], volumeMl in (0, 100000]." };
   const percentWv = agaroseG / volumeMl * 100;
   if (percentWv > 20) return { ok: false, error: "Implied agarose percentage exceeds the supported maximum 20% w/v." };
-  return finiteOk({ ok: true, percentWv, tableData: { columns: ["Agarose (% w/v)", "Value"], rows: [["Agarose (% w/v)", percentWv.toFixed(3)]] } });
+  return finiteOk({ ok: true, percentWv, tableData: { columns: ["Agarose (% w/v)", "Value"], rows: [["Agarose (% w/v)", String(Number(percentWv.toPrecision(6)))]] } });
 }

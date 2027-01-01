@@ -9,7 +9,7 @@ export function computeBcrRatio(input: { bunMgDl?: number, creatinineMgDl?: numb
   if (!Number.isFinite(bunMgDl) || bunMgDl < 0 || bunMgDl > 10000 || !Number.isFinite(creatinineMgDl) || creatinineMgDl <= 0 || creatinineMgDl > 1000)
     return { ok: false, error: "Require bunMgDl in [0, 10000], creatinineMgDl in (0, 1000]." };
   const ratio = bunMgDl / creatinineMgDl;
-  return finiteOk({ ok: true, ratio, tableData: { columns: ["BUN/Creatinine ratio", "Value"], rows: [["BUN/Creatinine ratio", ratio.toFixed(2)]] } });
+  return finiteOk({ ok: true, ratio, tableData: { columns: ["BUN/Creatinine ratio", "Value"], rows: [["BUN/Creatinine ratio", String(Number(ratio.toPrecision(6)))]] } });
 }
 export function computeBcrBun(input: { ratio?: number, creatinineMgDl?: number }): Result<{ bunMgDl: number; tableData: TableData }> {
   const ratio = input?.ratio ?? 20, creatinineMgDl = input?.creatinineMgDl ?? 1;
@@ -17,5 +17,5 @@ export function computeBcrBun(input: { ratio?: number, creatinineMgDl?: number }
     return { ok: false, error: "Require ratio in [0, 1000000], creatinineMgDl in (0, 1000]." };
   const bunMgDl = ratio * creatinineMgDl;
   if (bunMgDl > 10000) return { ok: false, error: "Implied BUN exceeds the supported maximum 10000 mg/dL." };
-  return finiteOk({ ok: true, bunMgDl, tableData: { columns: ["BUN (mg/dL)", "Value"], rows: [["BUN (mg/dL)", bunMgDl.toFixed(2)]] } });
+  return finiteOk({ ok: true, bunMgDl, tableData: { columns: ["BUN (mg/dL)", "Value"], rows: [["BUN (mg/dL)", String(Number(bunMgDl.toPrecision(6)))]] } });
 }
