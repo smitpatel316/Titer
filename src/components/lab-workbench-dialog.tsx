@@ -794,6 +794,22 @@ import { SdVarianceCheckDialog } from "./sd-variance-check-dialog";
 import { ProportionPercentCheckDialog } from "./proportion-percent-check-dialog";
 import { SumOfSquaresMeanCheckDialog } from "./sum-of-squares-mean-check-dialog";
 import { ExpectedCountProportionCheckDialog } from "./expected-count-proportion-check-dialog";
+import { IncubationTotalDurationCheckDialog } from "./incubation-total-duration-check-dialog";
+import { CellViabilityPercentCheckDialog } from "./cell-viability-percent-check-dialog";
+import { DnaConcentrationA260CheckDialog } from "./dna-concentration-a260-check-dialog";
+import { GelRunDistanceCheckDialog } from "./gel-run-distance-check-dialog";
+import { VolumeDistributionCheckDialog } from "./volume-distribution-check-dialog";
+import { EliminationRateConstantCheckDialog } from "./elimination-rate-constant-check-dialog";
+import { BioavailabilityPercentCheckDialog } from "./bioavailability-percent-check-dialog";
+import { PeakTroughRatioCheckDialog } from "./peak-trough-ratio-check-dialog";
+import { PulsePressureCheckDialog } from "./pulse-pressure-check-dialog";
+import { MinuteVentilationCheckDialog } from "./minute-ventilation-check-dialog";
+import { WaterIntakePerKgCheckDialog } from "./water-intake-per-kg-check-dialog";
+import { SleepEfficiencyPercentCheckDialog } from "./sleep-efficiency-percent-check-dialog";
+import { FRatioVariancesCheckDialog } from "./f-ratio-variances-check-dialog";
+import { DegreesFreedomTwoSampleCheckDialog } from "./degrees-freedom-two-sample-check-dialog";
+import { SampleTotalGroupsCheckDialog } from "./sample-total-groups-check-dialog";
+import { VarianceMeanRatioCheckDialog } from "./variance-mean-ratio-check-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -4396,6 +4412,86 @@ export function LabWorkbenchDialog({
         open={openDialogId === "expected-count-proportion-check"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Expected Count from Proportion")}
+      />
+      <IncubationTotalDurationCheckDialog
+        open={openDialogId === "incubation-total-duration-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Incubation Total Duration")}
+      />
+      <CellViabilityPercentCheckDialog
+        open={openDialogId === "cell-viability-percent-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cell Viability Percent")}
+      />
+      <DnaConcentrationA260CheckDialog
+        open={openDialogId === "dna-concentration-a260-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DNA Concentration from A260")}
+      />
+      <GelRunDistanceCheckDialog
+        open={openDialogId === "gel-run-distance-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Gel Run Distance")}
+      />
+      <VolumeDistributionCheckDialog
+        open={openDialogId === "volume-distribution-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Volume of Distribution")}
+      />
+      <EliminationRateConstantCheckDialog
+        open={openDialogId === "elimination-rate-constant-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Elimination Rate Constant")}
+      />
+      <BioavailabilityPercentCheckDialog
+        open={openDialogId === "bioavailability-percent-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Bioavailability Percent")}
+      />
+      <PeakTroughRatioCheckDialog
+        open={openDialogId === "peak-trough-ratio-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Peak / Trough Ratio")}
+      />
+      <PulsePressureCheckDialog
+        open={openDialogId === "pulse-pressure-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Pulse Pressure")}
+      />
+      <MinuteVentilationCheckDialog
+        open={openDialogId === "minute-ventilation-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Minute Ventilation")}
+      />
+      <WaterIntakePerKgCheckDialog
+        open={openDialogId === "water-intake-per-kg-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Water Intake per kg")}
+      />
+      <SleepEfficiencyPercentCheckDialog
+        open={openDialogId === "sleep-efficiency-percent-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Sleep Efficiency Percent")}
+      />
+      <FRatioVariancesCheckDialog
+        open={openDialogId === "f-ratio-variances-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("F Ratio of Variances")}
+      />
+      <DegreesFreedomTwoSampleCheckDialog
+        open={openDialogId === "degrees-freedom-two-sample-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Degrees of Freedom (Two Sample)")}
+      />
+      <SampleTotalGroupsCheckDialog
+        open={openDialogId === "sample-total-groups-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Sample Total from Groups")}
+      />
+      <VarianceMeanRatioCheckDialog
+        open={openDialogId === "variance-mean-ratio-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Variance / Mean Ratio")}
       />
     </>
   );
