@@ -17,5 +17,5 @@ export function computeSepInBed(input: { minutesAsleep?: number, percent?: numbe
   if (!(Number.isInteger(minutesAsleep) && minutesAsleep >= 1 && minutesAsleep <= 100000 && percent > 0 && percent <= 100 && 100 * minutesAsleep / percent <= 100000 && Math.abs(100 * minutesAsleep / percent - Math.round(100 * minutesAsleep / percent)) < 1e-9))
     return { ok: false, error: "Require whole minutes asleep in [1, 100000], sleep efficiency percent in (0, 100], and an implied whole time in bed." };
   const minutesInBed = Math.round(100 * minutesAsleep / percent);
-  return finiteOk({ ok: true, minutesInBed, tableData: { columns: ["Sleep Efficiency Percent", "Value"], rows: [["Time in bed (min)", fmt(minutesInBed)]] } });
+  return finiteOk({ ok: true, minutesInBed, tableData: { columns: ["Sleep Efficiency Percent", "Value"], rows: [["Time in bed (min)", String(minutesInBed)]] } });
 }
