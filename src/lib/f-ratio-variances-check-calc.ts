@@ -10,6 +10,7 @@ export function computeFrvRatio(input: { firstVariance?: number, secondVariance?
   if (!(firstVariance >= 0 && firstVariance <= 1000000000000 && secondVariance > 0 && secondVariance <= 1000000000000))
     return { ok: false, error: "Require first variance in [0, 1000000000000] and second variance in (0, 1000000000000]." };
   const ratio = firstVariance / secondVariance;
+  if (ratio > 1000000) return { ok: false, error: "Implied F ratio exceeds the supported maximum 1000000." };
   return finiteOk({ ok: true, ratio, tableData: { columns: ["F Ratio of Variances", "Value"], rows: [["F ratio", fmt(ratio)]] } });
 }
 export function computeFrvVariance(input: { ratio?: number, secondVariance?: number }): Result<{ firstVariance: number; tableData: TableData }> {
@@ -17,5 +18,6 @@ export function computeFrvVariance(input: { ratio?: number, secondVariance?: num
   if (!(ratio >= 0 && ratio <= 1000000 && secondVariance > 0 && secondVariance <= 1000000000000))
     return { ok: false, error: "Require F ratio in [0, 1000000] and second variance in (0, 1000000000000]." };
   const firstVariance = ratio * secondVariance;
+  if (firstVariance > 1000000000000) return { ok: false, error: "Implied first variance exceeds the supported maximum 1000000000000." };
   return finiteOk({ ok: true, firstVariance, tableData: { columns: ["F Ratio of Variances", "Value"], rows: [["First variance", fmt(firstVariance)]] } });
 }

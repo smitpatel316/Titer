@@ -10,6 +10,7 @@ export function computeBavPercent(input: { oralAuc?: number, intravenousAuc?: nu
   if (!(oralAuc >= 0 && oralAuc <= 1000000000 && intravenousAuc > 0 && intravenousAuc <= 1000000000))
     return { ok: false, error: "Require oral AUC in [0, 1000000000] and intravenous AUC in (0, 1000000000]." };
   const percent = 100 * oralAuc / intravenousAuc;
+  if (percent > 10000) return { ok: false, error: "Implied bioavailability percent exceeds the supported maximum 10000." };
   return finiteOk({ ok: true, percent, tableData: { columns: ["Bioavailability Percent", "Value"], rows: [["Bioavailability (%)", fmt(percent)]] } });
 }
 export function computeBavOralAuc(input: { percent?: number, intravenousAuc?: number }): Result<{ oralAuc: number; tableData: TableData }> {
@@ -17,5 +18,6 @@ export function computeBavOralAuc(input: { percent?: number, intravenousAuc?: nu
   if (!(percent >= 0 && percent <= 10000 && intravenousAuc > 0 && intravenousAuc <= 1000000000))
     return { ok: false, error: "Require bioavailability percent in [0, 10000] and intravenous AUC in (0, 1000000000]." };
   const oralAuc = percent / 100 * intravenousAuc;
+  if (oralAuc > 1000000000) return { ok: false, error: "Implied oral AUC exceeds the supported maximum 1000000000." };
   return finiteOk({ ok: true, oralAuc, tableData: { columns: ["Bioavailability Percent", "Value"], rows: [["Oral AUC", fmt(oralAuc)]] } });
 }

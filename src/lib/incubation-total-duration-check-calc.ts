@@ -17,5 +17,6 @@ export function computeItdPerCycle(input: { totalMinutes?: number, cycleCount?: 
   if (!(Number.isInteger(cycleCount) && cycleCount >= 1 && cycleCount <= 1000000 && totalMinutes >= 0 && totalMinutes <= 100000000000))
     return { ok: false, error: "Require a whole cycle count in [1, 1000000] and total duration in [0, 100000000000] minutes." };
   const minutesPerCycle = totalMinutes / cycleCount;
+  if (minutesPerCycle > 100000) return { ok: false, error: "Implied minutes per cycle exceeds the supported maximum 100000." };
   return finiteOk({ ok: true, minutesPerCycle, tableData: { columns: ["Incubation Total Duration", "Value"], rows: [["Minutes per cycle", fmt(minutesPerCycle)]] } });
 }

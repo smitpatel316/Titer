@@ -16,6 +16,6 @@ export function computeCvpTotal(input: { viableCells?: number, percent?: number 
   const viableCells = input?.viableCells ?? 90, percent = input?.percent ?? 90;
   if (!(Number.isInteger(viableCells) && viableCells >= 1 && viableCells <= 1000000000 && percent > 0 && percent <= 100 && 100 * viableCells / percent <= 1000000000 && Math.abs(100 * viableCells / percent - Math.round(100 * viableCells / percent)) < 1e-9))
     return { ok: false, error: "Require whole viable cells in [1, 1000000000], viability percent in (0, 100], and an implied whole total cell count." };
-  const totalCells = 100 * viableCells / percent;
+  const totalCells = Math.round(100 * viableCells / percent);
   return finiteOk({ ok: true, totalCells, tableData: { columns: ["Cell Viability Percent", "Value"], rows: [["Total cells", fmt(totalCells)]] } });
 }

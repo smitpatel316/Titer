@@ -17,5 +17,6 @@ export function computeDcaAbsorbance(input: { concentrationUgPerMl?: number, dil
   if (!(concentrationUgPerMl >= 0 && concentrationUgPerMl <= 5000000000 && dilutionFactor > 0 && dilutionFactor <= 1000000))
     return { ok: false, error: "Require DNA concentration in [0, 5000000000] ug/mL and dilution factor in (0, 1000000]." };
   const absorbance260 = concentrationUgPerMl / (50 * dilutionFactor);
+  if (absorbance260 > 100) return { ok: false, error: "Implied A260 absorbance exceeds the supported maximum 100." };
   return finiteOk({ ok: true, absorbance260, tableData: { columns: ["DNA Concentration from A260", "Value"], rows: [["A260 absorbance", fmt(absorbance260)]] } });
 }

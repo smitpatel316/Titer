@@ -10,6 +10,7 @@ export function computeWipPerKg(input: { totalWaterMl?: number, bodyWeightKg?: n
   if (!(totalWaterMl >= 0 && totalWaterMl <= 100000 && bodyWeightKg > 0 && bodyWeightKg <= 1000))
     return { ok: false, error: "Require total water in [0, 100000] mL and body weight in (0, 1000] kg." };
   const waterMlPerKg = totalWaterMl / bodyWeightKg;
+  if (waterMlPerKg > 100000) return { ok: false, error: "Implied water intake per kg exceeds the supported maximum 100000." };
   return finiteOk({ ok: true, waterMlPerKg, tableData: { columns: ["Water Intake per kg", "Value"], rows: [["Water intake (mL/kg)", fmt(waterMlPerKg)]] } });
 }
 export function computeWipTotal(input: { waterMlPerKg?: number, bodyWeightKg?: number }): Result<{ totalWaterMl: number; tableData: TableData }> {
@@ -17,5 +18,6 @@ export function computeWipTotal(input: { waterMlPerKg?: number, bodyWeightKg?: n
   if (!(waterMlPerKg >= 0 && waterMlPerKg <= 100000 && bodyWeightKg > 0 && bodyWeightKg <= 1000))
     return { ok: false, error: "Require water intake in [0, 100000] mL/kg and body weight in (0, 1000] kg." };
   const totalWaterMl = waterMlPerKg * bodyWeightKg;
+  if (totalWaterMl > 100000) return { ok: false, error: "Implied total water volume exceeds the supported maximum 100000." };
   return finiteOk({ ok: true, totalWaterMl, tableData: { columns: ["Water Intake per kg", "Value"], rows: [["Total water (mL)", fmt(totalWaterMl)]] } });
 }
