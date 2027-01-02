@@ -8178,6 +8178,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Ivermectin strongyloidiasis/onchocerciasis weight-based dosing, Loa loa gate, and weight/pregnancy eligibility gate.",
     keywords: ["ivermectin", "strongyloidiasis", "onchocerciasis", "loa", "antiparasitic", "pk"],
   },
+  {
+    id: "pearson-heron-cos",
+    title: "Pearson-Heron Cosine Tetrachoric",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Pearson & Heron (1913) cosine tetrachoric approximation cos(pi*sqrt(bc)/(sqrt(ad)+sqrt(bc))).",
+    keywords: ["pearson", "heron", "cosine", "tetrachoric", "binary", "2x2"],
+  },
+  {
+    id: "joreskog-rho-rel",
+    title: "Joreskog Composite Reliability & AVE",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Werts, Linn & Joreskog (1974) composite reliability rho_c and Fornell-Larcker AVE from standardized loadings.",
+    keywords: ["joreskog", "werts", "composite", "reliability", "fornell", "larcker"],
+  },
+  {
+    id: "dsbcapture-seq-qc",
+    title: "DSBCapture In-Situ DSB QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "DSBCapture in situ A-tailing mix, biotinylated P5 capture fold QC, and single-nt precision % QC.",
+    keywords: ["dsbcapture", "dsb", "a-tailing", "p5-adapter", "breaks", "qc"],
+  },
+  {
+    id: "nitazoxanide-pk-dosing",
+    title: "Nitazoxanide PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Nitazoxanide age-tiered antiprotozoal dosing, food co-administration check, and protein-binding DDI gate.",
+    keywords: ["nitazoxanide", "tizoxanide", "cryptosporidium", "giardia", "warfarin", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
