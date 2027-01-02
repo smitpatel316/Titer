@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeDisBlenderQc, computeDisChipMix, computeDisEnrichQc } from "../src/lib/discover-seq-qc-calc";
+const m = computeDisChipMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 2200) < 1e-9);
+const e = computeDisEnrichQc({ enrichFold: 12 });
+assert.equal(e.ok, true); assert.ok(e.status.startsWith("PASS"));
+const b = computeDisBlenderQc({ blenderScore: 15 });
+assert.equal(b.ok, true); assert.ok(b.status.startsWith("PASS"));
+assert.equal(computeDisBlenderQc({ blenderScore: 999 }).ok, false);
+console.log("ok   discover-seq-qc-calc tests passed");

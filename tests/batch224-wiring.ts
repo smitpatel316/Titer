@@ -27,17 +27,17 @@ const NEW_TOOLS = [
   "variance-mean-ratio-check"
 ];
 
-assert.equal(WORKBENCH_TOOLS.length, 1000);
-assert.equal(996 + 4, WORKBENCH_TOOLS.length);
+assert.equal(WORKBENCH_TOOLS.length, 1004);
+assert.equal(1000 + 4, WORKBENCH_TOOLS.length);
 const ids = WORKBENCH_TOOLS.map((t) => t.id);
-assert.equal(new Set(ids).size, 1000);
+assert.equal(new Set(ids).size, 1004);
 const hub = readFileSync("src/components/lab-workbench-dialog.tsx", "utf8");
 const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
 const dialogMounts = [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]);
 const calc = readFileSync("src/lib/workbench-calculator.ts", "utf8");
 const mcpCases = [...calc.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
-assert.equal(mcpCases.length, 1000, "MCP adapter cases");
-assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 1000, "MCP examples");
+assert.equal(mcpCases.length, 1004, "MCP adapter cases");
+assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 1004, "MCP examples");
 const panelIds = WORKBENCH_TOOLS.filter((t) => t.kind === "panel").map((t) => t.id);
 const dialogIds = WORKBENCH_TOOLS.filter((t) => t.kind === "dialog").map((t) => t.id);
 assert.deepEqual([...panelCases].sort(), [...panelIds].sort(), "hub panels set-equal registry panels");
