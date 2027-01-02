@@ -14,8 +14,8 @@ export function computeEpdExposure(input: { aucMgHourPerL?: number, doseMg?: num
 }
 export function computeEpdAuc(input: { exposurePerDoseHourPerL?: number, doseMg?: number }): Result<{ aucMgHourPerL: number; tableData: TableData }> {
   const exposurePerDoseHourPerL = input?.exposurePerDoseHourPerL ?? 4, doseMg = input?.doseMg ?? 30;
-  if (!(exposurePerDoseHourPerL >= 0 && exposurePerDoseHourPerL <= 1000000 && doseMg > 0 && doseMg <= 1000000 && exposurePerDoseHourPerL * doseMg <= 1000000000))
-    return { ok: false, error: "Require exposure per dose in [0, 1000000] h/L, dose in (0, 1000000] mg, and an implied AUC <= 1000000000 mg*h/L." };
+  if (!(exposurePerDoseHourPerL >= 0 && exposurePerDoseHourPerL <= 1000000 && doseMg >= 0 && doseMg <= 1000000 && exposurePerDoseHourPerL * doseMg <= 1000000000))
+    return { ok: false, error: "Require exposure per dose in [0, 1000000] h/L, dose in [0, 1000000] mg, and an implied AUC <= 1000000000 mg*h/L." };
   const aucMgHourPerL = exposurePerDoseHourPerL * doseMg;
   return finiteOk({ ok: true, aucMgHourPerL, tableData: { columns: ["Exposure per Dose", "Value"], rows: [["AUC (mg*h/L)", fmt(aucMgHourPerL)]] } });
 }

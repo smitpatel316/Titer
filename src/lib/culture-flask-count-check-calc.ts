@@ -17,8 +17,8 @@ export function computeCfcCount(input: { totalMediaMl?: number, mediaPerFlaskMl?
 }
 export function computeCfcTotal(input: { flaskCount?: number, mediaPerFlaskMl?: number }): Result<{ totalMediaMl: number; tableData: TableData }> {
   const flaskCount = input?.flaskCount ?? 4, mediaPerFlaskMl = input?.mediaPerFlaskMl ?? 500;
-  if (!(Number.isInteger(flaskCount) && flaskCount >= 0 && flaskCount <= 10000000 && mediaPerFlaskMl > 0 && mediaPerFlaskMl <= 1000000 && flaskCount * mediaPerFlaskMl <= 1000000000000))
-    return { ok: false, error: "Require a whole flask count in [0, 10000000], media volume per flask in (0, 1000000] mL, and an implied total media volume <= 1000000000000 mL." };
+  if (!(Number.isInteger(flaskCount) && flaskCount >= 0 && flaskCount <= 10000000 && mediaPerFlaskMl >= 0 && mediaPerFlaskMl <= 1000000 && flaskCount * mediaPerFlaskMl <= 1000000000000))
+    return { ok: false, error: "Require a whole flask count in [0, 10000000], media volume per flask in [0, 1000000] mL, and an implied total media volume <= 1000000000000 mL." };
   const totalMediaMl = flaskCount * mediaPerFlaskMl;
   return finiteOk({ ok: true, totalMediaMl, tableData: { columns: ["Culture Flask Count", "Value"], rows: [["Total media volume (mL)", fmt(totalMediaMl)]] } });
 }

@@ -7,8 +7,8 @@ const fmt = (x: number): string => String(Number(x.toPrecision(6)));
 
 export function computeDmlMass(input: { dnaConcentrationNgPerUl?: number, loadingVolumeUl?: number }): Result<{ dnaMassNg: number; tableData: TableData }> {
   const dnaConcentrationNgPerUl = input?.dnaConcentrationNgPerUl ?? 50, loadingVolumeUl = input?.loadingVolumeUl ?? 10;
-  if (!(dnaConcentrationNgPerUl >= 0 && dnaConcentrationNgPerUl <= 1000000 && loadingVolumeUl > 0 && loadingVolumeUl <= 1000000 && dnaConcentrationNgPerUl * loadingVolumeUl <= 1000000000))
-    return { ok: false, error: "Require DNA concentration in [0, 1000000] ng/uL, loading volume in (0, 1000000] uL, and an implied lane mass <= 1000000000 ng." };
+  if (!(dnaConcentrationNgPerUl >= 0 && dnaConcentrationNgPerUl <= 1000000 && loadingVolumeUl >= 0 && loadingVolumeUl <= 1000000 && dnaConcentrationNgPerUl * loadingVolumeUl <= 1000000000))
+    return { ok: false, error: "Require DNA concentration in [0, 1000000] ng/uL, loading volume in [0, 1000000] uL, and an implied lane mass <= 1000000000 ng." };
   const dnaMassNg = dnaConcentrationNgPerUl * loadingVolumeUl;
   return finiteOk({ ok: true, dnaMassNg, tableData: { columns: ["DNA Mass per Lane", "Value"], rows: [["DNA mass per lane (ng)", fmt(dnaMassNg)]] } });
 }
