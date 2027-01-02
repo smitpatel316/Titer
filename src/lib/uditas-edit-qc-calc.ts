@@ -5,7 +5,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 
 export function computeUdiTn5Mix(input: { nSamples?: number; overage?: number }): Result<{ totalUl: number; tn5Ul: number; tableData: TableData }> {
-  const n = input?.nSamples ?? 4;
+  const n = input?.nSamples ?? NaN;
   const ov = input?.overage ?? 1.1;
   if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1 || !Number.isFinite(ov) || ov < 1) {
     return { ok: false, error: "Require integer nSamples >= 1 and overage >= 1." };
@@ -17,14 +17,14 @@ export function computeUdiTn5Mix(input: { nSamples?: number; overage?: number })
 }
 
 export function computeUdiSvQc(input: { svJunctionPct?: number }): Result<{ svJunctionPct: number; status: string; tableData: TableData }> {
-  const pct = input?.svJunctionPct ?? 14;
+  const pct = input?.svJunctionPct ?? NaN;
   if (!Number.isFinite(pct) || pct < 0 || pct > 100) return { ok: false, error: "SV junction % must be finite in [0, 100]." };
   const status = pct >= 1.0 ? "DETECTED (>= 1.0% large deletion/inversion/translocation junctions)" : "LOW (< 1.0% — near UDiTaS detection floor; confirm depth)";
   return finiteOk({ ok: true, svJunctionPct: pct, status, tableData: { columns: ["UDiTaS SV Junction QC", "Value"], rows: [["SV junction share (%)", `${pct.toFixed(2)}%`], ["Status", status]] } });
 }
 
 export function computeUdiUmiQc(input: { umiUniquePct?: number }): Result<{ umiUniquePct: number; status: string; tableData: TableData }> {
-  const pct = input?.umiUniquePct ?? 48;
+  const pct = input?.umiUniquePct ?? NaN;
   if (!Number.isFinite(pct) || pct < 0 || pct > 100) return { ok: false, error: "Unique UMI % must be finite in [0, 100]." };
   const status = pct >= 25 ? "PASS (>= 25% unique collapsed UMI molecules)" : "LOW (< 25% — PCR over-amplification or low input DNA)";
   return finiteOk({ ok: true, umiUniquePct: pct, status, tableData: { columns: ["UDiTaS UMI Collapse QC", "Value"], rows: [["Unique collapsed UMIs (%)", `${pct.toFixed(1)}%`], ["Status", status]] } });
