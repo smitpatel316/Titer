@@ -10,8 +10,8 @@ const isWhole = (x: number): boolean => Math.abs(x - Math.round(x)) <= Math.max(
 
 export function computeCdtTotal(input: { dailyDeficitKcal?: number, dayCount?: number }): Result<{ totalDeficitKcal: number; tableData: TableData }> {
   const dailyDeficitKcal = input?.dailyDeficitKcal ?? 500, dayCount = input?.dayCount ?? 14;
-  if (!(dailyDeficitKcal > 0 && dailyDeficitKcal <= 100000 && Number.isInteger(dayCount) && dayCount >= 0 && dayCount <= 10000000 && dailyDeficitKcal * dayCount <= 1000000000000))
-    return { ok: false, error: "Require daily calorie deficit in (0, 100000] kcal/day, a whole day count in [0, 10000000], and an implied total deficit <= 1000000000000 kcal." };
+  if (!(dailyDeficitKcal >= 0 && dailyDeficitKcal <= 100000 && Number.isInteger(dayCount) && dayCount >= 0 && dayCount <= 10000000 && dailyDeficitKcal * dayCount <= 1000000000000))
+    return { ok: false, error: "Require daily calorie deficit in [0, 100000] kcal/day, a whole day count in [0, 10000000], and an implied total deficit <= 1000000000000 kcal." };
   const totalDeficitKcal = dailyDeficitKcal * dayCount;
   return finiteOk({ ok: true, totalDeficitKcal, tableData: { columns: ["Calorie Deficit Total", "Value"], rows: [["Total calorie deficit (kcal)", fmt(totalDeficitKcal)]] } });
 }
