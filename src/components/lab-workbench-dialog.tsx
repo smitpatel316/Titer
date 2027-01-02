@@ -954,6 +954,10 @@ import { TheilUUncertaintyPanel } from "./theil-u-uncertainty-panel";
 import { CohenFAnovaEffectPanel } from "./cohen-f-anova-effect-panel";
 import { CutRunChromatinQcDialog } from "./cut-run-chromatin-qc-dialog";
 import { ArtemetherLumefantrinePkDosingDialog } from "./artemether-lumefantrine-pk-dosing-dialog";
+import { GoodmanKruskalTauNomPanel } from "./goodman-kruskal-tau-nom-panel";
+import { RosembergFailsafeNPanel } from "./rosemberg-failsafe-n-panel";
+import { MicroCChromatinQcDialog } from "./micro-c-chromatin-qc-dialog";
+import { StibogluconatePkDosingDialog } from "./stibogluconate-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1938,6 +1942,10 @@ export function LabWorkbenchDialog({
         return <TheilUUncertaintyPanel onCreateTable={createTable("Theil U Uncertainty")} />;
       case "cohen-f-anova-effect":
         return <CohenFAnovaEffectPanel onCreateTable={createTable("Cohen f Effect Size")} />;
+      case "goodman-kruskal-tau-nom":
+        return <GoodmanKruskalTauNomPanel onCreateTable={createTable("Goodman-Kruskal tau")} />;
+      case "rosemberg-failsafe-n":
+        return <RosembergFailsafeNPanel onCreateTable={createTable("Rosenberg Fail-Safe N+")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -5188,6 +5196,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "artemether-lumefantrine-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Artemether-Lumefantrine PK")}
+      />
+      <MicroCChromatinQcDialog
+        open={openDialogId === "micro-c-chromatin-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Micro-C QC")}
+      />
+      <StibogluconatePkDosingDialog
+        open={openDialogId === "stibogluconate-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Stibogluconate PK")}
       />
     </>
   );

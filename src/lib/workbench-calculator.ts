@@ -1115,6 +1115,10 @@ import { computeTheilU } from "../stats/column/theil-u-uncertainty";
 import { computeCohenFAnova } from "../stats/column/cohen-f-anova-effect";
 import { computeCutRunDigestMix, computeCutRunFragQc, computeCutRunSpikeQc } from "./cut-run-chromatin-qc-calc";
 import { computeAlFoodVomitGate, computeAlQtcDdiGate, computeAlWeightBand } from "./artemether-lumefantrine-pk-dosing-calc";
+import { computeGoodmanKruskalTau } from "../stats/column/goodman-kruskal-tau-nom";
+import { computeRosenbergFailsafeN } from "../stats/column/rosemberg-failsafe-n";
+import { computeMicroCContactQc, computeMicroCDinucQc, computeMicroCMix } from "./micro-c-chromatin-qc-calc";
+import { computeSsgEcgGate, computeSsgPancreasGate, computeSsgSbvDose } from "./stibogluconate-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3309,6 +3313,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "cohen-f-anova-effect": { mode: "from-eta2", partialEtaSq: 0.14, totalN: 80 },
   "cut-run-chromatin-qc": { mode: "cr-digest-mix", sampleCount: 10, cellsPerRxn: 250000, pagMnaseUlPerRxn: 2.5, cacl2VolUlPerRxn: 2, overagePct: 10 },
   "artemether-lumefantrine-pk-dosing": { mode: "al-weight-band", weightKg: 65 },
+  "goodman-kruskal-tau-nom": { counts: [[35, 10, 5], [8, 30, 12], [2, 10, 38]] },
+  "rosemberg-failsafe-n": { studies: [{ effect: 0.45, variance: 0.04 }, { effect: 0.32, variance: 0.05 }, { effect: 0.58, variance: 0.06 }], alpha: "0.05" },
+  "micro-c-chromatin-qc": { mode: "mc-crosslink-mix", sampleCount: 4, cellsPerSampleMillions: 5, dsgFinalMm: 3, rxnVolMl: 1, overagePct: 10 },
+  "stibogluconate-pk-dosing": { mode: "ssg-sbv-dose", indication: "visceral-28d", weightKg: 65, applyWho850MgCap: "no" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -7277,6 +7285,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "al-food-gate") return computeAlFoodVomitGate(input as never);
         if (mode === "al-qtc-ddi-gate") return computeAlQtcDdiGate(input as never);
         return computeAlWeightBand(input as never);
+      }
+      case "goodman-kruskal-tau-nom": return computeGoodmanKruskalTau(input as never);
+      case "rosemberg-failsafe-n": return computeRosenbergFailsafeN(input as never);
+      case "micro-c-chromatin-qc": {
+        const mode = modeOf(input, ["mc-crosslink-mix", "mc-contact-qc", "mc-dinuc-qc"], "mc-crosslink-mix");
+        if (mode === "mc-contact-qc") return computeMicroCContactQc(input as never);
+        if (mode === "mc-dinuc-qc") return computeMicroCDinucQc(input as never);
+        return computeMicroCMix(input as never);
+      }
+      case "stibogluconate-pk-dosing": {
+        const mode = modeOf(input, ["ssg-sbv-dose", "ssg-ecg-gate", "ssg-pancreas-gate"], "ssg-sbv-dose");
+        if (mode === "ssg-ecg-gate") return computeSsgEcgGate(input as never);
+        if (mode === "ssg-pancreas-gate") return computeSsgPancreasGate(input as never);
+        return computeSsgSbvDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
