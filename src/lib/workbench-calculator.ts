@@ -1107,6 +1107,10 @@ import { computeFreemanTheta } from "../stats/column/freeman-theta-ordinal";
 import { computeRosenthalBesd } from "../stats/column/rosenthal-besd-effect";
 import { computeT7e1DigestMix, computeT7e1IndelCalc, computeT7e1WtQc } from "./t7e1-mismatch-qc-calc";
 import { computeDecFilariaDose, computeDecLoaloaGate, computeDecOnchoUrineGate } from "./diethylcarbamazine-pk-dosing-calc";
+import { computeCohenWChiEffect } from "../stats/column/cohen-w-chi-effect";
+import { computeHerfindahlHhi } from "../stats/column/herfindahl-hhi-conc";
+import { computeCutTagFripQc, computeCutTagMix, computeCutTagSpikeQc } from "./cut-tag-chromatin-qc-calc";
+import { computeNicCestodeDose, computeNicCounselGate, computeNicCysticercosisGate } from "./niclosamide-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3293,6 +3297,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "rosenthal-besd-effect": { inputType: "pearson-r", value: 0.32 },
   "t7e1-mismatch-qc": { mode: "t7e1-indel-calc", uncutBandIntensity: 6400, cutBand1Intensity: 2200, cutBand2Intensity: 1400 },
   "diethylcarbamazine-pk-dosing": { mode: "dec-filaria-dose", indication: "lymphatic-filariasis-12d", weightKg: 65, tabletStrengthMg: 50 },
+  "cohen-w-chi-effect": { p0: [0.25, 0.25, 0.25, 0.25], p1: [0.40, 0.25, 0.20, 0.15], sampleSizeN: 120 },
+  "herfindahl-hhi-conc": { values: [420, 280, 150, 90, 60] },
+  "cut-tag-chromatin-qc": { mode: "ct-mix", sampleCount: 12, cellsPerRxn: 100000, conABeadsUlPerRxn: 10, paTn5MixUlPerRxn: 100, overagePct: 10 },
+  "niclosamide-pk-dosing": { mode: "nic-cestode-dose", species: "taenia-saginata", weightKg: 65, patientGroup: "adult" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -7230,6 +7238,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "dec-loaloa-gate") return computeDecLoaloaGate(input as never);
         if (mode === "dec-oncho-urine-gate") return computeDecOnchoUrineGate(input as never);
         return computeDecFilariaDose(input as never);
+      }
+      case "cohen-w-chi-effect": return computeCohenWChiEffect(input as never);
+      case "herfindahl-hhi-conc": return computeHerfindahlHhi(input as never);
+      case "cut-tag-chromatin-qc": {
+        const mode = modeOf(input, ["ct-mix", "ct-frip-qc", "ct-spike-qc"], "ct-mix");
+        if (mode === "ct-frip-qc") return computeCutTagFripQc(input as never);
+        if (mode === "ct-spike-qc") return computeCutTagSpikeQc(input as never);
+        return computeCutTagMix(input as never);
+      }
+      case "niclosamide-pk-dosing": {
+        const mode = modeOf(input, ["nic-cestode-dose", "nic-cyst-gate", "nic-counsel-gate"], "nic-cestode-dose");
+        if (mode === "nic-cyst-gate") return computeNicCysticercosisGate(input as never);
+        if (mode === "nic-counsel-gate") return computeNicCounselGate(input as never);
+        return computeNicCestodeDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

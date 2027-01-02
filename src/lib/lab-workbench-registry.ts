@@ -8626,6 +8626,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "DEC filariasis/TPE/loiasis weight dosing, Loa loa microfilaremia encephalopathy gate, and onchocerciasis/urinary-pH gate.",
     keywords: ["diethylcarbamazine", "dec", "filariasis", "loiasis", "loa-loa", "onchocerciasis", "encephalopathy", "pk"],
   },
+  {
+    id: "cohen-w-chi-effect",
+    title: "Cohen's w Goodness-of-Fit Effect Size",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Cohen (1988) w chi-square goodness-of-fit effect size and non-centrality lambda from null and alternative proportions.",
+    keywords: ["cohen-w", "chi-square", "goodness-of-fit", "effect-size", "noncentrality", "multinomial", "power"],
+  },
+  {
+    id: "herfindahl-hhi-conc",
+    title: "Herfindahl-Hirschman Index (HHI) & H*",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Herfindahl-Hirschman concentration index HHI, normalized H*, effective entity count 1/HHI, and top-share ratios CR1/CR4.",
+    keywords: ["herfindahl", "hirschman", "hhi", "concentration", "clonality", "effective-entities", "dominance"],
+  },
+  {
+    id: "cut-tag-chromatin-qc",
+    title: "CUT&Tag pA-Tn5 Chromatin Profiling QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "CUT&Tag pA-Tn5 tagmentation mix planner, FRiP/IgG negative-control enrichment QC, and E. coli spike-in normalization QC.",
+    keywords: ["cut-tag", "cut&tag", "pa-tn5", "chromatin", "frip", "igg", "spike-in", "epigenomics", "qc"],
+  },
+  {
+    id: "niclosamide-pk-dosing",
+    title: "Niclosamide Cestode Anthelmintic PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Niclosamide weight-tiered cestode dosing (Taenia, D. latum, H. nana), T. solium cysticercosis/purgative gate, and chew counseling.",
+    keywords: ["niclosamide", "cestode", "taenia", "hymenolepis", "diphyllobothrium", "cysticercosis", "purgative", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
