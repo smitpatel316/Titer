@@ -1119,6 +1119,10 @@ import { computeGoodmanKruskalTau } from "../stats/column/goodman-kruskal-tau-no
 import { computeRosenbergFailsafeN } from "../stats/column/rosemberg-failsafe-n";
 import { computeMicroCContactQc, computeMicroCDinucQc, computeMicroCMix } from "./micro-c-chromatin-qc-calc";
 import { computeSsgEcgGate, computeSsgPancreasGate, computeSsgSbvDose } from "./stibogluconate-pk-dosing-calc";
+import { computeMinkowskiLp } from "../stats/column/minkowski-lp-dist";
+import { computeCohenF2LocalReg } from "../stats/column/cohen-f2-local-reg";
+import { computeHiChipArtifactQc, computeHiChipEnrichQc, computeHiChipMix } from "./hi-chip-loop-qc-calc";
+import { computeMel10dDose, computeMelEncephGate, computeMelSteroidPlan } from "./melarsoprol-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3317,6 +3321,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "rosemberg-failsafe-n": { studies: [{ effect: 0.45, variance: 0.04 }, { effect: 0.32, variance: 0.05 }, { effect: 0.58, variance: 0.06 }], alpha: "0.05" },
   "micro-c-chromatin-qc": { mode: "mc-crosslink-mix", sampleCount: 4, cellsPerSampleMillions: 5, dsgFinalMm: 3, rxnVolMl: 1, overagePct: 10 },
   "stibogluconate-pk-dosing": { mode: "ssg-sbv-dose", indication: "visceral-28d", weightKg: 65, applyWho850MgCap: "no" },
+  "minkowski-lp-dist": { x: [1, 2.5, 8, 0], y: [4, 6.5, 3, 2], p: 3 },
+  "cohen-f2-local-reg": { r2Reduced: 0.22, r2Full: 0.36, basePredictors: 3, addedPredictors: 2, totalN: 120 },
+  "hi-chip-loop-qc": { mode: "hc-ligation-mix", sampleCount: 4, cellsPerRxnMillions: 5, mboiUnitsPerRxn: 375, antibodyUgPerRxn: 7.5, overagePct: 10 },
+  "melarsoprol-pk-dosing": { mode: "mel-10d-dose", weightKg: 65 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -7299,6 +7307,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "ssg-ecg-gate") return computeSsgEcgGate(input as never);
         if (mode === "ssg-pancreas-gate") return computeSsgPancreasGate(input as never);
         return computeSsgSbvDose(input as never);
+      }
+      case "minkowski-lp-dist": return computeMinkowskiLp(input as never);
+      case "cohen-f2-local-reg": return computeCohenF2LocalReg(input as never);
+      case "hi-chip-loop-qc": {
+        const mode = modeOf(input, ["hc-ligation-mix", "hc-enrich-qc", "hc-artifact-qc"], "hc-ligation-mix");
+        if (mode === "hc-enrich-qc") return computeHiChipEnrichQc(input as never);
+        if (mode === "hc-artifact-qc") return computeHiChipArtifactQc(input as never);
+        return computeHiChipMix(input as never);
+      }
+      case "melarsoprol-pk-dosing": {
+        const mode = modeOf(input, ["mel-10d-dose", "mel-steroid-plan", "mel-enceph-gate"], "mel-10d-dose");
+        if (mode === "mel-steroid-plan") return computeMelSteroidPlan(input as never);
+        if (mode === "mel-enceph-gate") return computeMelEncephGate(input as never);
+        return computeMel10dDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

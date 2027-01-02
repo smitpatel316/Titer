@@ -8722,6 +8722,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Sodium stibogluconate 20 mg SbV/kg/day leishmaniasis dosing, ECG QTc/arrhythmia hold gate, and pancreatitis/LFT gate.",
     keywords: ["stibogluconate", "ssg", "antimonial", "leishmaniasis", "qtc", "pancreatitis", "pk", "dosing"],
   },
+  {
+    id: "minkowski-lp-dist",
+    title: "Minkowski L_p Generalized Metric",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Overflow-safe Minkowski L_p distance alongside Manhattan (L_1), Euclidean (L_2), and Chebyshev (L_inf) limits.",
+    keywords: ["minkowski", "lp-norm", "distance", "metric", "manhattan", "euclidean", "chebyshev"],
+  },
+  {
+    id: "cohen-f2-local-reg",
+    title: "Cohen's Local f^2 Hierarchical Regression",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Cohen's local f^2, partial R^2, and incremental F-test for nested hierarchical multiple regression predictor blocks.",
+    keywords: ["cohen-f2", "local-f2", "hierarchical", "regression", "partial-r2", "incremental-f", "effect-size"],
+  },
+  {
+    id: "hi-chip-loop-qc",
+    title: "HiChIP Chromatin Loop Assay QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "HiChIP MboI/DpnII proximity-ligation & ChIP mix planner, long-range cis/FRiP enrichment QC, and artifact QC.",
+    keywords: ["hi-chip", "hichip", "chromatin-loops", "mboi", "frip", "cis-long", "dangling-ends", "qc"],
+  },
+  {
+    id: "melarsoprol-pk-dosing",
+    title: "Melarsoprol Stage-2 HAT PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Melarsoprol 10-day continuous 2.2 mg/kg/d stage-2 T. b. rhodesiense dosing, prednisolone prophylaxis, and encephalopathy gate.",
+    keywords: ["melarsoprol", "hat", "rhodesiense", "encephalopathy", "prednisolone", "arsenical", "pk", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(
