@@ -878,6 +878,10 @@ import { LoevingerHAssocPanel } from "./loevinger-h-assoc-panel";
 import { FagerMcGowanSimPanel } from "./fager-mcgowan-sim-panel";
 import { DiscoverSeqQcDialog } from "./discover-seq-qc-dialog";
 import { MefloquinePkDosingDialog } from "./mefloquine-pk-dosing-dialog";
+import { TverskyBinarySimPanel } from "./tversky-binary-sim-panel";
+import { KuderRichardsonKr20Panel } from "./kuder-richardson-kr20-panel";
+import { SiteSeqOfftargetQcDialog } from "./site-seq-offtarget-qc-dialog";
+import { PraziquantelPkDosingDialog } from "./praziquantel-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1786,6 +1790,10 @@ export function LabWorkbenchDialog({
         return <LoevingerHAssocPanel onCreateTable={createTable("Loevinger H")} />;
       case "fager-mcgowan-sim":
         return <FagerMcGowanSimPanel onCreateTable={createTable("Fager-McGowan")} />;
+      case "tversky-binary-sim":
+        return <TverskyBinarySimPanel onCreateTable={createTable("Tversky Sim")} />;
+      case "kuder-richardson-kr20":
+        return <KuderRichardsonKr20Panel onCreateTable={createTable("KR-20")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -4846,6 +4854,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "mefloquine-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Mefloquine PK")}
+      />
+      <SiteSeqOfftargetQcDialog
+        open={openDialogId === "site-seq-offtarget-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("SITE-seq QC")}
+      />
+      <PraziquantelPkDosingDialog
+        open={openDialogId === "praziquantel-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Praziquantel PK")}
       />
     </>
   );

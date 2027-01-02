@@ -1039,6 +1039,10 @@ import { computeLoevingerH } from "../stats/column/loevinger-h-assoc";
 import { computeFagerMcGowan } from "../stats/column/fager-mcgowan-sim";
 import { computeDisChipMix, computeDisEnrichQc, computeDisBlenderQc } from "./discover-seq-qc-calc";
 import { computeMefIndDose, computeMefNeuroGate, computeMefQtcGate } from "./mefloquine-pk-dosing-calc";
+import { computeTverskySim } from "../stats/column/tversky-binary-sim";
+import { computeKuderRichardson20 } from "../stats/column/kuder-richardson-kr20";
+import { computeSitRnpMix, computeSitEnrichQc, computeSitReproQc } from "./site-seq-offtarget-qc-calc";
+import { computePzqWtDose, computePzqDdiGate, computePzqSafetyGate } from "./praziquantel-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3157,6 +3161,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "fager-mcgowan-sim": { a: 18, b: 2, c: 2, d: 18 },
   "discover-seq-qc": { mode: "dis-chip-mix", nSamples: 4 },
   "mefloquine-pk-dosing": { mode: "mef-ind-dose", indication: "ppx" },
+  "tversky-binary-sim": { a: 18, b: 2, c: 2, alpha: 0.5, beta: 0.5 },
+  "kuder-richardson-kr20": { itemProbs: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5], totalVariance: 10 },
+  "site-seq-offtarget-qc": { mode: "sit-rnp-mix", nSamples: 4 },
+  "praziquantel-pk-dosing": { mode: "pzq-wt-dose", weightKg: 60, species: "mansoni_haematobium" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6856,6 +6864,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "mef-neuro-gate") return computeMefNeuroGate(input as never);
         if (mode === "mef-qtc-gate") return computeMefQtcGate(input as never);
         return computeMefIndDose(input as never);
+      }
+      case "tversky-binary-sim": return computeTverskySim(input as never);
+      case "kuder-richardson-kr20": return computeKuderRichardson20(input as never);
+      case "site-seq-offtarget-qc": {
+        const mode = modeOf(input, ["sit-rnp-mix", "sit-enrich-qc", "sit-repro-qc"], "sit-rnp-mix");
+        if (mode === "sit-enrich-qc") return computeSitEnrichQc(input as never);
+        if (mode === "sit-repro-qc") return computeSitReproQc(input as never);
+        return computeSitRnpMix(input as never);
+      }
+      case "praziquantel-pk-dosing": {
+        const mode = modeOf(input, ["pzq-wt-dose", "pzq-ddi-gate", "pzq-safety-gate"], "pzq-wt-dose");
+        if (mode === "pzq-ddi-gate") return computePzqDdiGate(input as never);
+        if (mode === "pzq-safety-gate") return computePzqSafetyGate(input as never);
+        return computePzqWtDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

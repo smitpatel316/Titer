@@ -8082,6 +8082,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Mefloquine malaria prophylaxis/treatment dosing, neuropsychiatric contraindication gate, and QTc gate.",
     keywords: ["mefloquine", "malaria", "neuropsychiatric", "qtc", "prophylaxis", "pk"],
   },
+  {
+    id: "tversky-binary-sim",
+    title: "Tversky Asymmetric Similarity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Tversky (1977) asymmetric prototype/variant binary similarity a/(a + alpha*b + beta*c).",
+    keywords: ["tversky", "asymmetric", "binary", "similarity", "prototype", "weights"],
+  },
+  {
+    id: "kuder-richardson-kr20",
+    title: "Kuder-Richardson KR-20",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Kuder-Richardson Formula 20 (1937) dichotomous test internal consistency reliability.",
+    keywords: ["kuder", "richardson", "kr20", "kr-20", "reliability", "dichotomous"],
+  },
+  {
+    id: "site-seq-offtarget-qc",
+    title: "SITE-seq Off-Target QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "SITE-seq cell-free Cas9 RNP titration mix, selective capture fold QC, and reproducibility QC.",
+    keywords: ["site-seq", "crispr", "cas9", "off-target", "titration", "qc"],
+  },
+  {
+    id: "praziquantel-pk-dosing",
+    title: "Praziquantel PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Praziquantel schistosomiasis weight-based dosing, CYP3A4 inducer gate, and neuro/ocular safety gate.",
+    keywords: ["praziquantel", "schistosomiasis", "cyp3a4", "rifampin", "cysticercosis", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
