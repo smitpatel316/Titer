@@ -1340,6 +1340,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/kuder-richardson-kr20.ts:parseKr20ProbsText": "one pasted panel table/list",
   "src/lib/site-seq-offtarget-qc-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/praziquantel-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/rogot-goldberg-agreement.ts:parseRogotGoldbergText": "one pasted panel table/list",
+  "src/stats/column/kuder-richardson-kr21.ts:parseKr21SummaryText": "one pasted panel table/list",
+  "src/lib/sbliss-dsb-qc-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/albendazole-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

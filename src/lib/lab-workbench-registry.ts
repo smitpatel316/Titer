@@ -8114,6 +8114,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Praziquantel schistosomiasis weight-based dosing, CYP3A4 inducer gate, and neuro/ocular safety gate.",
     keywords: ["praziquantel", "schistosomiasis", "cyp3a4", "rifampin", "cysticercosis", "pk"],
   },
+  {
+    id: "rogot-goldberg-agreement",
+    title: "Rogot-Goldberg A1 Agreement",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Rogot & Goldberg (1966) two-category agreement index A1 = a/(2a+b+c) + d/(2d+b+c).",
+    keywords: ["rogot", "goldberg", "agreement", "inter-rater", "2x2"],
+  },
+  {
+    id: "kuder-richardson-kr21",
+    title: "Kuder-Richardson KR-21",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Kuder-Richardson Formula 21 (1937) rapid dichotomous test reliability from K, mean, and variance.",
+    keywords: ["kuder", "richardson", "kr21", "kr-21", "reliability", "psychometrics"],
+  },
+  {
+    id: "sbliss-dsb-qc",
+    title: "sBLISS Suspension DSB QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "sBLISS suspension DSB T7-promoter linker mix, IVT RNA yield QC, and UMI complexity QC.",
+    keywords: ["sbliss", "dsb", "t7", "ivt", "umi", "qc"],
+  },
+  {
+    id: "albendazole-pk-dosing",
+    title: "Albendazole PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Albendazole echinococcosis/neurocysticercosis dosing, fatty-meal bioavailability check, and LFT/ANC gate.",
+    keywords: ["albendazole", "echinococcosis", "neurocysticercosis", "fatty-meal", "lft", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

@@ -1043,6 +1043,10 @@ import { computeTverskySim } from "../stats/column/tversky-binary-sim";
 import { computeKuderRichardson20 } from "../stats/column/kuder-richardson-kr20";
 import { computeSitRnpMix, computeSitEnrichQc, computeSitReproQc } from "./site-seq-offtarget-qc-calc";
 import { computePzqWtDose, computePzqDdiGate, computePzqSafetyGate } from "./praziquantel-pk-dosing-calc";
+import { computeRogotGoldberg } from "../stats/column/rogot-goldberg-agreement";
+import { computeKuderRichardson21 } from "../stats/column/kuder-richardson-kr21";
+import { computeSblLinkMix, computeSblIvtQc, computeSblUmiQc } from "./sbliss-dsb-qc-calc";
+import { computeAlbWtDose, computeAlbMealQc, computeAlbLabGate } from "./albendazole-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3165,6 +3169,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "kuder-richardson-kr20": { itemProbs: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5], totalVariance: 10 },
   "site-seq-offtarget-qc": { mode: "sit-rnp-mix", nSamples: 4 },
   "praziquantel-pk-dosing": { mode: "pzq-wt-dose", weightKg: 60, species: "mansoni_haematobium" },
+  "rogot-goldberg-agreement": { a: 18, b: 2, c: 2, d: 18 },
+  "kuder-richardson-kr21": { kItems: 10, meanScore: 5, totalVariance: 10 },
+  "sbliss-dsb-qc": { mode: "sbl-link-mix", nSamples: 4 },
+  "albendazole-pk-dosing": { mode: "alb-wt-dose", weightKg: 65 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6878,6 +6886,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "pzq-ddi-gate") return computePzqDdiGate(input as never);
         if (mode === "pzq-safety-gate") return computePzqSafetyGate(input as never);
         return computePzqWtDose(input as never);
+      }
+      case "rogot-goldberg-agreement": return computeRogotGoldberg(input as never);
+      case "kuder-richardson-kr21": return computeKuderRichardson21(input as never);
+      case "sbliss-dsb-qc": {
+        const mode = modeOf(input, ["sbl-link-mix", "sbl-ivt-qc", "sbl-umi-qc"], "sbl-link-mix");
+        if (mode === "sbl-ivt-qc") return computeSblIvtQc(input as never);
+        if (mode === "sbl-umi-qc") return computeSblUmiQc(input as never);
+        return computeSblLinkMix(input as never);
+      }
+      case "albendazole-pk-dosing": {
+        const mode = modeOf(input, ["alb-wt-dose", "alb-meal-qc", "alb-lab-gate"], "alb-wt-dose");
+        if (mode === "alb-meal-qc") return computeAlbMealQc(input as never);
+        if (mode === "alb-lab-gate") return computeAlbLabGate(input as never);
+        return computeAlbWtDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
