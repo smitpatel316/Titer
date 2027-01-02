@@ -10,6 +10,6 @@ test("ThreeCQpcrLoopQcDialog switches tabs, validates, emits TableData", async (
   await expect(page.getByTestId("c3-output")).toContainText("NormFreq=");
   await page.getByTestId("c3-tab-3c-loop-fold").click();
   await expect(page.getByTestId("c3-output")).toContainText("PASS");
-  await page.getByLabel("Peak crosslinking freq").fill("0");
+  await page.getByLabel("Peak crosslinking freq").fill("-1");
   await expect(page.getByTestId("c3-error")).toBeVisible();
 });

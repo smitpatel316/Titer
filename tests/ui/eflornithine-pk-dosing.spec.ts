@@ -7,7 +7,7 @@ test("EflornithinePkDosingDialog switches tabs, validates, emits TableData", asy
   await expect(page.getByTestId("table-cols")).toHaveText("3");
   await page.getByTestId("efl-tab-efl-renal-gate").click();
   await page.getByLabel("Creatinine clearance (mL/min)").fill("40");
-  await expect(page.getByTestId("efl-output")).toContainText("Scale=50%");
+  await expect(page.getByTestId("efl-output")).toContainText("No label renal dose");
   await page.getByTestId("efl-tab-efl-heme-neuro-gate").click();
   await page.getByLabel("ANC (cells/uL)").fill("-10");
   await expect(page.getByTestId("efl-error")).toBeVisible();

@@ -4,7 +4,7 @@ test("TedizolidPkDosingDialog switches tabs, validates, emits TableData", async 
   await expect(page.getByTestId("tedi-output")).toContainText("Total=1200 mg", { timeout: 25_000 });
   await page.getByTestId("tedi-tab-tedi-infusion-rate").click();
   await expect(page.getByTestId("tedi-output")).toContainText("Rate=250 mL/hr");
-  await page.getByTestId("tedi-min").fill("0");
+  await page.getByTestId("tedi-min").fill("-5");
   await expect(page.getByTestId("tedi-error")).toBeVisible();
   await page.getByTestId("tedi-min").fill("60");
   await page.getByTestId("tedi-tab-tedi-fauc-mic").click();

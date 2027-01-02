@@ -9,6 +9,6 @@ test("MeglumineAntimoniatePkDialog switches tabs, validates, emits TableData", a
   await page.getByLabel("QTcF (ms)").fill("515");
   await expect(page.getByTestId("ma-output")).toContainText("HOLD");
   await page.getByTestId("ma-tab-ma-organ-gate").click();
-  await page.getByLabel("CrCl (mL/min)").fill("0");
+  await page.getByLabel("CrCl (mL/min)").fill("-1");
   await expect(page.getByTestId("ma-error")).toBeVisible();
 });

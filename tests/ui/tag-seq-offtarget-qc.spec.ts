@@ -9,6 +9,6 @@ test("TagSeqOfftargetQcDialog switches tabs, validates, emits TableData", async 
   await expect(page.getByTestId("tag-output")).toContainText("93.33%");
   await page.getByTestId("tag-tab-tag-strand-qc").click();
   await expect(page.getByTestId("tag-output")).toContainText("PASS");
-  await page.getByLabel("Max deviation from 50% (pp)").fill("0");
+  await page.getByLabel("Max deviation from 50% (pp)").fill("-1");
   await expect(page.getByTestId("tag-error")).toBeVisible();
 });

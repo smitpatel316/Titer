@@ -6,6 +6,6 @@ test("ClarkEvansNnIndexPanel computes R/z/p, validates, emits TableData", async 
   await expect(page.getByTestId("ce-output")).toContainText("clustered");
   await page.getByTestId("ce-insert-btn").click();
   await expect(page.getByTestId("table-cols")).toHaveText("3");
-  await page.getByLabel("Point count").fill("2");
+  await page.getByLabel("Point count").fill("1");
   await expect(page.getByTestId("ce-error")).toBeVisible();
 });

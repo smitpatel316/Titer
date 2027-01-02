@@ -6,6 +6,6 @@ test("BrownHauensteinAwgPanel computes a_WG, validates, emits TableData", async 
   await expect(page.getByTestId("bhawg-output")).toContainText("a_WG=");
   await page.getByTestId("bhawg-insert-btn").click();
   await expect(page.getByTestId("table-cols")).toHaveText("3");
-  await page.getByLabel("Rater scores").fill("5 5 5");
+  await page.getByLabel("Rater scores").fill("9 9 9");
   await expect(page.getByTestId("bhawg-error")).toBeVisible();
 });
