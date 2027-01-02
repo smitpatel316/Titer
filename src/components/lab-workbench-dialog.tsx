@@ -974,6 +974,10 @@ import { DaviesBouldinIndexPanel } from "./davies-bouldin-index-panel";
 import { FBetaPrecisionRecallPanel } from "./f-beta-precision-recall-panel";
 import { CaptureCTargetQcDialog } from "./capture-c-target-qc-dialog";
 import { TafenoquinePkDosingDialog } from "./tafenoquine-pk-dosing-dialog";
+import { SilhouetteClusterScorePanel } from "./silhouette-cluster-score-panel";
+import { CopheneticCorrTreePanel } from "./cophenetic-corr-tree-panel";
+import { ThreeCQpcrLoopQcDialog } from "./three-c-qpcr-loop-qc-dialog";
+import { QuininePkDosingDialog } from "./quinine-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1978,6 +1982,10 @@ export function LabWorkbenchDialog({
         return <DaviesBouldinIndexPanel onCreateTable={createTable("Davies-Bouldin DB")} />;
       case "f-beta-precision-recall":
         return <FBetaPrecisionRecallPanel onCreateTable={createTable("F_beta Score")} />;
+      case "silhouette-cluster-score":
+        return <SilhouetteClusterScorePanel onCreateTable={createTable("Cluster Silhouette")} />;
+      case "cophenetic-corr-tree":
+        return <CopheneticCorrTreePanel onCreateTable={createTable("Cophenetic Correlation")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -5278,6 +5286,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "tafenoquine-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Tafenoquine PK")}
+      />
+      <ThreeCQpcrLoopQcDialog
+        open={openDialogId === "three-c-qpcr-loop-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("3C-qPCR QC")}
+      />
+      <QuininePkDosingDialog
+        open={openDialogId === "quinine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Quinine PK")}
       />
     </>
   );
