@@ -858,6 +858,10 @@ import { HammingBinaryDistPanel } from "./hamming-binary-dist-panel";
 import { HolleyGuilfordGPanel } from "./holley-guilford-g-panel";
 import { HiclipRnaQcDialog } from "./hiclip-rna-qc-dialog";
 import { AtovaquonePkDosingDialog } from "./atovaquone-pk-dosing-dialog";
+import { ScottPiBinaryPanel } from "./scott-pi-binary-panel";
+import { BennettSAgreementPanel } from "./bennett-s-agreement-panel";
+import { BlessDsbQcDialog } from "./bless-dsb-qc-dialog";
+import { PyrimethaminePkDosingDialog } from "./pyrimethamine-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1746,6 +1750,10 @@ export function LabWorkbenchDialog({
         return <HammingBinaryDistPanel onCreateTable={createTable("Binary Hamming")} />;
       case "holley-guilford-g":
         return <HolleyGuilfordGPanel onCreateTable={createTable("Holley-Guilford G")} />;
+      case "scott-pi-binary":
+        return <ScottPiBinaryPanel onCreateTable={createTable("Scott's Pi")} />;
+      case "bennett-s-agreement":
+        return <BennettSAgreementPanel onCreateTable={createTable("Bennett S")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -4756,6 +4764,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "atovaquone-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Atovaquone PK")}
+      />
+      <BlessDsbQcDialog
+        open={openDialogId === "bless-dsb-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("BLESS DSB QC")}
+      />
+      <PyrimethaminePkDosingDialog
+        open={openDialogId === "pyrimethamine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Pyrimethamine PK")}
       />
     </>
   );

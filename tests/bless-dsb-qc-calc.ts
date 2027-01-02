@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeBlsBluntMix, computeBlsCapQc, computeBlsSnrQc } from "../src/lib/bless-dsb-qc-calc";
+const m = computeBlsBluntMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 440) < 1e-9);
+const c = computeBlsCapQc({ enrichFold: 18 });
+assert.equal(c.ok, true); assert.ok(c.status.startsWith("PASS"));
+const s = computeBlsSnrQc({ dsbSnr: 8.5 });
+assert.equal(s.ok, true); assert.ok(s.status.startsWith("PASS"));
+assert.equal(computeBlsSnrQc({ dsbSnr: 5000 }).ok, false);
+console.log("ok   bless-dsb-qc-calc tests passed");
