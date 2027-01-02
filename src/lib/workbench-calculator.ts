@@ -1031,6 +1031,10 @@ import { computeMcConnaughey } from "../stats/column/mcconnaughey-sim";
 import { computeAustinColwell } from "../stats/column/austin-colwell-sim";
 import { computeDigCleaveMix, computeDigDepthQc, computeDigScoreQc } from "./digenome-seq-qc-calc";
 import { computePrqIndDose, computePrqG6pdGate, computePrqMethbGate } from "./primaquine-pk-dosing-calc";
+import { computeSorgenfrei } from "../stats/column/sorgenfrei-binary-sim";
+import { computeBangdiwalaB } from "../stats/column/bangdiwala-b-agreement";
+import { computeCirLigMix, computeCirExoQc, computeCirEnrichQc } from "./circle-seq-qc-calc";
+import { computeArtWtDose, computeArtParaQc, computeArtPadhGate } from "./artesunate-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3141,6 +3145,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "austin-colwell-sim": { a: 18, b: 2, c: 2, d: 18 },
   "digenome-seq-qc": { mode: "dig-cleave-mix", nSamples: 4 },
   "primaquine-pk-dosing": { mode: "prq-ind-dose", regimen: "vivax_high" },
+  "sorgenfrei-binary-sim": { a: 18, b: 2, c: 2, d: 18 },
+  "bangdiwala-b-agreement": { a: 18, b: 2, c: 2, d: 18 },
+  "circle-seq-qc": { mode: "cir-lig-mix", nSamples: 4 },
+  "artesunate-pk-dosing": { mode: "art-wt-dose", weightKg: 70 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6812,6 +6820,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "prq-g6pd-gate") return computePrqG6pdGate(input as never);
         if (mode === "prq-methb-gate") return computePrqMethbGate(input as never);
         return computePrqIndDose(input as never);
+      }
+      case "sorgenfrei-binary-sim": return computeSorgenfrei(input as never);
+      case "bangdiwala-b-agreement": return computeBangdiwalaB(input as never);
+      case "circle-seq-qc": {
+        const mode = modeOf(input, ["cir-lig-mix", "cir-exo-qc", "cir-enrich-qc"], "cir-lig-mix");
+        if (mode === "cir-exo-qc") return computeCirExoQc(input as never);
+        if (mode === "cir-enrich-qc") return computeCirEnrichQc(input as never);
+        return computeCirLigMix(input as never);
+      }
+      case "artesunate-pk-dosing": {
+        const mode = modeOf(input, ["art-wt-dose", "art-para-qc", "art-padh-gate"], "art-wt-dose");
+        if (mode === "art-para-qc") return computeArtParaQc(input as never);
+        if (mode === "art-padh-gate") return computeArtPadhGate(input as never);
+        return computeArtWtDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

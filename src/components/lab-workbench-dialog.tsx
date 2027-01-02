@@ -870,6 +870,10 @@ import { McConnaugheySimPanel } from "./mcconnaughey-sim-panel";
 import { AustinColwellSimPanel } from "./austin-colwell-sim-panel";
 import { DigenomeSeqQcDialog } from "./digenome-seq-qc-dialog";
 import { PrimaquinePkDosingDialog } from "./primaquine-pk-dosing-dialog";
+import { SorgenfreiBinarySimPanel } from "./sorgenfrei-binary-sim-panel";
+import { BangdiwalaBAgreementPanel } from "./bangdiwala-b-agreement-panel";
+import { CircleSeqQcDialog } from "./circle-seq-qc-dialog";
+import { ArtesunatePkDosingDialog } from "./artesunate-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1770,6 +1774,10 @@ export function LabWorkbenchDialog({
         return <McConnaugheySimPanel onCreateTable={createTable("McConnaughey Sim")} />;
       case "austin-colwell-sim":
         return <AustinColwellSimPanel onCreateTable={createTable("Austin-Colwell")} />;
+      case "sorgenfrei-binary-sim":
+        return <SorgenfreiBinarySimPanel onCreateTable={createTable("Sorgenfrei Sim")} />;
+      case "bangdiwala-b-agreement":
+        return <BangdiwalaBAgreementPanel onCreateTable={createTable("Bangdiwala B")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -4810,6 +4818,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "primaquine-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Primaquine PK")}
+      />
+      <CircleSeqQcDialog
+        open={openDialogId === "circle-seq-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CIRCLE-seq QC")}
+      />
+      <ArtesunatePkDosingDialog
+        open={openDialogId === "artesunate-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Artesunate PK")}
       />
     </>
   );

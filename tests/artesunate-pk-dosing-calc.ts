@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeArtPadhGate, computeArtParaQc, computeArtWtDose } from "../src/lib/artesunate-pk-dosing-calc";
+const d = computeArtWtDose({ weightKg: 70 });
+assert.equal(d.ok, true); assert.ok(Math.abs(d.doseMg - 168) < 1e-9);
+const p = computeArtParaQc({ parasitemiaPct: 0.6 });
+assert.equal(p.ok, true); assert.ok(p.status.startsWith("ELIGIBLE"));
+const h = computeArtPadhGate({ hbDropGDl: 0.5 });
+assert.equal(h.ok, true); assert.ok(h.status.startsWith("CONTINUE"));
+assert.equal(computeArtPadhGate({ hbDropGDl: 25 }).ok, false);
+console.log("ok   artesunate-pk-dosing-calc tests passed");
