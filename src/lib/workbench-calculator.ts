@@ -1091,6 +1091,10 @@ import { computeLindellRwgStar } from "../stats/column/lindell-rwg-star";
 import { computeFinnRAgreement } from "../stats/column/finn-r-agreement";
 import { computeOneCleavageMix, computeOneLibraryQc, computeOneScoreQc } from "./one-seq-offtarget-qc-calc";
 import { computeSecSafetyDdiGate, computeSecSingleDose, computeSecWindowGate } from "./secnidazole-pk-dosing-calc";
+import { computeCohenQCorrDiff } from "../stats/column/cohen-q-corr-diff";
+import { computeMengDepCorr } from "../stats/column/meng-dep-corr";
+import { computeTtissBalanceQc, computeTtissGuideSpec, computeTtissPoolMix } from "./ttiss-offtarget-qc-calc";
+import { computePyrAntagGate, computePyrBaseDose, computePyrHouseholdGate } from "./pyrantel-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3261,6 +3265,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "finn-r-agreement": { ratings: [[4, 4, 5, 4], [4, 5, 4, 4], [4, 4, 4, 5]], scalePoints: 5 },
   "one-seq-offtarget-qc": { mode: "one-cleavage-mix", oligoPoolNgPerRxn: 30, rnpNmFinal: 200, rxnVolUl: 50, replicates: 3, overagePct: 10 },
   "secnidazole-pk-dosing": { mode: "sec-single-dose", indication: "bacterial-vaginosis", patientAgeYears: 28, partnerTreatmentCount: 1 },
+  "cohen-q-corr-diff": { r1: 0.65, n1: 80, r2: 0.35, n2: 75, confidenceLevel: "0.95" },
+  "meng-dep-corr": { rYx1: 0.68, rYx2: 0.48, rX1x2: 0.55, n: 100, confidenceLevel: "0.95" },
+  "ttiss-offtarget-qc": { mode: "ttiss-pool-mix", guideCount: 24, ngPerGuidePlasmid: 50, cas9PlasmidNg: 1500, dsodnPmol: 25, replicates: 3, overagePct: 10 },
+  "pyrantel-pk-dosing": { mode: "pyr-base-dose", indication: "enterobiasis", weightKg: 65, suspensionMgBasePerMl: 50 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -7142,6 +7150,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "sec-window-gate") return computeSecWindowGate(input as never);
         if (mode === "sec-safety-gate") return computeSecSafetyDdiGate(input as never);
         return computeSecSingleDose(input as never);
+      }
+      case "cohen-q-corr-diff": return computeCohenQCorrDiff(input as never);
+      case "meng-dep-corr": return computeMengDepCorr(input as never);
+      case "ttiss-offtarget-qc": {
+        const mode = modeOf(input, ["ttiss-pool-mix", "ttiss-guide-spec", "ttiss-balance-qc"], "ttiss-pool-mix");
+        if (mode === "ttiss-guide-spec") return computeTtissGuideSpec(input as never);
+        if (mode === "ttiss-balance-qc") return computeTtissBalanceQc(input as never);
+        return computeTtissPoolMix(input as never);
+      }
+      case "pyrantel-pk-dosing": {
+        const mode = modeOf(input, ["pyr-base-dose", "pyr-antag-gate", "pyr-household-gate"], "pyr-base-dose");
+        if (mode === "pyr-antag-gate") return computePyrAntagGate(input as never);
+        if (mode === "pyr-household-gate") return computePyrHouseholdGate(input as never);
+        return computePyrBaseDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
