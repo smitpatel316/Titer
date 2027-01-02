@@ -1111,6 +1111,10 @@ import { computeCohenWChiEffect } from "../stats/column/cohen-w-chi-effect";
 import { computeHerfindahlHhi } from "../stats/column/herfindahl-hhi-conc";
 import { computeCutTagFripQc, computeCutTagMix, computeCutTagSpikeQc } from "./cut-tag-chromatin-qc-calc";
 import { computeNicCestodeDose, computeNicCounselGate, computeNicCysticercosisGate } from "./niclosamide-pk-dosing-calc";
+import { computeTheilU } from "../stats/column/theil-u-uncertainty";
+import { computeCohenFAnova } from "../stats/column/cohen-f-anova-effect";
+import { computeCutRunDigestMix, computeCutRunFragQc, computeCutRunSpikeQc } from "./cut-run-chromatin-qc-calc";
+import { computeAlFoodVomitGate, computeAlQtcDdiGate, computeAlWeightBand } from "./artemether-lumefantrine-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3301,6 +3305,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "herfindahl-hhi-conc": { values: [420, 280, 150, 90, 60] },
   "cut-tag-chromatin-qc": { mode: "ct-mix", sampleCount: 12, cellsPerRxn: 100000, conABeadsUlPerRxn: 10, paTn5MixUlPerRxn: 100, overagePct: 10 },
   "niclosamide-pk-dosing": { mode: "nic-cestode-dose", species: "taenia-saginata", weightKg: 65, patientGroup: "adult" },
+  "theil-u-uncertainty": { counts: [[40, 8, 2], [5, 32, 13], [1, 6, 38]] },
+  "cohen-f-anova-effect": { mode: "from-eta2", partialEtaSq: 0.14, totalN: 80 },
+  "cut-run-chromatin-qc": { mode: "cr-digest-mix", sampleCount: 10, cellsPerRxn: 250000, pagMnaseUlPerRxn: 2.5, cacl2VolUlPerRxn: 2, overagePct: 10 },
+  "artemether-lumefantrine-pk-dosing": { mode: "al-weight-band", weightKg: 65 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -7252,6 +7260,23 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "nic-cyst-gate") return computeNicCysticercosisGate(input as never);
         if (mode === "nic-counsel-gate") return computeNicCounselGate(input as never);
         return computeNicCestodeDose(input as never);
+      }
+      case "theil-u-uncertainty": return computeTheilU(input as never);
+      case "cohen-f-anova-effect": {
+        const mode = modeOf(input, ["from-eta2", "from-f-stat"], "from-eta2");
+        return computeCohenFAnova({ ...(input as never as Record<string, unknown>), mode } as never);
+      }
+      case "cut-run-chromatin-qc": {
+        const mode = modeOf(input, ["cr-digest-mix", "cr-frag-qc", "cr-spike-qc"], "cr-digest-mix");
+        if (mode === "cr-frag-qc") return computeCutRunFragQc(input as never);
+        if (mode === "cr-spike-qc") return computeCutRunSpikeQc(input as never);
+        return computeCutRunDigestMix(input as never);
+      }
+      case "artemether-lumefantrine-pk-dosing": {
+        const mode = modeOf(input, ["al-weight-band", "al-food-gate", "al-qtc-ddi-gate"], "al-weight-band");
+        if (mode === "al-food-gate") return computeAlFoodVomitGate(input as never);
+        if (mode === "al-qtc-ddi-gate") return computeAlQtcDdiGate(input as never);
+        return computeAlWeightBand(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
