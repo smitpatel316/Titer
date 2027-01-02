@@ -8,7 +8,7 @@ if (r.ok) {
   assert.ok(Math.abs((r.manhattanL1 as number) - 7) < 1e-12);
   assert.ok(Math.abs((r.euclideanL2 as number) - 5) < 1e-12);
   assert.ok(Math.abs((r.chebyshevLinf as number) - 4) < 1e-12);
-  assert.ok(Math.abs(r.minkowskiDist - Math.cbrt(91)) < 1e-12);
+  assert.ok(Math.abs((r.minkowskiDist as number) - Math.cbrt(91)) < 1e-12);
   assert.equal(r.tableData.columns.length, 3);
 }
 
