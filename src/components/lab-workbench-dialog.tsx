@@ -862,6 +862,10 @@ import { ScottPiBinaryPanel } from "./scott-pi-binary-panel";
 import { BennettSAgreementPanel } from "./bennett-s-agreement-panel";
 import { BlessDsbQcDialog } from "./bless-dsb-qc-dialog";
 import { PyrimethaminePkDosingDialog } from "./pyrimethamine-pk-dosing-dialog";
+import { StilesAssocIndexPanel } from "./stiles-assoc-index-panel";
+import { TarwidBinaryAssocPanel } from "./tarwid-binary-assoc-panel";
+import { GuideSeqOfftargetQcDialog } from "./guide-seq-offtarget-qc-dialog";
+import { DapsonePkDosingDialog } from "./dapsone-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1754,6 +1758,10 @@ export function LabWorkbenchDialog({
         return <ScottPiBinaryPanel onCreateTable={createTable("Scott's Pi")} />;
       case "bennett-s-agreement":
         return <BennettSAgreementPanel onCreateTable={createTable("Bennett S")} />;
+      case "stiles-assoc-index":
+        return <StilesAssocIndexPanel onCreateTable={createTable("Stiles Assoc")} />;
+      case "tarwid-binary-assoc":
+        return <TarwidBinaryAssocPanel onCreateTable={createTable("Tarwid Assoc")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -4774,6 +4782,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pyrimethamine-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Pyrimethamine PK")}
+      />
+      <GuideSeqOfftargetQcDialog
+        open={openDialogId === "guide-seq-offtarget-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("GUIDE-seq QC")}
+      />
+      <DapsonePkDosingDialog
+        open={openDialogId === "dapsone-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Dapsone PK")}
       />
     </>
   );

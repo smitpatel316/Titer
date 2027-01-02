@@ -32,8 +32,8 @@ const src = (rel: string) =>
   readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 
 check("registry is 968 unique tools (952 shipped + Batch 226 adds 16); What's New 2.58.0 grows to 968, history stays shipped", () => {
-  assert.equal(WORKBENCH_TOOLS.length, 988);
-  assert.equal(new Set(WORKBENCH_TOOLS.map((t) => t.id)).size, 988);
+  assert.equal(WORKBENCH_TOOLS.length, 992);
+  assert.equal(new Set(WORKBENCH_TOOLS.map((t) => t.id)).size, 992);
   assert.ok(WHAT_S_NEW[0].title.includes("grows to 968 tools"), WHAT_S_NEW[0].title);
   assert.ok(WHAT_S_NEW[0].items[0].includes("hub of 968 tools adds 16"));
   assert.ok(WHAT_S_NEW[1].title.includes("952 tools"), WHAT_S_NEW[1].title);

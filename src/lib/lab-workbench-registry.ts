@@ -7954,6 +7954,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Pyrimethamine weight-tiered toxoplasmosis dosing, leucovorin pairing check, and CBC gate.",
     keywords: ["pyrimethamine", "toxoplasmosis", "leucovorin", "cytopenia", "cbc", "pk"],
   },
+  {
+    id: "stiles-assoc-index",
+    title: "Stiles Binary Association Index",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Stiles (1961) Yates-corrected log10 binary association index for 2x2 contingency tables.",
+    keywords: ["stiles", "yates", "association", "log10", "binary", "2x2"],
+  },
+  {
+    id: "tarwid-binary-assoc",
+    title: "Tarwid Co-Occurrence Index",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Tarwid (1960) normalized co-occurrence association (O - E)/(O + E) for 2x2 binary tables.",
+    keywords: ["tarwid", "co-occurrence", "association", "binary", "2x2"],
+  },
+  {
+    id: "guide-seq-offtarget-qc",
+    title: "GUIDE-seq Off-Target QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "GUIDE-seq dsODN nucleofection mix, on-target integration % QC, and off-target specificity QC.",
+    keywords: ["guide-seq", "crispr", "dsodn", "off-target", "cleavage", "qc"],
+  },
+  {
+    id: "dapsone-pk-dosing",
+    title: "Dapsone PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Dapsone PCP prophylaxis/treatment dosing, G6PD screening gate, and methemoglobinemia gate.",
+    keywords: ["dapsone", "pcp", "g6pd", "methemoglobin", "hemolysis", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
