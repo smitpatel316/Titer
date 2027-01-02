@@ -5,7 +5,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -153,7 +153,7 @@ export function computeMbzHemeHepGate(input: MbzHemeHepGateInput): Result<MbzHem
       rows: [
         ["Action", action, monitoringCadence],
         ["ALT (x ULN)", altUlnMultiple.toFixed(2), "Hold threshold > 3.0x ULN"],
-        ["ANC (cells/uL)", ancCellsPerUl.toFixed(0), "Hold threshold < 1500 cells/uL"],
+        ["ANC (cells/uL)", String(ancCellsPerUl), "Hold threshold < 1500 cells/uL"],
       ],
     },
   });

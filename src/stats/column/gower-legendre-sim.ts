@@ -2,11 +2,18 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210 display: never render a small real result as 0.0000.
+const fmtSig = (v: number): string =>
+  v !== 0 && Math.abs(v) < 0.00005 ? v.toExponential(3) : Math.abs(v) >= 1000000 ? v.toExponential(4) : v.toFixed(4);
+
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseGowerLegendreText(raw: string): Result<{ a: number; b: number; c: number; d: number }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
   if (tokens.length !== 4) return { ok: false, error: "Enter 4 non-negative integers: a b c d (2x2 binary table)." };
-  const [a, b, c, d] = tokens.map(Number);
+  const [a, b, c, d] = tokens.map(strictNum);
   if (![a, b, c, d].every((v) => Number.isInteger(v) && v >= 0)) return { ok: false, error: "a, b, c, d must be non-negative integers." };
   return { ok: true, a, b, c, d };
 }
@@ -36,8 +43,8 @@ export function computeGowerLegendre(input: { a: number; b: number; c: number; d
     tableData: {
       columns: ["Gower-Legendre Metric", "Value", "Notes"],
       rows: [
-        ["Gower-Legendre S(theta)", gowerLegendre.toFixed(4), "(a+d) / (a+d + theta*(b+c)), range [0, 1]"],
-        ["Mismatch weight (theta)", theta.toFixed(2), "theta=1 Simple Matching; 2 Rogers-Tanimoto; 0.5 Sokal-Sneath-1"],
+        ["Gower-Legendre S(theta)", fmtSig(gowerLegendre), "(a+d) / (a+d + theta*(b+c)), range [0, 1]"],
+        ["Mismatch weight (theta)", fmtSig(theta), "theta=1 Simple Matching; 2 Rogers-Tanimoto; 0.5 Sokal-Sneath-1"],
         ["2x2 Counts (a,b,c,d)", `${String(a)}, ${String(b)}, ${String(c)}, ${String(d)}`, "Parametric matching family"],
       ],
     },

@@ -2,11 +2,14 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseHolstiText(raw: string): Result<{ matches: number; n1: number; n2: number }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
   if (tokens.length !== 3) return { ok: false, error: "Enter 3 non-negative integers: matches n1 n2 (e.g. 40 45 55)." };
-  const [matches, n1, n2] = tokens.map(Number);
+  const [matches, n1, n2] = tokens.map(strictNum);
   if (![matches, n1, n2].every((v) => Number.isInteger(v) && v >= 0)) return { ok: false, error: "matches, n1, n2 must be non-negative integers." };
   return { ok: true, matches, n1, n2 };
 }

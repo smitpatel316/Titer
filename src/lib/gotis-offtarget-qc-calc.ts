@@ -2,13 +2,13 @@
 import { finiteOk } from "./finite-result";
 import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
-export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
+export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s || /^[+-]?0[xXbBoO]/.test(s)) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 
 export function computeGotInjMix(input: { nSamples?: number; overage?: number }): Result<{ totalUl: number; creUl: number; tableData: TableData }> {
   const n = input?.nSamples ?? 4;
   const ov = input?.overage ?? 1.1;
-  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1 || !Number.isFinite(ov) || ov < 1) {
-    return { ok: false, error: "Require integer nSamples >= 1 and overage >= 1." };
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1 || n > 10000 || !Number.isFinite(ov) || ov < 1 || ov > 10) {
+    return { ok: false, error: "Require integer nSamples 1-10000 and overage 1-10." };
   }
   const f = n * ov;
   const creUl = f * 1;
@@ -20,7 +20,7 @@ export function computeGotFacsQc(input: { purityPct?: number }): Result<{ purity
   const pct = input?.purityPct ?? 97.5;
   if (!Number.isFinite(pct) || pct < 0 || pct > 100) return { ok: false, error: "FACS purity % must be finite in [0, 100]." };
   const status = pct >= 95 ? "PASS (>= 95% tdTomato+ vs tdTomato- FACS sort purity)" : "LOW (< 95% — cross-contamination masks de novo SNV calls)";
-  return finiteOk({ ok: true, purityPct: pct, status, tableData: { columns: ["GOTI FACS Purity QC", "Value"], rows: [["tdTomato+ sort purity (%)", `${pct.toFixed(1)}%`], ["Status", status]] } });
+  return finiteOk({ ok: true, purityPct: pct, status, tableData: { columns: ["GOTI FACS Purity QC", "Value"], rows: [["tdTomato+ sort purity (%)", `${String(pct)}%`], ["Status", status]] } });
 }
 
 export function computeGotSnvQc(input: { snvFold?: number }): Result<{ snvFold: number; status: string; tableData: TableData }> {

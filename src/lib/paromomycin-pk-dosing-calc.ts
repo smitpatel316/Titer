@@ -2,7 +2,7 @@
 import { finiteOk } from "./finite-result";
 import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
-export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
+export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s || /^[+-]?0[xXbBoO]/.test(s)) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 
 export function computePrmWtDose(input: { weightKg?: number; mgPerKgDay?: number }): Result<{ exactDailyMg: number; tidCaps250: number; tidMg: number; tableData: TableData }> {
   const wt = input?.weightKg ?? 60;
@@ -12,7 +12,7 @@ export function computePrmWtDose(input: { weightKg?: number; mgPerKgDay?: number
   const exactDailyMg = wt * target;
   const tidCaps250 = Math.max(1, Math.round(exactDailyMg / 3 / 250));
   const tidMg = tidCaps250 * 250;
-  return finiteOk({ ok: true, exactDailyMg, tidCaps250, tidMg, tableData: { columns: ["Paromomycin Dosing", "Value"], rows: [["Weight (kg)", wt.toFixed(1)], ["Exact daily (25-35 mg/kg/day)", `${exactDailyMg.toFixed(0)} mg/day`], ["250 mg capsules q8h (rounded)", `${String(tidCaps250)} cap (${String(tidMg)} mg) PO TID x 7 days with meals`]] } });
+  return finiteOk({ ok: true, exactDailyMg, tidCaps250, tidMg, tableData: { columns: ["Paromomycin Dosing", "Value"], rows: [["Weight (kg)", String(wt)], ["Exact daily (25-35 mg/kg/day)", `${exactDailyMg.toFixed(0)} mg/day`], ["250 mg capsules q8h (rounded)", `${String(tidCaps250)} cap (${String(tidMg)} mg) PO TID x 7 days with meals`]] } });
 }
 
 export function computePrmUlcerGate(input: { bowelStatus?: string }): Result<{ bowelStatus: string; status: string; tableData: TableData }> {
@@ -26,5 +26,5 @@ export function computePrmRenalGate(input: { crclMlMin?: number }): Result<{ crc
   const crcl = input?.crclMlMin ?? 85;
   if (!Number.isFinite(crcl) || crcl < 5 || crcl > 200) return { ok: false, error: "CrCl must be finite in [5, 200] mL/min." };
   const status = crcl < 30 ? "HIGH NEPHRO/OTOTOXICITY RISK IF ABSORBED (avoid prolonged courses or mucosal ulceration)" : crcl < 60 ? "MONITOR SCr & HEARING IF ULCERATED BOWEL" : "STANDARD LUMINAL REGIMEN";
-  return finiteOk({ ok: true, crclMlMin: crcl, status, tableData: { columns: ["Paromomycin Renal/Oto Gate", "Value"], rows: [["CrCl (mL/min)", crcl.toFixed(0)], ["Status", status]] } });
+  return finiteOk({ ok: true, crclMlMin: crcl, status, tableData: { columns: ["Paromomycin Renal/Oto Gate", "Value"], rows: [["CrCl (mL/min)", String(crcl)], ["Status", status]] } });
 }

@@ -2,6 +2,9 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseLindellVarsText(raw: string): Result<{ itemVariances: number[] }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
@@ -9,7 +12,7 @@ export function parseLindellVarsText(raw: string): Result<{ itemVariances: numbe
   if (tokens.length > 500) return { ok: false, error: "At most 500 item variances supported." };
   const itemVariances: number[] = [];
   for (const tok of tokens) {
-    const v = Number(tok);
+    const v = strictNum(tok);
     if (!Number.isFinite(v) || v < 0) return { ok: false, error: "Every item variance must be finite and >= 0." };
     itemVariances.push(v);
   }

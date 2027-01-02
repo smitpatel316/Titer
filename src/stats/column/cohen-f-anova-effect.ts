@@ -2,10 +2,14 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210 display: never render a small real result as 0.0000.
+const fmtSig = (v: number): string =>
+  v !== 0 && Math.abs(v) < 0.00005 ? v.toExponential(3) : Math.abs(v) >= 1000000 ? v.toExponential(4) : v.toFixed(4);
+
 
 export function parseCohenFNum(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -79,9 +83,9 @@ export function computeCohenFAnova(input: CohenFAnovaInput): Result<CohenFAnovaR
       columns: ["Cohen's f ANOVA Effect Metric", "Value", "Notes"],
       rows: [
         ["Input mode", mode, mode === "from-f-stat" ? `F=${(fStat ?? 0).toFixed(3)}, df1=${df1}, df2=${df2}` : "Direct partial eta^2"],
-        ["Partial eta^2", eta2.toFixed(4), "Proportion of effect + error variance explained"],
-        ["Cohen's f", cohenF.toFixed(4), benchmarkBand],
-        ["Cohen's f^2", fSq.toFixed(4), "eta_p^2 / (1 - eta_p^2) = F * df1 / df2"],
+        ["Partial eta^2", eta2 !== 0 && Math.abs(eta2) < 0.00005 ? eta2.toExponential(3) : eta2.toFixed(6), "Proportion of effect + error variance explained"],
+        ["Cohen's f", fmtSig(cohenF), benchmarkBand],
+        ["Cohen's f^2", fmtSig(fSq), "eta_p^2 / (1 - eta_p^2) = F * df1 / df2"],
         ["Total N / Non-centrality lambda", `${String(totalN)} / ${noncentralityLambda.toFixed(3)}`, "lambda = N * f^2 (G*Power convention)"],
       ],
     },

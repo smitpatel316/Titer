@@ -5,7 +5,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -67,8 +67,8 @@ export interface EndResectionQcResult {
 }
 export function computeEndResectionQc(input: EndResectionQcInput): Result<EndResectionQcResult> {
   const { dsbPeakReads, backgroundReads, medianResectionBp, minFoldEnrichment } = input;
-  if (!Number.isFinite(dsbPeakReads) || dsbPeakReads < 0) return { ok: false, error: "dsbPeakReads must be >= 0." };
-  if (!Number.isFinite(backgroundReads) || backgroundReads <= 0) return { ok: false, error: "backgroundReads must be > 0." };
+  if (!Number.isInteger(dsbPeakReads) || dsbPeakReads < 0) return { ok: false, error: "dsbPeakReads must be an integer >= 0." };
+  if (!Number.isInteger(backgroundReads) || backgroundReads <= 0) return { ok: false, error: "backgroundReads must be an integer > 0." };
   if (!Number.isFinite(medianResectionBp) || medianResectionBp < 0 || medianResectionBp > 100000) {
     return { ok: false, error: "medianResectionBp must be 0-100000." };
   }
@@ -86,7 +86,7 @@ export function computeEndResectionQc(input: EndResectionQcInput): Result<EndRes
       columns: ["END-seq Resection QC Metric", "Value", "Notes"],
       rows: [
         ["DSB peak / background fold", `${foldEnrichment.toFixed(2)}x`, verdict],
-        ["Median resection track (bp)", medianResectionBp.toFixed(0), resectionClass],
+        ["Median resection track (bp)", String(medianResectionBp), resectionClass],
       ],
     },
   });
@@ -106,8 +106,8 @@ export interface EndStrandQcResult {
 }
 export function computeEndStrandQc(input: EndStrandQcInput): Result<EndStrandQcResult> {
   const { leftEndMinusReads, rightEndPlusReads, maxAsymmetryPct } = input;
-  if (!Number.isFinite(leftEndMinusReads) || leftEndMinusReads < 0) return { ok: false, error: "leftEndMinusReads must be >= 0." };
-  if (!Number.isFinite(rightEndPlusReads) || rightEndPlusReads < 0) return { ok: false, error: "rightEndPlusReads must be >= 0." };
+  if (!Number.isInteger(leftEndMinusReads) || leftEndMinusReads < 0) return { ok: false, error: "leftEndMinusReads must be an integer >= 0." };
+  if (!Number.isInteger(rightEndPlusReads) || rightEndPlusReads < 0) return { ok: false, error: "rightEndPlusReads must be an integer >= 0." };
   if (!Number.isFinite(maxAsymmetryPct) || maxAsymmetryPct <= 0 || maxAsymmetryPct > 50) return { ok: false, error: "maxAsymmetryPct must be in (0, 50]." };
   const scale = Math.max(leftEndMinusReads, rightEndPlusReads, 1);
   const sum = leftEndMinusReads / scale + rightEndPlusReads / scale;

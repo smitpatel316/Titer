@@ -6,7 +6,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -80,8 +80,8 @@ export interface PlacCisQcResult {
 }
 export function computePlacCisQc(input: PlacCisQcInput): Result<PlacCisQcResult> {
   const { validPairsTotal, cisLongGt10kb, transPairs, anchorFripPct } = input;
-  if (![validPairsTotal, cisLongGt10kb, transPairs].every((v) => Number.isFinite(v) && v >= 0)) {
-    return { ok: false, error: "Pair counts must be finite and >= 0." };
+  if (![validPairsTotal, cisLongGt10kb, transPairs].every((v) => Number.isInteger(v) && v >= 0)) {
+    return { ok: false, error: "Pair counts must be integers >= 0." };
   }
   if (validPairsTotal <= 0) return { ok: false, error: "validPairsTotal must be > 0." };
   if (cisLongGt10kb + transPairs > validPairsTotal * (1 + 1e-9)) {
@@ -129,8 +129,8 @@ export function computePlacDupQc(input: PlacDupQcInput): Result<PlacDupQcResult>
   const { pcrDupPct, danglingEndPct, usableReadsMillions, minUsableMillions } = input;
   if (!Number.isFinite(pcrDupPct) || pcrDupPct < 0 || pcrDupPct > 100) return { ok: false, error: "pcrDupPct must be 0-100." };
   if (!Number.isFinite(danglingEndPct) || danglingEndPct < 0 || danglingEndPct > 100) return { ok: false, error: "danglingEndPct must be 0-100." };
-  if (!Number.isFinite(usableReadsMillions) || usableReadsMillions < 0) return { ok: false, error: "usableReadsMillions must be >= 0." };
-  if (!Number.isFinite(minUsableMillions) || minUsableMillions <= 0) return { ok: false, error: "minUsableMillions must be > 0." };
+  if (!Number.isFinite(usableReadsMillions) || usableReadsMillions < 0 || usableReadsMillions > 100000) return { ok: false, error: "usableReadsMillions must be 0-100000." };
+  if (!Number.isFinite(minUsableMillions) || minUsableMillions <= 0 || minUsableMillions > 100000) return { ok: false, error: "minUsableMillions must be > 0 and <= 100000." };
   const depthPass = usableReadsMillions >= minUsableMillions;
   const verdict = depthPass && pcrDupPct <= 35 && danglingEndPct <= 25
     ? "PASS (sufficient usable depth with low PCR duplication & dangling ends)"

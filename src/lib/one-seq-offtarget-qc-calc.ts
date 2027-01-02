@@ -2,10 +2,14 @@
 import { finiteOk } from "./finite-result";
 import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210 display: never render a small real result as 0.0000.
+const fmtSig = (v: number): string =>
+  v !== 0 && Math.abs(v) < 0.00005 ? v.toExponential(3) : Math.abs(v) >= 1000000 ? v.toExponential(4) : v.toFixed(4);
+
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -68,8 +72,8 @@ export interface OneScoreQcResult {
 }
 export function computeOneScoreQc(input: OneScoreQcInput): Result<OneScoreQcResult> {
   const { onTargetCleavedReads, topOffTargetCleavedReads, totalCleavedOffTargetsAbove001, maxTopOneScore } = input;
-  if (!Number.isFinite(onTargetCleavedReads) || onTargetCleavedReads <= 0) return { ok: false, error: "onTargetCleavedReads must be > 0." };
-  if (!Number.isFinite(topOffTargetCleavedReads) || topOffTargetCleavedReads < 0) return { ok: false, error: "topOffTargetCleavedReads must be >= 0." };
+  if (!Number.isInteger(onTargetCleavedReads) || onTargetCleavedReads <= 0) return { ok: false, error: "onTargetCleavedReads must be an integer > 0." };
+  if (!Number.isInteger(topOffTargetCleavedReads) || topOffTargetCleavedReads < 0) return { ok: false, error: "topOffTargetCleavedReads must be an integer >= 0." };
   if (!Number.isInteger(totalCleavedOffTargetsAbove001) || totalCleavedOffTargetsAbove001 < 0) {
     return { ok: false, error: "totalCleavedOffTargetsAbove001 must be an integer >= 0." };
   }
@@ -85,9 +89,9 @@ export function computeOneScoreQc(input: OneScoreQcInput): Result<OneScoreQcResu
     tableData: {
       columns: ["ONE-seq Score QC Metric", "Value", "Notes"],
       rows: [
-        ["Top off-target ONE-score", topOffTargetOneScore.toFixed(4), "topOffTarget / onTarget cleaved reads"],
+        ["Top off-target ONE-score", fmtSig(topOffTargetOneScore), "topOffTarget / onTarget cleaved reads"],
         ["Sites with ONE-score >= 0.01", String(totalCleavedOffTargetsAbove001), "Candidate nominated sites"],
-        ["QC Verdict", verdict, `Threshold <= ${maxTopOneScore.toFixed(3)}`],
+        ["QC Verdict", verdict, `Threshold <= ${fmtSig(maxTopOneScore)}`],
       ],
     },
   });

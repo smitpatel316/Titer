@@ -24,14 +24,14 @@ export type CopheneticCorrOutput =
 
 export function parseCopheneticPairsText(text: string): { ok: true; originalDistances: number[]; copheneticDistances: number[] } | { ok: false; error: string } {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (lines.length < 3) return { ok: false, error: "Provide at least 3 distance pairs (one 'original, cophenetic' pair per line)." };
+  if (lines.length < 3 || lines.length > 2000) return { ok: false, error: "Provide 3-2000 distance pairs (one 'original, cophenetic' pair per line)." };
   const originalDistances: number[] = [];
   const copheneticDistances: number[] = [];
   for (let i = 0; i < lines.length; i++) {
     const parts = lines[i].split(/[\s,;\t]+/).filter(Boolean);
     if (parts.length !== 2) return { ok: false, error: `Line ${i + 1} must have exactly 2 finite non-negative distances.` };
-    const a = Number(parts[0]);
-    const b = Number(parts[1]);
+    const a = /^[+-]?0[xXbBoO]/.test(parts[0]) ? NaN : Number(parts[0]);
+    const b = /^[+-]?0[xXbBoO]/.test(parts[1]) ? NaN : Number(parts[1]);
     if (!Number.isFinite(a) || !Number.isFinite(b) || a < 0 || b < 0) {
       return { ok: false, error: `Line ${i + 1} has invalid distance values.` };
     }
@@ -43,8 +43,8 @@ export function parseCopheneticPairsText(text: string): { ok: true; originalDist
 
 export function computeCopheneticCorr(input: CopheneticCorrInput): CopheneticCorrOutput {
   const { originalDistances, copheneticDistances } = input;
-  if (!Array.isArray(originalDistances) || !Array.isArray(copheneticDistances) || originalDistances.length !== copheneticDistances.length || originalDistances.length < 3) {
-    return { ok: false, error: "originalDistances and copheneticDistances must be equal-length arrays with >= 3 pairs." };
+  if (!Array.isArray(originalDistances) || !Array.isArray(copheneticDistances) || originalDistances.length !== copheneticDistances.length || originalDistances.length < 3 || originalDistances.length > 2000) {
+    return { ok: false, error: "originalDistances and copheneticDistances must be equal-length arrays with 3-2000 pairs." };
   }
   const m = originalDistances.length;
   let maxD = 0;

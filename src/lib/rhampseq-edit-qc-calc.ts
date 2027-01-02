@@ -5,7 +5,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -65,13 +65,13 @@ export interface RhampEditQcResult {
 }
 export function computeRhampEditQc(input: RhampEditQcInput): Result<RhampEditQcResult> {
   const { treatedEditedReads, treatedTotalReads, controlEditedReads, controlTotalReads, minNetEditPct } = input;
-  if (!Number.isFinite(treatedTotalReads) || treatedTotalReads <= 0) return { ok: false, error: "treatedTotalReads must be > 0." };
-  if (!Number.isFinite(treatedEditedReads) || treatedEditedReads < 0 || treatedEditedReads > treatedTotalReads) {
-    return { ok: false, error: "treatedEditedReads must be in [0, treatedTotalReads]." };
+  if (!Number.isInteger(treatedTotalReads) || treatedTotalReads <= 0) return { ok: false, error: "treatedTotalReads must be an integer > 0." };
+  if (!Number.isInteger(treatedEditedReads) || treatedEditedReads < 0 || treatedEditedReads > treatedTotalReads) {
+    return { ok: false, error: "treatedEditedReads must be an integer in [0, treatedTotalReads]." };
   }
-  if (!Number.isFinite(controlTotalReads) || controlTotalReads <= 0) return { ok: false, error: "controlTotalReads must be > 0." };
-  if (!Number.isFinite(controlEditedReads) || controlEditedReads < 0 || controlEditedReads > controlTotalReads) {
-    return { ok: false, error: "controlEditedReads must be in [0, controlTotalReads]." };
+  if (!Number.isInteger(controlTotalReads) || controlTotalReads <= 0) return { ok: false, error: "controlTotalReads must be an integer > 0." };
+  if (!Number.isInteger(controlEditedReads) || controlEditedReads < 0 || controlEditedReads > controlTotalReads) {
+    return { ok: false, error: "controlEditedReads must be an integer in [0, controlTotalReads]." };
   }
   if (!Number.isFinite(minNetEditPct) || minNetEditPct < 0 || minNetEditPct > 100) {
     return { ok: false, error: "minNetEditPct must be 0-100." };
@@ -90,8 +90,8 @@ export function computeRhampEditQc(input: RhampEditQcInput): Result<RhampEditQcR
     tableData: {
       columns: ["rhAmpSeq Editing QC Metric", "Value", "Notes"],
       rows: [
-        ["Treated editing (%)", treatedEditPct.toFixed(3), `${treatedEditedReads.toFixed(0)} / ${treatedTotalReads.toFixed(0)}`],
-        ["Untreated background (%)", controlBgPct.toFixed(3), `${controlEditedReads.toFixed(0)} / ${controlTotalReads.toFixed(0)}`],
+        ["Treated editing (%)", treatedEditPct.toFixed(3), `${String(treatedEditedReads)} / ${String(treatedTotalReads)}`],
+        ["Untreated background (%)", controlBgPct.toFixed(3), `${String(controlEditedReads)} / ${String(controlTotalReads)}`],
         ["Net subtracted editing (%)", netEditPct.toFixed(3), verdict],
         ["Signal / background ratio", signalToBgRatio.toFixed(2), "Treated % / control %"],
       ],

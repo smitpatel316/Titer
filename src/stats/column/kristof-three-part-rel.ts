@@ -2,11 +2,18 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210 display: never render a small real result as 0.0000.
+const fmtSig = (v: number): string =>
+  v !== 0 && Math.abs(v) < 0.00005 ? v.toExponential(3) : Math.abs(v) >= 1000000 ? v.toExponential(4) : v.toFixed(4);
+
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseKristofText(raw: string): Result<{ c12: number; c13: number; c23: number; varTotal: number }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
   if (tokens.length !== 4) return { ok: false, error: "Enter 4 positive numbers: c12 c13 c23 varTotal (e.g. 4 4 4 45)." };
-  const [c12, c13, c23, varTotal] = tokens.map(Number);
+  const [c12, c13, c23, varTotal] = tokens.map(strictNum);
   if (![c12, c13, c23, varTotal].every(Number.isFinite)) return { ok: false, error: "All 4 inputs must be finite numbers." };
   return { ok: true, c12, c13, c23, varTotal };
 }
@@ -31,9 +38,9 @@ export function computeKristofThreePart(input: { c12: number; c13: number; c23: 
     tableData: {
       columns: ["Kristof Three-Part Metric", "Value", "Notes"],
       rows: [
-        ["Kristof reliability (r_K)", kristofRel.toFixed(4), "((c12*c13 + c12*c23 + c13*c23)^2 / (c12*c13*c23)) / Var_total"],
-        ["Part covariances (c12,c13,c23)", `${c12.toFixed(2)}, ${c13.toFixed(2)}, ${c23.toFixed(2)}`, "Congeneric tri-split (unequal part lengths allowed)"],
-        ["Total variance Var(T)", varTotal.toFixed(4), "Observed total-score variance"],
+        ["Kristof reliability (r_K)", fmtSig(kristofRel), "((c12*c13 + c12*c23 + c13*c23)^2 / (c12*c13*c23)) / Var_total"],
+        ["Part covariances (c12,c13,c23)", `${fmtSig(c12)}, ${fmtSig(c13)}, ${fmtSig(c23)}`, "Congeneric tri-split (unequal part lengths allowed)"],
+        ["Total variance Var(T)", fmtSig(varTotal), "Observed total-score variance"],
       ],
     },
   });

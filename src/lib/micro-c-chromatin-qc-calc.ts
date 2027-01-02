@@ -5,7 +5,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -28,9 +28,9 @@ export interface MicroCMixResult {
 export function computeMicroCMix(input: MicroCMixInput): Result<MicroCMixResult> {
   const { sampleCount, cellsPerSampleMillions, dsgFinalMm, rxnVolMl, overagePct } = input;
   if (!Number.isInteger(sampleCount) || sampleCount < 1 || sampleCount > 96) return { ok: false, error: "sampleCount must be an integer 1-96." };
-  if (!Number.isFinite(cellsPerSampleMillions) || cellsPerSampleMillions <= 0) return { ok: false, error: "cellsPerSampleMillions must be > 0." };
+  if (!Number.isFinite(cellsPerSampleMillions) || cellsPerSampleMillions <= 0 || cellsPerSampleMillions > 500) return { ok: false, error: "cellsPerSampleMillions must be > 0 and <= 500." };
   if (!Number.isFinite(dsgFinalMm) || dsgFinalMm <= 0 || dsgFinalMm > 30) return { ok: false, error: "dsgFinalMm must be in (0, 30] mM." };
-  if (!Number.isFinite(rxnVolMl) || rxnVolMl <= 0) return { ok: false, error: "rxnVolMl must be > 0." };
+  if (!Number.isFinite(rxnVolMl) || rxnVolMl <= 0 || rxnVolMl > 1000) return { ok: false, error: "rxnVolMl must be > 0 and <= 1000." };
   if (!Number.isFinite(overagePct) || overagePct < 0 || overagePct > 50) return { ok: false, error: "overagePct must be 0-50." };
   const factor = sampleCount * (1 + overagePct / 100);
   const totalCellsMillions = sampleCount * cellsPerSampleMillions;
@@ -68,8 +68,8 @@ export interface MicroCContactQcResult {
 }
 export function computeMicroCContactQc(input: MicroCContactQcInput): Result<MicroCContactQcResult> {
   const { cisLongReads, cisShortReads, transReads, minCisLongPct } = input;
-  if (![cisLongReads, cisShortReads, transReads].every((v) => Number.isFinite(v) && v >= 0)) {
-    return { ok: false, error: "Contact counts must be finite and >= 0." };
+  if (![cisLongReads, cisShortReads, transReads].every((v) => Number.isInteger(v) && v >= 0)) {
+    return { ok: false, error: "Contact read counts must be integers >= 0." };
   }
   if (transReads <= 0) return { ok: false, error: "transReads must be > 0 to compute cis:trans ratio." };
   if (!Number.isFinite(minCisLongPct) || minCisLongPct < 0 || minCisLongPct > 100) return { ok: false, error: "minCisLongPct must be 0-100." };

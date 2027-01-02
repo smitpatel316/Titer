@@ -5,7 +5,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -30,10 +30,10 @@ export interface IdlvTransductionResult {
 }
 export function computeIdlvTransduction(input: IdlvTransductionInput): Result<IdlvTransductionResult> {
   const { cellCount, targetMoi, stockTiterTuPerMl, reactionVolUl, replicates, overagePct } = input;
-  if (!Number.isFinite(cellCount) || cellCount <= 0) return { ok: false, error: "cellCount must be > 0." };
-  if (!Number.isFinite(targetMoi) || targetMoi <= 0) return { ok: false, error: "targetMoi must be > 0." };
-  if (!Number.isFinite(stockTiterTuPerMl) || stockTiterTuPerMl <= 0) return { ok: false, error: "stockTiterTuPerMl must be > 0." };
-  if (!Number.isFinite(reactionVolUl) || reactionVolUl <= 0) return { ok: false, error: "reactionVolUl must be > 0." };
+  if (!Number.isInteger(cellCount) || cellCount <= 0 || cellCount > 1000000000) return { ok: false, error: "cellCount must be an integer 1-1000000000." };
+  if (!Number.isFinite(targetMoi) || targetMoi <= 0 || targetMoi > 1000) return { ok: false, error: "targetMoi must be > 0 and <= 1000." };
+  if (!Number.isFinite(stockTiterTuPerMl) || stockTiterTuPerMl <= 0 || stockTiterTuPerMl > 1000000000000) return { ok: false, error: "stockTiterTuPerMl must be > 0 and <= 1000000000000." };
+  if (!Number.isFinite(reactionVolUl) || reactionVolUl <= 0 || reactionVolUl > 100000) return { ok: false, error: "reactionVolUl must be > 0 and <= 100000." };
   if (!Number.isInteger(replicates) || replicates < 1 || replicates > 384) return { ok: false, error: "replicates must be an integer 1-384." };
   if (!Number.isFinite(overagePct) || overagePct < 0 || overagePct > 50) return { ok: false, error: "overagePct must be 0-50." };
 
@@ -84,18 +84,18 @@ export interface IdlvClisQcResult {
 }
 export function computeIdlvClisQc(input: IdlvClisQcInput): Result<IdlvClisQcResult> {
   const { onTargetClisReads, offTargetClisReads, backgroundSingletons, clisLociCount, minSpecPct } = input;
-  if (!Number.isFinite(onTargetClisReads) || onTargetClisReads < 0) return { ok: false, error: "onTargetClisReads must be >= 0." };
-  if (!Number.isFinite(offTargetClisReads) || offTargetClisReads < 0) return { ok: false, error: "offTargetClisReads must be >= 0." };
-  if (!Number.isFinite(backgroundSingletons) || backgroundSingletons <= 0) return { ok: false, error: "backgroundSingletons must be > 0." };
+  if (!Number.isInteger(onTargetClisReads) || onTargetClisReads < 0) return { ok: false, error: "onTargetClisReads must be an integer >= 0." };
+  if (!Number.isInteger(offTargetClisReads) || offTargetClisReads < 0) return { ok: false, error: "offTargetClisReads must be an integer >= 0." };
+  if (!Number.isInteger(backgroundSingletons) || backgroundSingletons <= 0) return { ok: false, error: "backgroundSingletons must be an integer > 0." };
   if (!Number.isInteger(clisLociCount) || clisLociCount < 1) return { ok: false, error: "clisLociCount must be an integer >= 1." };
   if (!Number.isFinite(minSpecPct) || minSpecPct < 0 || minSpecPct > 100) return { ok: false, error: "minSpecPct must be 0-100." };
   const scale = Math.max(onTargetClisReads, offTargetClisReads, backgroundSingletons, 1);
   const sumScaled = onTargetClisReads / scale + offTargetClisReads / scale;
   if (sumScaled <= 0) return { ok: false, error: "Total CLIS reads must be > 0." };
-  const totalClisReads = sumScaled * scale;
+  const totalClisReads = Math.min(Number.MAX_VALUE, sumScaled * scale); // saturate auxiliary total; percentages stay exact
   const onTargetSpecPct = ((onTargetClisReads / scale) / sumScaled) * 100;
   const offTargetCapturePct = ((offTargetClisReads / scale) / sumScaled) * 100;
-  const clisToBackgroundRatio = sumScaled / (backgroundSingletons / scale);
+  const clisToBackgroundRatio = Math.min(Number.MAX_VALUE, sumScaled / (backgroundSingletons / scale));
   const meanReadsPerClis = totalClisReads / clisLociCount;
   const verdict = onTargetSpecPct >= minSpecPct ? "PASS (meets specificity threshold)" : "FAIL (below specificity threshold)";
   return finiteOk({
@@ -103,12 +103,12 @@ export function computeIdlvClisQc(input: IdlvClisQcInput): Result<IdlvClisQcResu
     tableData: {
       columns: ["IDLV CLIS QC Metric", "Value", "Notes"],
       rows: [
-        ["Total CLIS reads", totalClisReads.toFixed(0), "Clustered integration site junctions"],
+        ["Total CLIS reads", String(totalClisReads), "Clustered integration site junctions"],
         ["On-target specificity (%)", onTargetSpecPct.toFixed(2), verdict],
         ["Off-target capture (%)", offTargetCapturePct.toFixed(2), "Off-target fraction"],
-        ["CLIS / background ratio", clisToBackgroundRatio.toFixed(2), "Enrichment vs random singletons"],
+        ["CLIS / background ratio", clisToBackgroundRatio >= 1000000 ? clisToBackgroundRatio.toExponential(4) : clisToBackgroundRatio.toFixed(2), "Enrichment vs random singletons"],
         ["CLIS loci count", String(clisLociCount), "Distinct clustered loci"],
-        ["Mean reads / CLIS", meanReadsPerClis.toFixed(1), "Reads per cluster"],
+        ["Mean reads / CLIS", meanReadsPerClis >= 1000000 ? meanReadsPerClis.toExponential(4) : meanReadsPerClis.toFixed(1), "Reads per cluster"],
       ],
     },
   });
@@ -130,9 +130,9 @@ export interface IdlvLampcrQcResult {
 }
 export function computeIdlvLampcrQc(input: IdlvLampcrQcInput): Result<IdlvLampcrQcResult> {
   const { totalJunctionReads, mappedJunctionReads, uniqueShearSites, minComplexityPct } = input;
-  if (!Number.isFinite(totalJunctionReads) || totalJunctionReads <= 0) return { ok: false, error: "totalJunctionReads must be > 0." };
-  if (!Number.isFinite(mappedJunctionReads) || mappedJunctionReads <= 0 || mappedJunctionReads > totalJunctionReads) {
-    return { ok: false, error: "mappedJunctionReads must be > 0 and <= totalJunctionReads." };
+  if (!Number.isInteger(totalJunctionReads) || totalJunctionReads <= 0) return { ok: false, error: "totalJunctionReads must be an integer > 0." };
+  if (!Number.isInteger(mappedJunctionReads) || mappedJunctionReads <= 0 || mappedJunctionReads > totalJunctionReads) {
+    return { ok: false, error: "mappedJunctionReads must be an integer > 0 and <= totalJunctionReads." };
   }
   if (!Number.isInteger(uniqueShearSites) || uniqueShearSites < 1 || uniqueShearSites > mappedJunctionReads) {
     return { ok: false, error: "uniqueShearSites must be an integer >= 1 and <= mappedJunctionReads." };

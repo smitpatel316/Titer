@@ -2,6 +2,9 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 const Z_BY_CONF: Record<string, number> = {
   "0.90": 1.6448536269514722,
@@ -21,7 +24,7 @@ function erfcApprox(x: number): number {
 export function parseCohenQText(raw: string): Result<{ r1: number; n1: number; r2: number; n2: number }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
   if (tokens.length !== 4) return { ok: false, error: "Enter 4 numbers: r1 n1 r2 n2 (e.g. 0.65 80 0.35 75)." };
-  const [r1, n1, r2, n2] = tokens.map(Number);
+  const [r1, n1, r2, n2] = tokens.map(strictNum);
   if (![r1, n1, r2, n2].every(Number.isFinite)) return { ok: false, error: "r1, n1, r2, n2 must be finite numbers." };
   return { ok: true, r1, n1, r2, n2 };
 }

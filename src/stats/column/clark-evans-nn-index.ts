@@ -28,7 +28,7 @@ export type ClarkEvansOutput =
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -43,17 +43,17 @@ function erfcApprox(x: number): number {
 
 export function computeClarkEvans(input: ClarkEvansInput): ClarkEvansOutput {
   const { meanObservedDist, pointCount, studyArea, perimeter } = input;
-  if (!Number.isFinite(meanObservedDist) || meanObservedDist <= 0) {
-    return { ok: false, error: "meanObservedDist must be finite and > 0." };
+  if (!Number.isFinite(meanObservedDist) || meanObservedDist <= 0 || meanObservedDist > 1000000000) {
+    return { ok: false, error: "meanObservedDist must be finite, > 0, and <= 1000000000." };
   }
-  if (!Number.isFinite(pointCount) || !Number.isInteger(pointCount) || pointCount < 4) {
-    return { ok: false, error: "pointCount must be an integer >= 4." };
+  if (!Number.isFinite(pointCount) || !Number.isInteger(pointCount) || pointCount < 4 || pointCount > 1000000) {
+    return { ok: false, error: "pointCount must be an integer 4-1000000." };
   }
-  if (!Number.isFinite(studyArea) || studyArea <= 0) {
-    return { ok: false, error: "studyArea must be finite and > 0." };
+  if (!Number.isFinite(studyArea) || studyArea <= 0 || studyArea > 1000000000000) {
+    return { ok: false, error: "studyArea must be finite, > 0, and <= 1000000000000." };
   }
-  if (!Number.isFinite(perimeter) || perimeter < 0) {
-    return { ok: false, error: "perimeter must be finite and >= 0 (0 = classical uncorrected)." };
+  if (!Number.isFinite(perimeter) || perimeter < 0 || perimeter > 1000000000) {
+    return { ok: false, error: "perimeter must be finite, >= 0, and <= 1000000000 (0 = classical uncorrected)." };
   }
 
   const density = pointCount / studyArea;

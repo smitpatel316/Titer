@@ -2,6 +2,9 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseFreemanMatrixText(raw: string): Result<{ counts: number[][] }> {
   const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
@@ -15,8 +18,8 @@ export function parseFreemanMatrixText(raw: string): Result<{ counts: number[][]
     if (i === 0) cols = tokens.length;
     else if (tokens.length !== cols) return { ok: false, error: `Row ${i + 1} has ${tokens.length} columns; expected ${cols}.` };
     if (tokens.length > 50) return { ok: false, error: "At most 50 ordered columns supported." };
-    const row = tokens.map(Number);
-    if (!row.every((v) => Number.isFinite(v) && v >= 0)) return { ok: false, error: `Row ${i + 1} must contain finite numbers >= 0.` };
+    const row = tokens.map(strictNum);
+    if (!row.every((v) => Number.isInteger(v) && v >= 0)) return { ok: false, error: `Row ${i + 1} must contain integer counts >= 0.` };
     counts.push(row);
   }
   return { ok: true, counts };
@@ -51,7 +54,7 @@ export function computeFreemanTheta(input: FreemanThetaInput): Result<FreemanThe
     if (!Array.isArray(row) || row.length !== c) return { ok: false, error: `Row ${i + 1} length mismatch; expected ${c}.` };
     for (let j = 0; j < c; j++) {
       const v = row[j];
-      if (!Number.isFinite(v) || v < 0) return { ok: false, error: "All table counts must be finite and >= 0." };
+      if (!Number.isInteger(v) || v < 0) return { ok: false, error: "All table counts must be integers >= 0." };
       if (v > maxVal) maxVal = v;
     }
   }

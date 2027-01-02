@@ -21,6 +21,9 @@ if (rPerf.ok) {
 
 assert.equal(parseKelleyLineText("100 100").ok, false);
 assert.equal(computeKelleyTrueScore({ observedScore: 100, groupMean: 100, groupSd: 0, reliability: 0.8, confidenceLevel: "0.95" }).ok, false);
-assert.equal(computeKelleyTrueScore({ observedScore: 100, groupMean: 100, groupSd: 10, reliability: 0, confidenceLevel: "0.95" }).ok, false);
+// Sweep210: reliability = 0 is valid (T_hat = group mean, SEM = SD, SEE = 0).
+const rZero = computeKelleyTrueScore({ observedScore: 118, groupMean: 100, groupSd: 15, reliability: 0, confidenceLevel: "0.95" });
+assert.equal(rZero.ok, true);
+if (rZero.ok) { assert.equal(rZero.regressedTrueScore, 100); assert.equal(rZero.sem, 15); assert.equal(rZero.see, 0); }
 assert.equal(computeKelleyTrueScore({ observedScore: 100, groupMean: 100, groupSd: 10, reliability: 0.8, confidenceLevel: "0.80" as never }).ok, false);
 console.log("ok   kelley-true-score tests passed");
