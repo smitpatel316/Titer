@@ -1,0 +1,158 @@
+// V-Measure, Homogeneity (h), Completeness (c), and Arithmetic NMI (Roadmap S2-512).
+// Reference: Rosenberg & Hirschberg (2007), EMNLP-CoNLL 2007, pp. 410-420.
+import { finiteOk } from "../../lib/finite-result";
+import type { TableData } from "../../store/types";
+
+export interface VMeasureInput {
+  counts: number[][];
+  beta: number;
+}
+
+export interface VMeasureResult {
+  rows: number;
+  cols: number;
+  totalN: number;
+  beta: number;
+  entropyC: number;
+  entropyK: number;
+  mutualInfo: number;
+  homogeneity: number;
+  completeness: number;
+  vMeasure: number;
+  nmiArithmetic: number;
+  band: string;
+  tableData: TableData;
+}
+
+export type VMeasureOutput =
+  | ({ ok: true } & VMeasureResult)
+  | { ok: false; error: string };
+
+export function parseVMeasureMatrixText(text: string): { ok: true; counts: number[][] } | { ok: false; error: string } {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 2) return { ok: false, error: "Provide at least 2 rows of non-negative counts." };
+  const counts: number[][] = [];
+  let expectedCols = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const tokens = lines[i].split(/[\s,;\t]+/).filter(Boolean);
+    if (tokens.length < 2) return { ok: false, error: `Row ${i + 1} must have at least 2 columns.` };
+    if (expectedCols === -1) expectedCols = tokens.length;
+    else if (tokens.length !== expectedCols) return { ok: false, error: `Row ${i + 1} has ${tokens.length} columns; expected ${expectedCols}.` };
+    const row: number[] = [];
+    for (const tok of tokens) {
+      const v = Number(tok);
+      if (!Number.isFinite(v) || v < 0) return { ok: false, error: `Row ${i + 1} has invalid count '${tok}'.` };
+      row.push(v);
+    }
+    counts.push(row);
+  }
+  return { ok: true, counts };
+}
+
+export function computeVMeasure(input: VMeasureInput): VMeasureOutput {
+  const { counts, beta } = input;
+  if (!Number.isFinite(beta) || beta <= 0 || beta > 100) {
+    return { ok: false, error: "beta must be finite, > 0, and <= 100." };
+  }
+  if (!Array.isArray(counts) || counts.length < 2) {
+    return { ok: false, error: "counts must be a 2D matrix with at least 2 rows and 2 columns." };
+  }
+  const rows = counts.length;
+  const cols = Array.isArray(counts[0]) ? counts[0].length : 0;
+  if (cols < 2) return { ok: false, error: "counts must have at least 2 columns." };
+
+  let maxCell = 0;
+  for (let r = 0; r < rows; r++) {
+    if (!Array.isArray(counts[r]) || counts[r].length !== cols) {
+      return { ok: false, error: "All rows in counts must have equal column count." };
+    }
+    for (let c = 0; c < cols; c++) {
+      const v = counts[r][c];
+      if (!Number.isFinite(v) || v < 0) return { ok: false, error: "All counts must be finite and >= 0." };
+      if (v > maxCell) maxCell = v;
+    }
+  }
+  if (maxCell <= 0) return { ok: false, error: "Total count N must be > 0." };
+
+  // Scaled sums prevent overflow on huge counts
+  const rowS = new Array<number>(rows).fill(0);
+  const colS = new Array<number>(cols).fill(0);
+  let totalS = 0;
+  let totalN = 0;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const s = counts[r][c] / maxCell;
+      rowS[r] += s;
+      colS[c] += s;
+      totalS += s;
+      totalN += counts[r][c];
+    }
+  }
+
+  let entropyC = 0;
+  for (let r = 0; r < rows; r++) {
+    if (rowS[r] > 0) {
+      const p = rowS[r] / totalS;
+      entropyC -= p * Math.log(p);
+    }
+  }
+  let entropyK = 0;
+  for (let c = 0; c < cols; c++) {
+    if (colS[c] > 0) {
+      const p = colS[c] / totalS;
+      entropyK -= p * Math.log(p);
+    }
+  }
+
+  let condCgivenK = 0;
+  let condKgivenC = 0;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const s = counts[r][c] / maxCell;
+      if (s > 0) {
+        const pJoint = s / totalS;
+        condCgivenK -= pJoint * Math.log(s / colS[c]);
+        condKgivenC -= pJoint * Math.log(s / rowS[r]);
+      }
+    }
+  }
+
+  const mutualInfo = Math.max(0, entropyC - condCgivenK);
+  const homogeneity = entropyC <= 1e-15 ? 1 : Math.max(0, Math.min(1, 1 - condCgivenK / entropyC));
+  const completeness = entropyK <= 1e-15 ? 1 : Math.max(0, Math.min(1, 1 - condKgivenC / entropyK));
+  const denomV = beta * homogeneity + completeness;
+  const vMeasure = denomV <= 0 ? 0 : Math.max(0, Math.min(1, ((1 + beta) * homogeneity * completeness) / denomV));
+  const nmiArithmetic = entropyC + entropyK <= 1e-15 ? 1 : Math.max(0, Math.min(1, (2 * mutualInfo) / (entropyC + entropyK)));
+
+  const band = vMeasure >= 0.85
+    ? "High cluster fidelity (V >= 0.85)"
+    : vMeasure >= 0.6
+      ? "Moderate cluster fidelity (0.60 <= V < 0.85)"
+      : "Low cluster fidelity (V < 0.60)";
+
+  return finiteOk({
+    ok: true,
+    rows,
+    cols,
+    totalN: Number.isFinite(totalN) ? totalN : totalS,
+    beta,
+    entropyC,
+    entropyK,
+    mutualInfo,
+    homogeneity,
+    completeness,
+    vMeasure,
+    nmiArithmetic,
+    band,
+    tableData: {
+      columns: ["V-Measure Clustering Metric", "Value", "Notes"],
+      rows: [
+        ["V-Measure (V_beta)", vMeasure.toFixed(6), `beta = ${beta.toFixed(2)} (${band})`],
+        ["Homogeneity (h)", homogeneity.toFixed(6), "1 - H(C|K)/H(C); each cluster contains a single class"],
+        ["Completeness (c)", completeness.toFixed(6), "1 - H(K|C)/H(K); all members of a class share one cluster"],
+        ["Arithmetic NMI", nmiArithmetic.toFixed(6), "2 * I(C;K) / (H(C) + H(K))"],
+        ["H(C) / H(K) / I(C;K) (nats)", `${entropyC.toFixed(4)} / ${entropyK.toFixed(4)} / ${mutualInfo.toFixed(4)}`, `Matrix ${String(rows)}x${String(cols)}`],
+      ],
+    },
+  });
+}

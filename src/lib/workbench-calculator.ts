@@ -1127,6 +1127,10 @@ import { computeTuckerCongruence } from "../stats/column/tucker-congruence-phi";
 import { computeFowlkesMallows } from "../stats/column/fowlkes-mallows-index";
 import { computeChiaPetAnchorQc, computeChiaPetMix, computeChiaPetPetQc } from "./chia-pet-loop-qc-calc";
 import { computeMaOrganGate, computeMaQtcGate, computeMaSbvDose } from "./meglumine-antimoniate-pk-calc";
+import { computeCalinskiHarabasz } from "../stats/column/calinski-harabasz-idx";
+import { computeVMeasure } from "../stats/column/v-measure-cluster";
+import { computePlacCisQc, computePlacDupQc, computePlacMix } from "./plac-seq-loop-qc-calc";
+import { computeCqMalariaDose, computeCqProphylaxis, computeCqSafetyGate } from "./chloroquine-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3333,6 +3337,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "fowlkes-mallows-index": { counts: [[42, 3, 1], [2, 38, 4], [1, 5, 44]] },
   "chia-pet-loop-qc": { mode: "cp-ligation-mix", sampleCount: 2, cellsPerRxnMillions: 20, bridgeLinkerPmolPerRxn: 200, antibodyUgPerRxn: 20, overagePct: 10 },
   "meglumine-antimoniate-pk": { mode: "ma-sbv-dose", indication: "visceral-28d", weightKg: 65, applyWho850MgCap: "no" },
+  "calinski-harabasz-idx": { groups: [[1.2, 1.5, 1.1, 1.4, 1.3], [5.1, 5.4, 4.9, 5.2, 5.0], [9.3, 8.9, 9.5, 9.1, 9.2]] },
+  "v-measure-cluster": { counts: [[40, 2, 0], [1, 35, 3], [0, 2, 42]], beta: 1 },
+  "plac-seq-loop-qc": { mode: "ps-ligation-mix", sampleCount: 4, cellsPerRxnMillions: 2, mboiUnitsPerRxn: 100, antibodyUgPerRxn: 5, overagePct: 10 },
+  "chloroquine-pk-dosing": { mode: "cq-malaria-dose", weightKg: 65, applyAdultCaps: "yes" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -7343,6 +7351,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "ma-qtc-gate") return computeMaQtcGate(input as never);
         if (mode === "ma-organ-gate") return computeMaOrganGate(input as never);
         return computeMaSbvDose(input as never);
+      }
+      case "calinski-harabasz-idx": return computeCalinskiHarabasz(input as never);
+      case "v-measure-cluster": return computeVMeasure(input as never);
+      case "plac-seq-loop-qc": {
+        const mode = modeOf(input, ["ps-ligation-mix", "ps-cis-qc", "ps-dup-qc"], "ps-ligation-mix");
+        if (mode === "ps-cis-qc") return computePlacCisQc(input as never);
+        if (mode === "ps-dup-qc") return computePlacDupQc(input as never);
+        return computePlacMix(input as never);
+      }
+      case "chloroquine-pk-dosing": {
+        const mode = modeOf(input, ["cq-malaria-dose", "cq-prophylaxis", "cq-safety-gate"], "cq-malaria-dose");
+        if (mode === "cq-prophylaxis") return computeCqProphylaxis(input as never);
+        if (mode === "cq-safety-gate") return computeCqSafetyGate(input as never);
+        return computeCqMalariaDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

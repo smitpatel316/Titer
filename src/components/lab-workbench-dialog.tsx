@@ -966,6 +966,10 @@ import { TuckerCongruencePhiPanel } from "./tucker-congruence-phi-panel";
 import { FowlkesMallowsIndexPanel } from "./fowlkes-mallows-index-panel";
 import { ChiaPetLoopQcDialog } from "./chia-pet-loop-qc-dialog";
 import { MeglumineAntimoniatePkDialog } from "./meglumine-antimoniate-pk-dialog";
+import { CalinskiHarabaszIdxPanel } from "./calinski-harabasz-idx-panel";
+import { VMeasureClusterPanel } from "./v-measure-cluster-panel";
+import { PlacSeqLoopQcDialog } from "./plac-seq-loop-qc-dialog";
+import { ChloroquinePkDosingDialog } from "./chloroquine-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1962,6 +1966,10 @@ export function LabWorkbenchDialog({
         return <TuckerCongruencePhiPanel onCreateTable={createTable("Tucker Congruence phi")} />;
       case "fowlkes-mallows-index":
         return <FowlkesMallowsIndexPanel onCreateTable={createTable("Fowlkes-Mallows & ARI")} />;
+      case "calinski-harabasz-idx":
+        return <CalinskiHarabaszIdxPanel onCreateTable={createTable("Calinski-Harabasz CH")} />;
+      case "v-measure-cluster":
+        return <VMeasureClusterPanel onCreateTable={createTable("V-Measure Clustering")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -5242,6 +5250,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "meglumine-antimoniate-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Meglumine Antimoniate PK")}
+      />
+      <PlacSeqLoopQcDialog
+        open={openDialogId === "plac-seq-loop-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("PLAC-Seq QC")}
+      />
+      <ChloroquinePkDosingDialog
+        open={openDialogId === "chloroquine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Chloroquine PK")}
       />
     </>
   );
