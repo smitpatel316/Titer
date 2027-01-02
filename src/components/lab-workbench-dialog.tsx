@@ -866,6 +866,10 @@ import { StilesAssocIndexPanel } from "./stiles-assoc-index-panel";
 import { TarwidBinaryAssocPanel } from "./tarwid-binary-assoc-panel";
 import { GuideSeqOfftargetQcDialog } from "./guide-seq-offtarget-qc-dialog";
 import { DapsonePkDosingDialog } from "./dapsone-pk-dosing-dialog";
+import { McConnaugheySimPanel } from "./mcconnaughey-sim-panel";
+import { AustinColwellSimPanel } from "./austin-colwell-sim-panel";
+import { DigenomeSeqQcDialog } from "./digenome-seq-qc-dialog";
+import { PrimaquinePkDosingDialog } from "./primaquine-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1762,6 +1766,10 @@ export function LabWorkbenchDialog({
         return <StilesAssocIndexPanel onCreateTable={createTable("Stiles Assoc")} />;
       case "tarwid-binary-assoc":
         return <TarwidBinaryAssocPanel onCreateTable={createTable("Tarwid Assoc")} />;
+      case "mcconnaughey-sim":
+        return <McConnaugheySimPanel onCreateTable={createTable("McConnaughey Sim")} />;
+      case "austin-colwell-sim":
+        return <AustinColwellSimPanel onCreateTable={createTable("Austin-Colwell")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -4792,6 +4800,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "dapsone-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Dapsone PK")}
+      />
+      <DigenomeSeqQcDialog
+        open={openDialogId === "digenome-seq-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Digenome-seq QC")}
+      />
+      <PrimaquinePkDosingDialog
+        open={openDialogId === "primaquine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Primaquine PK")}
       />
     </>
   );

@@ -7986,6 +7986,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Dapsone PCP prophylaxis/treatment dosing, G6PD screening gate, and methemoglobinemia gate.",
     keywords: ["dapsone", "pcp", "g6pd", "methemoglobin", "hemolysis", "pk"],
   },
+  {
+    id: "mcconnaughey-sim",
+    title: "McConnaughey Binary Similarity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "McConnaughey (1964) binary similarity (a^2 - bc)/((a+b)(a+c)) in [-1, +1] for 2x2 tables.",
+    keywords: ["mcconnaughey", "binary", "similarity", "2x2", "ecology"],
+  },
+  {
+    id: "austin-colwell-sim",
+    title: "Austin-Colwell Arcsin Agreement",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Austin & Colwell (1977) variance-stabilized arcsin binary agreement (2/pi)*asin(sqrt((a+d)/N)).",
+    keywords: ["austin", "colwell", "arcsin", "agreement", "binary", "2x2"],
+  },
+  {
+    id: "digenome-seq-qc",
+    title: "Digenome-seq Off-Target QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Digenome-seq in vitro Cas9 cleavage digest mix, WGS depth QC, and DNA cleavage score QC.",
+    keywords: ["digenome-seq", "crispr", "cas9", "wgs", "cleavage", "qc"],
+  },
+  {
+    id: "primaquine-pk-dosing",
+    title: "Primaquine PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Primaquine P. vivax radical-cure dosing, quantitative G6PD activity gate, and MetHb gate.",
+    keywords: ["primaquine", "vivax", "malaria", "g6pd", "methemoglobin", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
