@@ -8786,6 +8786,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Meglumine antimoniate (81 mg SbV/mL) WHO 20 mg SbV/kg/d leishmaniasis dosing, ECG QTcF/K+/Mg2+ gate, and pancreas/LFT/renal gate.",
     keywords: ["meglumine-antimoniate", "glucantime", "antimonial", "leishmaniasis", "sbv", "qtc", "pk", "dosing"],
   },
+  {
+    id: "calinski-harabasz-idx",
+    title: "Calinski-Harabasz Cluster Index (CH)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Calinski-Harabasz variance ratio criterion (CH), SSB/SSW decomposition, and explained variance eta^2 for k >= 2 clusters.",
+    keywords: ["calinski-harabasz", "variance-ratio", "cluster-validation", "ssb", "ssw", "clustering"],
+  },
+  {
+    id: "v-measure-cluster",
+    title: "V-Measure, Homogeneity & Completeness",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Rosenberg-Hirschberg V-Measure (V_beta), homogeneity, completeness, and arithmetic NMI from a clustering contingency matrix.",
+    keywords: ["v-measure", "homogeneity", "completeness", "nmi", "clustering", "entropy", "contingency"],
+  },
+  {
+    id: "plac-seq-loop-qc",
+    title: "PLAC-Seq Proximity Ligation ChIP QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "PLAC-Seq MboI/DpnII proximity ligation & ChIP mix planner, cis-long (>10 kb) / trans / FRiP QC, and depth/artifact QC.",
+    keywords: ["plac-seq", "chromatin-loops", "mboi", "cis-long", "frip", "3d-genome", "qc"],
+  },
+  {
+    id: "chloroquine-pk-dosing",
+    title: "Chloroquine Base Malaria PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Chloroquine base 25 mg/kg 3-day malaria treatment (base/phosphate salt conversion), weekly prophylaxis, and QTc/retinal/resistance gate.",
+    keywords: ["chloroquine", "malaria", "vivax", "phosphate-salt", "prophylaxis", "qtc", "retinopathy", "pk", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(

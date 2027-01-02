@@ -1,0 +1,142 @@
+// Calinski-Harabasz Variance Ratio Criterion (CH) for k >= 2 clusters (Roadmap S2-511).
+// Reference: Calinski & Harabasz (1974), Commun Stat 3(1):1-27.
+import { finiteOk } from "../../lib/finite-result";
+import type { TableData } from "../../store/types";
+
+export interface CalinskiHarabaszInput {
+  groups: number[][];
+}
+
+export interface CalinskiHarabaszResult {
+  k: number;
+  totalN: number;
+  grandMean: number;
+  ssBetween: number;
+  ssWithin: number;
+  chIndex: number;
+  etaSquared: number;
+  band: string;
+  tableData: TableData;
+}
+
+export type CalinskiHarabaszOutput =
+  | ({ ok: true } & CalinskiHarabaszResult)
+  | { ok: false; error: string };
+
+export function parseCalinskiGroupsText(text: string): { ok: true; groups: number[][] } | { ok: false; error: string } {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 2) return { ok: false, error: "Provide at least 2 cluster rows (one cluster of numbers per line)." };
+  const groups: number[][] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const tokens = lines[i].split(/[\s,;\t]+/).filter(Boolean);
+    if (tokens.length < 1) return { ok: false, error: `Cluster row ${i + 1} is empty.` };
+    const vals: number[] = [];
+    for (const tok of tokens) {
+      const v = Number(tok);
+      if (!Number.isFinite(v)) return { ok: false, error: `Cluster row ${i + 1} has non-finite value '${tok}'.` };
+      vals.push(v);
+    }
+    groups.push(vals);
+  }
+  return { ok: true, groups };
+}
+
+export function computeCalinskiHarabasz(input: CalinskiHarabaszInput): CalinskiHarabaszOutput {
+  const { groups } = input;
+  if (!Array.isArray(groups) || groups.length < 2) {
+    return { ok: false, error: "groups must contain at least 2 clusters." };
+  }
+  const k = groups.length;
+  let totalN = 0;
+  let firstVal: number | null = null;
+  for (let g = 0; g < k; g++) {
+    const arr = groups[g];
+    if (!Array.isArray(arr) || arr.length < 1) {
+      return { ok: false, error: `Cluster ${g + 1} must have at least 1 finite observation.` };
+    }
+    for (let i = 0; i < arr.length; i++) {
+      if (!Number.isFinite(arr[i])) return { ok: false, error: "All cluster values must be finite numbers." };
+      if (firstVal === null) firstVal = arr[i];
+      totalN++;
+    }
+  }
+  if (totalN <= k) {
+    return { ok: false, error: "Total observations N must exceed the number of clusters k (N > k)." };
+  }
+  const anchor = firstVal as number;
+
+  // Shift-and-scale for overflow/cancellation safety
+  let maxShift = 0;
+  for (let g = 0; g < k; g++) {
+    for (let i = 0; i < groups[g].length; i++) {
+      const d = Math.abs(groups[g][i] - anchor);
+      if (d > maxShift) maxShift = d;
+    }
+  }
+  if (maxShift === 0) {
+    return { ok: false, error: "All observations are identical (within-cluster scatter SSW = 0)." };
+  }
+
+  let sumAllS = 0;
+  const meanS = new Array<number>(k).fill(0);
+  for (let g = 0; g < k; g++) {
+    let gs = 0;
+    for (let i = 0; i < groups[g].length; i++) {
+      const s = (groups[g][i] - anchor) / maxShift;
+      gs += s;
+      sumAllS += s;
+    }
+    meanS[g] = gs / groups[g].length;
+  }
+  const grandMeanS = sumAllS / totalN;
+  const grandMean = anchor + grandMeanS * maxShift;
+
+  let ssbS = 0;
+  let sswS = 0;
+  for (let g = 0; g < k; g++) {
+    const db = meanS[g] - grandMeanS;
+    ssbS += groups[g].length * db * db;
+    for (let i = 0; i < groups[g].length; i++) {
+      const dw = (groups[g][i] - anchor) / maxShift - meanS[g];
+      sswS += dw * dw;
+    }
+  }
+  if (sswS <= 0) {
+    return { ok: false, error: "Within-cluster sum of squares (SSW) is 0; CH index is undefined when clusters have zero internal variance." };
+  }
+
+  const chIndex = (ssbS / (k - 1)) / (sswS / (totalN - k));
+  const etaSquared = ssbS / (ssbS + sswS);
+  // Raw unscaled SSB/SSW when representable without overflow
+  const scale2 = maxShift * maxShift;
+  const ssBetween = Number.isFinite(ssbS * scale2) ? ssbS * scale2 : ssbS;
+  const ssWithin = Number.isFinite(sswS * scale2) ? sswS * scale2 : sswS;
+
+  const band = chIndex >= 50
+    ? "Very sharp cluster separation (CH >= 50)"
+    : chIndex >= 10
+      ? "Clear cluster separation (10 <= CH < 50)"
+      : "Weak or overlapping clusters (CH < 10)";
+
+  return finiteOk({
+    ok: true,
+    k,
+    totalN,
+    grandMean,
+    ssBetween,
+    ssWithin,
+    chIndex,
+    etaSquared,
+    band,
+    tableData: {
+      columns: ["Calinski-Harabasz Metric", "Value", "Notes"],
+      rows: [
+        ["Clusters (k) / Observations (N)", `${String(k)} / ${String(totalN)}`, `df1 = ${String(k - 1)}, df2 = ${String(totalN - k)}`],
+        ["Calinski-Harabasz index (CH)", chIndex.toFixed(4), band],
+        ["Between-cluster SS (SSB)", ssBetween.toPrecision(6), "Higher SSB indicates wider centroid spacing"],
+        ["Within-cluster SS (SSW)", ssWithin.toPrecision(6), "Lower SSW indicates tighter clusters"],
+        ["Explained variance (eta^2)", etaSquared.toFixed(6), "SSB / (SSB + SSW)"],
+      ],
+    },
+  });
+}
