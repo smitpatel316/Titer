@@ -8498,6 +8498,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Secnidazole single-dose 2 g granule dosing, 96h lactation/ethanol window gate, and Cockayne/candidiasis/warfarin safety gate.",
     keywords: ["secnidazole", "nitroimidazole", "vaginosis", "trichomoniasis", "lactation", "cockayne", "pk", "dosing"],
   },
+  {
+    id: "cohen-q-corr-diff",
+    title: "Cohen q Correlation-Difference Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Cohen (1988) q independent correlation-difference effect size, Fisher-z test, and confidence interval.",
+    keywords: ["cohen", "cohen-q", "correlation", "difference", "fisher-z", "effect-size", "independent"],
+  },
+  {
+    id: "meng-dep-corr",
+    title: "Meng-Rosenthal-Rubin Dependent-r Test",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Meng, Rosenthal & Rubin (1992) overlapping dependent correlations Z-test and CI with positive-definite matrix check.",
+    keywords: ["meng", "rosenthal", "rubin", "dependent", "overlapping", "correlation", "z-test"],
+  },
+  {
+    id: "ttiss-offtarget-qc",
+    title: "TTISS Multiplex Off-Target Assay QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "TTISS multiplexed sgRNA pool planner, per-guide specificity index QC, and multiplex library balance QC.",
+    keywords: ["ttiss", "multiplex", "sgrna", "dsodn", "off-target", "crispr", "specificity", "qc"],
+  },
+  {
+    id: "pyrantel-pk-dosing",
+    title: "Pyrantel Pamoate Anthelmintic PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Pyrantel pamoate base-equivalent dosing (11 mg/kg capped at 1 g), piperazine antagonism gate, and household repeat/age gate.",
+    keywords: ["pyrantel", "pamoate", "anthelmintic", "enterobiasis", "hookworm", "ascariasis", "piperazine", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

@@ -930,6 +930,10 @@ import { LindellRwgStarPanel } from "./lindell-rwg-star-panel";
 import { FinnRAgreementPanel } from "./finn-r-agreement-panel";
 import { OneSeqOfftargetQcDialog } from "./one-seq-offtarget-qc-dialog";
 import { SecnidazolePkDosingDialog } from "./secnidazole-pk-dosing-dialog";
+import { CohenQCorrDiffPanel } from "./cohen-q-corr-diff-panel";
+import { MengDepCorrPanel } from "./meng-dep-corr-panel";
+import { TtissOfftargetQcDialog } from "./ttiss-offtarget-qc-dialog";
+import { PyrantelPkDosingDialog } from "./pyrantel-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1890,6 +1894,10 @@ export function LabWorkbenchDialog({
         return <LindellRwgStarPanel onCreateTable={createTable("Lindell r*_WG(J)")} />;
       case "finn-r-agreement":
         return <FinnRAgreementPanel onCreateTable={createTable("Finn r_F Agreement")} />;
+      case "cohen-q-corr-diff":
+        return <CohenQCorrDiffPanel onCreateTable={createTable("Cohen q Correlation Diff")} />;
+      case "meng-dep-corr":
+        return <MengDepCorrPanel onCreateTable={createTable("Meng Dependent Correlations")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -5080,6 +5088,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "secnidazole-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Secnidazole PK")}
+      />
+      <TtissOfftargetQcDialog
+        open={openDialogId === "ttiss-offtarget-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("TTISS QC")}
+      />
+      <PyrantelPkDosingDialog
+        open={openDialogId === "pyrantel-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Pyrantel PK")}
       />
     </>
   );
