@@ -898,6 +898,10 @@ import { FlanaganRulonRelPanel } from "./flanagan-rulon-rel-panel";
 import { KristofThreePartRelPanel } from "./kristof-three-part-rel-panel";
 import { BreakSeqDsbQcDialog } from "./break-seq-dsb-qc-dialog";
 import { MiltefosinePkDosingDialog } from "./miltefosine-pk-dosing-dialog";
+import { LivingstonK2RelPanel } from "./livingston-k2-rel-panel";
+import { HolstiCoderAgreePanel } from "./holsti-coder-agree-panel";
+import { GotisOfftargetQcDialog } from "./gotis-offtarget-qc-dialog";
+import { BenznidazolePkDosingDialog } from "./benznidazole-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1826,6 +1830,10 @@ export function LabWorkbenchDialog({
         return <FlanaganRulonRelPanel onCreateTable={createTable("Flanagan-Rulon")} />;
       case "kristof-three-part-rel":
         return <KristofThreePartRelPanel onCreateTable={createTable("Kristof 3-Part")} />;
+      case "livingston-k2-rel":
+        return <LivingstonK2RelPanel onCreateTable={createTable("Livingston k^2")} />;
+      case "holsti-coder-agree":
+        return <HolstiCoderAgreePanel onCreateTable={createTable("Holsti CR")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -4936,6 +4944,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "miltefosine-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Miltefosine PK")}
+      />
+      <GotisOfftargetQcDialog
+        open={openDialogId === "gotis-offtarget-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("GOTI QC")}
+      />
+      <BenznidazolePkDosingDialog
+        open={openDialogId === "benznidazole-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Benznidazole PK")}
       />
     </>
   );

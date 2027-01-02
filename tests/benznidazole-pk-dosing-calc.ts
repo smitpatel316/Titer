@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { computeBnzEtohGate, computeBnzToxGate, computeBnzWtDose } from "../src/lib/benznidazole-pk-dosing-calc";
+const w = computeBnzWtDose({ weightKg: 60, mgPerKgDay: 5 });
+assert.equal(w.ok, true); assert.equal(w.dailyMg, 300); assert.equal(w.capHit, false);
+const wCap = computeBnzWtDose({ weightKg: 90, mgPerKgDay: 7 });
+assert.equal(wCap.ok, true); assert.equal(wCap.dailyMg, 400); assert.equal(wCap.capHit, true);
+const t = computeBnzToxGate({ toxGrade: "none" });
+assert.equal(t.ok, true); assert.ok(t.status.startsWith("CONTINUE"));
+assert.equal(computeBnzToxGate({ toxGrade: "bad" }).ok, false);
+const e = computeBnzEtohGate({ alcoholOrDisulfiram: "no" });
+assert.equal(e.ok, true); assert.ok(e.status.startsWith("CLEAR"));
+assert.equal(computeBnzEtohGate({ alcoholOrDisulfiram: "bad" }).ok, false);
+console.log("ok   benznidazole-pk-dosing-calc tests passed");
