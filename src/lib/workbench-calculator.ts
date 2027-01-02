@@ -1067,6 +1067,10 @@ import { computeRajuBeta } from "../stats/column/raju-beta-rel";
 import { computePerreaultLeigh } from "../stats/column/perreault-leigh-ir";
 import { computeUdiTn5Mix, computeUdiSvQc, computeUdiUmiQc } from "./uditas-edit-qc-calc";
 import { computeNfxWtDose, computeNfxNeuroGate, computeNfxContraGate } from "./nifurtimox-pk-dosing-calc";
+import { computeMosierComposite } from "../stats/column/mosier-composite-rel";
+import { computeSwaminathanK } from "../stats/column/swaminathan-hambleton-k";
+import { computeCstLmpcrMix, computeCstHotQc, computeCstSensQc } from "./cast-seq-offtarget-qc-calc";
+import { computeTcbWtDose, computeTcbQtcGate, computeTcbBiliaryGate } from "./triclabendazole-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3213,6 +3217,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "perreault-leigh-ir": { matches: 36, total: 40, categories: 2 },
   "uditas-edit-qc": { mode: "udi-tn5-mix", nSamples: 4 },
   "nifurtimox-pk-dosing": { mode: "nfx-wt-dose", weightKg: 50 },
+  "mosier-composite-rel": { weights: [1, 1], variances: [4, 4], reliabilities: [0.8, 0.8], compositeVariance: 16 },
+  "swaminathan-hambleton-k": { mm: 70, mn: 5, nm: 5, nn: 20 },
+  "cast-seq-offtarget-qc": { mode: "cst-lmpcr-mix", nSamples: 4 },
+  "triclabendazole-pk-dosing": { mode: "tcb-wt-dose", weightKg: 62.5 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -7010,6 +7018,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "nfx-neuro-gate") return computeNfxNeuroGate(input as never);
         if (mode === "nfx-contra-gate") return computeNfxContraGate(input as never);
         return computeNfxWtDose(input as never);
+      }
+      case "mosier-composite-rel": return computeMosierComposite(input as never);
+      case "swaminathan-hambleton-k": return computeSwaminathanK(input as never);
+      case "cast-seq-offtarget-qc": {
+        const mode = modeOf(input, ["cst-lmpcr-mix", "cst-hot-qc", "cst-sens-qc"], "cst-lmpcr-mix");
+        if (mode === "cst-hot-qc") return computeCstHotQc(input as never);
+        if (mode === "cst-sens-qc") return computeCstSensQc(input as never);
+        return computeCstLmpcrMix(input as never);
+      }
+      case "triclabendazole-pk-dosing": {
+        const mode = modeOf(input, ["tcb-wt-dose", "tcb-qtc-gate", "tcb-biliary-gate"], "tcb-wt-dose");
+        if (mode === "tcb-qtc-gate") return computeTcbQtcGate(input as never);
+        if (mode === "tcb-biliary-gate") return computeTcbBiliaryGate(input as never);
+        return computeTcbWtDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

@@ -8306,6 +8306,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Nifurtimox Chagas disease weight-tiered dosing, CNS/neuropathy gate, and alcohol/porphyria gate.",
     keywords: ["nifurtimox", "chagas", "trypanosoma", "porphyria", "neuropathy", "pk"],
   },
+  {
+    id: "mosier-composite-rel",
+    title: "Mosier Weighted Composite Reliability",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Mosier (1943) reliability of a weighted composite score from component weights, variances, and reliabilities.",
+    keywords: ["mosier", "composite", "weighted", "reliability", "psychometrics"],
+  },
+  {
+    id: "swaminathan-hambleton-k",
+    title: "Swaminathan-Hambleton Mastery Consistency",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Swaminathan, Hambleton & Algina (1974) mastery-classification consistency P_o and kappa k_m.",
+    keywords: ["swaminathan", "hambleton", "mastery", "consistency", "criterion-referenced"],
+  },
+  {
+    id: "cast-seq-offtarget-qc",
+    title: "CAST-Seq Chromosomal Aberration QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "CAST-Seq decoy-oligo LM-PCR mix, translocation hotspot fold QC, and aberration LoD sensitivity QC.",
+    keywords: ["cast-seq", "crispr", "translocation", "lmpcr", "aberration", "qc"],
+  },
+  {
+    id: "triclabendazole-pk-dosing",
+    title: "Triclabendazole PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Triclabendazole fascioliasis weight-based dosing, QTc prolongation gate, and biliary/LFT gate.",
+    keywords: ["triclabendazole", "fascioliasis", "fluke", "qtc", "biliary", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
