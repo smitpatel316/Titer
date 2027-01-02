@@ -61,7 +61,7 @@ for (const id of NEW_TOOLS) {
   assert.ok(inputs > 0 && labels >= inputs && aria >= inputs, `${id} every input visibly labeled (${labels}/${inputs})`);
 }
 const whatsNew = readFileSync("src/lib/whats-new.ts", "utf8");
-for (const claim of ["grows to 716 tools", "grows to 788 tools", "grows to 824 tools", "stays at 824 tools", "grows to 840 tools", "grows to 856 tools", "grows to 872 tools", "grows to 888 tools", "grows to 904 tools", "grows to 920 tools", "grows to 936 tools", "grows to 952 tools", "grows to 968 tools"])
+for (const claim of ["grows to 716 tools", "grows to 788 tools", "grows to 824 tools", "stays at 824 tools", "grows to 840 tools", "grows to 856 tools", "grows to 872 tools", "grows to 888 tools", "grows to 904 tools", "grows to 920 tools", "grows to 936 tools", "grows to 952 tools", "grows to 968 tools", "grows to 984 tools"])
   assert.ok(whatsNew.includes(claim), `whats-new history claim missing: ${claim}`);
 assert.ok(whatsNew.includes('version: "2.53.0"'), "whats-new 2.53.0 entry ships the 888 claim");
 assert.ok(whatsNew.includes('version: "2.54.0"'), "whats-new 2.54.0 entry ships the 904 claim");
@@ -69,4 +69,5 @@ assert.ok(whatsNew.includes('version: "2.55.0"'), "whats-new 2.55.0 entry ships 
 assert.ok(whatsNew.includes('version: "2.56.0"'), "whats-new 2.56.0 entry ships the 936 claim");
 assert.ok(whatsNew.includes('version: "2.57.0"'), "whats-new 2.57.0 entry ships the 952 claim");
 assert.ok(whatsNew.includes('version: "2.58.0"'), "whats-new 2.58.0 entry ships the 968 claim");
+assert.ok(whatsNew.includes('version: "2.59.0"'), "whats-new 2.59.0 entry ships the 984 claim");
 console.log("ok   batch222 wiring tests passed (984 tools, adds 16)");

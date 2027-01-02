@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.59.0",
+    title: "Titer 2.59.0 \u2014 Scientific Workbench grows to 984 tools (Batch 227)",
+    items: [
+      "The Scientific Workbench hub of 984 tools adds 16 new calculators in Batch 227 \u2014 primer mass per reaction, centrifuge tube count, sequencing total bases, buffer salt mass, infusion duration, tablet total strength, dose interval count, bioavailability absorbed dose, lean mass from fat, step total distance, sleep total minutes, fluid intake per kg, variance from standard deviation, range from extremes, standard error from SD, and z score value \u2014 each with two modes, visible labels on every input, and finite/range guards, runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 208 audit fixes ride along: zero is accepted where the result is defined as zero (antibody concentration, daily calorie deficit, media per flask, DNA loading volume, enzyme volume, minutes per session, dose, volume per bag, and run in rise mode) while division directions still reject zero denominators and nonnumeric zero-like inputs still reject; medication course days accepts fractional tablets per day such as half-tablet dosing, with labels updated to match; and exact integer results above six significant figures display exactly instead of rounding at six significant figures.",
+    ],
+  },
+  {
     version: "2.58.0",
     title: "Titer 2.58.0 \u2014 Scientific Workbench grows to 968 tools (Batch 226)",
     items: [
