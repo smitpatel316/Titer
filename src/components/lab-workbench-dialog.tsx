@@ -934,6 +934,10 @@ import { CohenQCorrDiffPanel } from "./cohen-q-corr-diff-panel";
 import { MengDepCorrPanel } from "./meng-dep-corr-panel";
 import { TtissOfftargetQcDialog } from "./ttiss-offtarget-qc-dialog";
 import { PyrantelPkDosingDialog } from "./pyrantel-pk-dosing-dialog";
+import { ZouCorrDiffCiPanel } from "./zou-corr-diff-ci-panel";
+import { BrennanPhiDependabilityPanel } from "./brennan-phi-dependability-panel";
+import { RhampseqEditQcDialog } from "./rhampseq-edit-qc-dialog";
+import { EflornithinePkDosingDialog } from "./eflornithine-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1898,6 +1902,10 @@ export function LabWorkbenchDialog({
         return <CohenQCorrDiffPanel onCreateTable={createTable("Cohen q Correlation Diff")} />;
       case "meng-dep-corr":
         return <MengDepCorrPanel onCreateTable={createTable("Meng Dependent Correlations")} />;
+      case "zou-corr-diff-ci":
+        return <ZouCorrDiffCiPanel onCreateTable={createTable("Zou Correlation-Diff CI")} />;
+      case "brennan-phi-dependability":
+        return <BrennanPhiDependabilityPanel onCreateTable={createTable("Brennan Phi Dependability")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -5098,6 +5106,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pyrantel-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Pyrantel PK")}
+      />
+      <RhampseqEditQcDialog
+        open={openDialogId === "rhampseq-edit-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("rhAmpSeq QC")}
+      />
+      <EflornithinePkDosingDialog
+        open={openDialogId === "eflornithine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Eflornithine PK")}
       />
     </>
   );
