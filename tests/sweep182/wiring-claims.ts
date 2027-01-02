@@ -39,16 +39,16 @@ const NEW_TOOLS = [
   ["itc-thermodynamics", "dialog", "Molecular & Wet Lab"],
 ] as const;
 
-check("12 suites #799-#810 are registered, hub-dispatched and MCP-adapted (1052 total)", () => {
-  assert.equal(WORKBENCH_TOOLS.length, 1052);
+check("12 suites #799-#810 are registered, hub-dispatched and MCP-adapted (1056 total)", () => {
+  assert.equal(WORKBENCH_TOOLS.length, 1056);
   const byCategory = new Map<string, number>();
   for (const tool of WORKBENCH_TOOLS) {
     byCategory.set(tool.category, (byCategory.get(tool.category) ?? 0) + 1);
   }
-  assert.equal(byCategory.get("Pharmacology & Assays"), 229);
-  assert.equal(byCategory.get("Molecular & Wet Lab"), 277);
-  assert.equal(byCategory.get("Clinical & Method Comparison"), 184);
-  assert.equal(byCategory.get("Statistics & Power"), 306);
+  assert.equal(byCategory.get("Pharmacology & Assays"), 230);
+  assert.equal(byCategory.get("Molecular & Wet Lab"), 278);
+  assert.equal(byCategory.get("Clinical & Method Comparison"), 185);
+  assert.equal(byCategory.get("Statistics & Power"), 307);
   assert.equal(byCategory.get("Publishing & QC"), 56);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const calc = src("src/lib/workbench-calculator.ts");
@@ -80,7 +80,7 @@ check("every npm-test-chained test:* script has a scoped-gate leg", () => {
   // Sweep 182: the 12 new scripts were chained in package.json but
   // were the only chained scripts with no scoped-gate leg; no pin
   // covered chained-script -> leg completeness (gate-surface only
-  // inventories files, seq-569 only pins directory scripts).
+  // inventories files, seq-571 only pins directory scripts).
   const pkg = JSON.parse(src("package.json")) as {
     scripts: Record<string, string>;
   };

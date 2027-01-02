@@ -8466,6 +8466,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Mebendazole indication dosing, high-fat bioavailability & metronidazole SJS/TEN gate, and high-dose hepatic/neutropenia gate.",
     keywords: ["mebendazole", "anthelmintic", "echinococcosis", "enterobiasis", "trichuriasis", "metronidazole", "sjs", "pk"],
   },
+  {
+    id: "lindell-rwg-star",
+    title: "Lindell Unbiased r*_WG(J) Agreement",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Lindell, Brandt & Whitney (1999) unbiased multi-item interrater agreement r*_WG(J) with maximum-dissensus lower bound.",
+    keywords: ["lindell", "brandt", "whitney", "rwg-star", "interrater", "agreement", "unbiased", "dissensus"],
+  },
+  {
+    id: "finn-r-agreement",
+    title: "Finn r_F Restricted-Variance Agreement",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Finn (1970) r_F interrater reliability for restricted-variance ratings alongside one-way ICC(1,1).",
+    keywords: ["finn", "rf", "interrater", "restricted-variance", "agreement", "icc", "likert"],
+  },
+  {
+    id: "one-seq-offtarget-qc",
+    title: "ONE-seq Synthetic Library Off-Target QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "ONE-seq synthetic oligo-library cleavage mix planner, ONE-score off-target enrichment QC, and barcode uniformity QC.",
+    keywords: ["one-seq", "oligo-library", "one-score", "off-target", "crispr", "cleavage", "qc"],
+  },
+  {
+    id: "secnidazole-pk-dosing",
+    title: "Secnidazole Single-Dose PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Secnidazole single-dose 2 g granule dosing, 96h lactation/ethanol window gate, and Cockayne/candidiasis/warfarin safety gate.",
+    keywords: ["secnidazole", "nitroimidazole", "vaginosis", "trichomoniasis", "lactation", "cockayne", "pk", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(
