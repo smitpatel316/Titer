@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeParAmtMix, computeParChimQc, computeParGelQc } from "../src/lib/paris-duplex-qc-calc";
+const m = computeParAmtMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 880) < 1e-9);
+const g = computeParGelQc({ recoveredNg: 5, inputNg: 100 });
+assert.equal(g.ok, true); assert.ok(g.status.startsWith("PASS"));
+const c = computeParChimQc({ gappedPct: 4.5 });
+assert.equal(c.ok, true); assert.ok(c.status.startsWith("PASS"));
+assert.equal(computeParChimQc({ gappedPct: 150 }).ok, false);
+console.log("ok   paris-duplex-qc-calc tests passed");

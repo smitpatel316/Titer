@@ -7826,6 +7826,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Cefoxitin NTM 200 mg/kg/day (cap 12 g) dosing, CrCl renal interval gate, and CBC/LFT gate.",
     keywords: ["cefoxitin", "cephamycin", "ntm", "abscessus", "renal", "anc", "pk"],
   },
+  {
+    id: "fossum-assoc-index",
+    title: "Fossum Association Index",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Fossum (1966) binary association N*(a - 0.5)^2/((a+b)(a+c)) from 2x2 counts.",
+    keywords: ["fossum", "association", "binary", "contingency", "2x2"],
+  },
+  {
+    id: "digby-tet-assoc",
+    title: "Digby Tetrachoric Approximation",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Digby (1983) tetrachoric correlation H = ((ad)^(3/4)-(bc)^(3/4))/((ad)^(3/4)+(bc)^(3/4)).",
+    keywords: ["digby", "tetrachoric", "association", "agreement", "2x2"],
+  },
+  {
+    id: "paris-duplex-qc",
+    title: "PARIS RNA Duplex QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "PARIS AMT psoralen crosslinking mix, 2D-gel recovery %, and gapped chimeric read % QC.",
+    keywords: ["paris", "psoralen", "amt", "rna-duplex", "crosslinking", "qc"],
+  },
+  {
+    id: "ceftaroline-pk-dosing",
+    title: "Ceftaroline PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Ceftaroline 600 mg q12h/q8h dosing, CrCl renal adjustment gate, and neutropenia/Coombs gate.",
+    keywords: ["ceftaroline", "cephalosporin", "mrsa", "renal", "neutropenia", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

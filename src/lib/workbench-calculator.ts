@@ -1007,6 +1007,10 @@ import { computeFaithBinary } from "../stats/column/faith-binary-sim";
 import { computeDennisAssoc } from "../stats/column/dennis-assoc-index";
 import { computeDmsProbeMix, computeDmsAcQc, computeDmsGuQc } from "./dms-mapseq-qc-calc";
 import { computeCfxNtmDose, computeCfxRenalGate, computeCfxSafetyGate } from "./cefoxitin-ntm-pk-dosing-calc";
+import { computeFossumAssoc } from "../stats/column/fossum-assoc-index";
+import { computeDigbyTet } from "../stats/column/digby-tet-assoc";
+import { computeParAmtMix, computeParGelQc, computeParChimQc } from "./paris-duplex-qc-calc";
+import { computeCptIndDose, computeCptRenalGate, computeCptSafetyGate } from "./ceftaroline-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3093,6 +3097,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "dennis-assoc-index": { a: 12, b: 4, c: 4, d: 16 },
   "dms-mapseq-qc": { mode: "dms-probe-mix", nSamples: 4 },
   "cefoxitin-ntm-pk-dosing": { mode: "cfx-ntm-dose", weightKg: 60 },
+  "fossum-assoc-index": { a: 8, b: 2, c: 2, d: 8 },
+  "digby-tet-assoc": { a: 16, b: 1, c: 1, d: 16 },
+  "paris-duplex-qc": { mode: "par-amt-mix", nSamples: 4 },
+  "ceftaroline-pk-dosing": { mode: "cpt-ind-dose", indication: "absssi_cap" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6680,6 +6688,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "cfx-renal-gate") return computeCfxRenalGate(input as never);
         if (mode === "cfx-safety-gate") return computeCfxSafetyGate(input as never);
         return computeCfxNtmDose(input as never);
+      }
+      case "fossum-assoc-index": return computeFossumAssoc(input as never);
+      case "digby-tet-assoc": return computeDigbyTet(input as never);
+      case "paris-duplex-qc": {
+        const mode = modeOf(input, ["par-amt-mix", "par-gel-qc", "par-chim-qc"], "par-amt-mix");
+        if (mode === "par-gel-qc") return computeParGelQc(input as never);
+        if (mode === "par-chim-qc") return computeParChimQc(input as never);
+        return computeParAmtMix(input as never);
+      }
+      case "ceftaroline-pk-dosing": {
+        const mode = modeOf(input, ["cpt-ind-dose", "cpt-renal-gate", "cpt-safety-gate"], "cpt-ind-dose");
+        if (mode === "cpt-renal-gate") return computeCptRenalGate(input as never);
+        if (mode === "cpt-safety-gate") return computeCptSafetyGate(input as never);
+        return computeCptIndDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
