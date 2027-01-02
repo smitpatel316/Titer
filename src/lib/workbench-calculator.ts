@@ -1003,6 +1003,22 @@ import { computeMftMean, computeMftTotal } from "./mean-from-total-check-calc";
 import { computeCiwWidth, computeCiwUpper } from "./confidence-interval-width-check-calc";
 import { computeRvcResidual, computeRvcObserved } from "./residual-value-check-calc";
 import { computeSrrSlope, computeSrrRise } from "./slope-rise-run-check-calc";
+import { computePmrMass, computePmrConcentration } from "./primer-mass-per-reaction-check-calc";
+import { computeCtcCount, computeCtcTotal } from "./centrifuge-tube-count-check-calc";
+import { computeStbTotal, computeStbCount } from "./sequencing-total-bases-check-calc";
+import { computeBsmMass, computeBsmVolume } from "./buffer-salt-mass-check-calc";
+import { computeIduDuration, computeIduTotal } from "./infusion-duration-check-calc";
+import { computeTtsTotal, computeTtsCount } from "./tablet-total-strength-check-calc";
+import { computeDicCount, computeDicCourse } from "./dose-interval-count-check-calc";
+import { computeBioAbsorbed, computeBioPercent } from "./bioavailability-absorbed-dose-check-calc";
+import { computeLmfLean, computeLmfFat } from "./lean-mass-from-fat-check-calc";
+import { computeStpDistance, computeStpCount } from "./step-total-distance-check-calc";
+import { computeStmTotal, computeStmNights } from "./sleep-total-minutes-check-calc";
+import { computeFipPerKg, computeFipTotal } from "./fluid-intake-per-kg-check-calc";
+import { computeVsdVariance, computeVsdSd } from "./variance-from-standard-deviation-check-calc";
+import { computeRfeRange, computeRfeMaximum } from "./range-from-extremes-check-calc";
+import { computeSesSe, computeSesSd } from "./standard-error-from-sd-check-calc";
+import { computeZsvZ, computeZsvValue } from "./z-score-value-check-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3085,6 +3101,22 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "confidence-interval-width-check": { mode: "ciw-width", upperBound: 12, lowerBound: 7 },
   "residual-value-check": { mode: "rvc-residual", observedValue: 12, predictedValue: 10 },
   "slope-rise-run-check": { mode: "srr-slope", riseValue: 6, runValue: 3 },
+  "primer-mass-per-reaction-check": { mode: "pmr-mass", primerConcentrationNgPerUl: 10, primerVolumeUl: 2 },
+  "centrifuge-tube-count-check": { mode: "ctc-count", totalSampleMl: 300, volumePerTubeMl: 50 },
+  "sequencing-total-bases-check": { mode: "stb-total", readCount: 1000000, readLengthBp: 150 },
+  "buffer-salt-mass-check": { mode: "bsm-mass", saltConcentrationMgPerMl: 50, bufferVolumeMl: 100 },
+  "infusion-duration-check": { mode: "idu-duration", totalInfusionMl: 1000, infusionRateMlPerHour: 125 },
+  "tablet-total-strength-check": { mode: "tts-total", tabletCount: 30, strengthPerTabletMg: 500 },
+  "dose-interval-count-check": { mode: "dic-count", courseDurationHours: 72, doseIntervalHours: 8 },
+  "bioavailability-absorbed-dose-check": { mode: "bav-absorbed", administeredDoseMg: 200, bioavailabilityPercent: 75 },
+  "lean-mass-from-fat-check": { mode: "lmf-lean", bodyWeightKg: 70, bodyFatMassKg: 14 },
+  "step-total-distance-check": { mode: "stp-distance", stepCount: 10000, strideLengthM: 0.75 },
+  "sleep-total-minutes-check": { mode: "stm-total", nightCount: 7, minutesPerNight: 480 },
+  "fluid-intake-per-kg-check": { mode: "fip-per-kg", totalFluidMl: 2100, bodyWeightKg: 70 },
+  "variance-from-standard-deviation-check": { mode: "vsd-variance", standardDeviation: 4 },
+  "range-from-extremes-check": { mode: "rfe-range", maximumValue: 20, minimumValue: 5 },
+  "standard-error-from-sd-check": { mode: "ses-se", standardDeviation: 12, sampleCount: 36 },
+  "z-score-value-check": { mode: "zsv-z", observedValue: 85, meanValue: 70, standardDeviation: 10 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6658,6 +6690,86 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         const mode = modeOf(input, ["srr-slope", "srr-rise"], "srr-slope");
         if (mode === "srr-rise") return computeSrrRise(input as never);
         return computeSrrSlope(input as never);
+      }
+      case "primer-mass-per-reaction-check": {
+        const mode = modeOf(input, ["pmr-mass", "pmr-concentration"], "pmr-mass");
+        if (mode === "pmr-concentration") return computePmrConcentration(input as never);
+        return computePmrMass(input as never);
+      }
+      case "centrifuge-tube-count-check": {
+        const mode = modeOf(input, ["ctc-count", "ctc-total"], "ctc-count");
+        if (mode === "ctc-total") return computeCtcTotal(input as never);
+        return computeCtcCount(input as never);
+      }
+      case "sequencing-total-bases-check": {
+        const mode = modeOf(input, ["stb-total", "stb-count"], "stb-total");
+        if (mode === "stb-count") return computeStbCount(input as never);
+        return computeStbTotal(input as never);
+      }
+      case "buffer-salt-mass-check": {
+        const mode = modeOf(input, ["bsm-mass", "bsm-volume"], "bsm-mass");
+        if (mode === "bsm-volume") return computeBsmVolume(input as never);
+        return computeBsmMass(input as never);
+      }
+      case "infusion-duration-check": {
+        const mode = modeOf(input, ["idu-duration", "idu-total"], "idu-duration");
+        if (mode === "idu-total") return computeIduTotal(input as never);
+        return computeIduDuration(input as never);
+      }
+      case "tablet-total-strength-check": {
+        const mode = modeOf(input, ["tts-total", "tts-count"], "tts-total");
+        if (mode === "tts-count") return computeTtsCount(input as never);
+        return computeTtsTotal(input as never);
+      }
+      case "dose-interval-count-check": {
+        const mode = modeOf(input, ["dic-count", "dic-course"], "dic-count");
+        if (mode === "dic-course") return computeDicCourse(input as never);
+        return computeDicCount(input as never);
+      }
+      case "bioavailability-absorbed-dose-check": {
+        const mode = modeOf(input, ["bav-absorbed", "bav-percent"], "bav-absorbed");
+        if (mode === "bav-percent") return computeBioPercent(input as never);
+        return computeBioAbsorbed(input as never);
+      }
+      case "lean-mass-from-fat-check": {
+        const mode = modeOf(input, ["lmf-lean", "lmf-fat"], "lmf-lean");
+        if (mode === "lmf-fat") return computeLmfFat(input as never);
+        return computeLmfLean(input as never);
+      }
+      case "step-total-distance-check": {
+        const mode = modeOf(input, ["stp-distance", "stp-count"], "stp-distance");
+        if (mode === "stp-count") return computeStpCount(input as never);
+        return computeStpDistance(input as never);
+      }
+      case "sleep-total-minutes-check": {
+        const mode = modeOf(input, ["stm-total", "stm-nights"], "stm-total");
+        if (mode === "stm-nights") return computeStmNights(input as never);
+        return computeStmTotal(input as never);
+      }
+      case "fluid-intake-per-kg-check": {
+        const mode = modeOf(input, ["fip-per-kg", "fip-total"], "fip-per-kg");
+        if (mode === "fip-total") return computeFipTotal(input as never);
+        return computeFipPerKg(input as never);
+      }
+      case "variance-from-standard-deviation-check": {
+        const mode = modeOf(input, ["vsd-variance", "vsd-sd"], "vsd-variance");
+        if (mode === "vsd-sd") return computeVsdSd(input as never);
+        return computeVsdVariance(input as never);
+      }
+      case "range-from-extremes-check": {
+        const mode = modeOf(input, ["rfe-range", "rfe-maximum"], "rfe-range");
+        if (mode === "rfe-maximum") return computeRfeMaximum(input as never);
+        return computeRfeRange(input as never);
+      }
+      case "standard-error-from-sd-check": {
+        const mode = modeOf(input, ["ses-se", "ses-sd"], "ses-se");
+        if (mode === "ses-sd") return computeSesSd(input as never);
+        return computeSesSe(input as never);
+      }
+      case "z-score-value-check": {
+        const mode = modeOf(input, ["zsv-z", "zsv-value"], "zsv-z");
+        if (mode === "zsv-value") return computeZsvValue(input as never);
+        return computeZsvZ(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
