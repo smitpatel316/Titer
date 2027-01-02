@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeBrkDinQc, computeBrkOvlpQc, computeBrkPlugMix } from "../src/lib/break-seq-dsb-qc-calc";
+const m = computeBrkPlugMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 660) < 1e-9);
+const d = computeBrkDinQc({ dinScore: 8.4 });
+assert.equal(d.ok, true); assert.ok(d.status.startsWith("PASS"));
+const o = computeBrkOvlpQc({ overlapPct: 72 });
+assert.equal(o.ok, true); assert.ok(o.status.startsWith("PASS"));
+assert.equal(computeBrkDinQc({ dinScore: 15 }).ok, false);
+console.log("ok   break-seq-dsb-qc-calc tests passed");

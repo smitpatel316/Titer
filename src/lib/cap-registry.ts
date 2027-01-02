@@ -1352,6 +1352,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/joreskog-rho-rel.ts:parseJoreskogLoadingsText": "one pasted panel table/list",
   "src/lib/dsbcapture-seq-qc-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/nitazoxanide-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/flanagan-rulon-rel.ts:parseFlanaganRulonText": "one pasted panel table/list",
+  "src/stats/column/kristof-three-part-rel.ts:parseKristofText": "one pasted panel table/list",
+  "src/lib/break-seq-dsb-qc-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/miltefosine-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

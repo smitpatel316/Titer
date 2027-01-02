@@ -894,6 +894,10 @@ import { PearsonHeronCosPanel } from "./pearson-heron-cos-panel";
 import { JoreskogRhoRelPanel } from "./joreskog-rho-rel-panel";
 import { DsbcaptureSeqQcDialog } from "./dsbcapture-seq-qc-dialog";
 import { NitazoxanidePkDosingDialog } from "./nitazoxanide-pk-dosing-dialog";
+import { FlanaganRulonRelPanel } from "./flanagan-rulon-rel-panel";
+import { KristofThreePartRelPanel } from "./kristof-three-part-rel-panel";
+import { BreakSeqDsbQcDialog } from "./break-seq-dsb-qc-dialog";
+import { MiltefosinePkDosingDialog } from "./miltefosine-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1818,6 +1822,10 @@ export function LabWorkbenchDialog({
         return <PearsonHeronCosPanel onCreateTable={createTable("Pearson-Heron Qcos")} />;
       case "joreskog-rho-rel":
         return <JoreskogRhoRelPanel onCreateTable={createTable("Joreskog Rho")} />;
+      case "flanagan-rulon-rel":
+        return <FlanaganRulonRelPanel onCreateTable={createTable("Flanagan-Rulon")} />;
+      case "kristof-three-part-rel":
+        return <KristofThreePartRelPanel onCreateTable={createTable("Kristof 3-Part")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -4918,6 +4926,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "nitazoxanide-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Nitazoxanide PK")}
+      />
+      <BreakSeqDsbQcDialog
+        open={openDialogId === "break-seq-dsb-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Break-seq QC")}
+      />
+      <MiltefosinePkDosingDialog
+        open={openDialogId === "miltefosine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Miltefosine PK")}
       />
     </>
   );

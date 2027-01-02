@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeMltOrganGate, computeMltPregGate, computeMltWtDose } from "../src/lib/miltefosine-pk-dosing-calc";
+const w = computeMltWtDose({ weightKg: 55 });
+assert.equal(w.ok, true); assert.equal(w.dailyMg, 150);
+const p = computeMltPregGate({ pregStatus: "negative_contraception" });
+assert.equal(p.ok, true); assert.ok(p.status.startsWith("ELIGIBLE"));
+assert.equal(computeMltPregGate({ pregStatus: "bad" }).ok, false);
+const o = computeMltOrganGate({ altUlnRatio: 1.1, scrRatio: 1.0 });
+assert.equal(o.ok, true); assert.ok(o.status.startsWith("CONTINUE"));
+assert.equal(computeMltOrganGate({ altUlnRatio: 90, scrRatio: 1.0 }).ok, false);
+console.log("ok   miltefosine-pk-dosing-calc tests passed");
