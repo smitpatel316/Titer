@@ -1055,6 +1055,10 @@ import { computePearsonHeronCos } from "../stats/column/pearson-heron-cos";
 import { computeJoreskogRho } from "../stats/column/joreskog-rho-rel";
 import { computeDscTailMix, computeDscCapQc, computeDscPrecQc } from "./dsbcapture-seq-qc-calc";
 import { computeNtzAgeDose, computeNtzFoodQc, computeNtzDdiGate } from "./nitazoxanide-pk-dosing-calc";
+import { computeFlanaganRulon } from "../stats/column/flanagan-rulon-rel";
+import { computeKristofThreePart } from "../stats/column/kristof-three-part-rel";
+import { computeBrkPlugMix, computeBrkDinQc, computeBrkOvlpQc } from "./break-seq-dsb-qc-calc";
+import { computeMltWtDose, computeMltPregGate, computeMltOrganGate } from "./miltefosine-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3189,6 +3193,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "joreskog-rho-rel": { loadings: [0.8, 0.8, 0.8, 0.8] },
   "dsbcapture-seq-qc": { mode: "dsc-tail-mix", nSamples: 4 },
   "nitazoxanide-pk-dosing": { mode: "ntz-age-dose", ageYears: 30 },
+  "flanagan-rulon-rel": { varDiff: 4, varTotal: 25 },
+  "kristof-three-part-rel": { c12: 4, c13: 4, c23: 4, varTotal: 45 },
+  "break-seq-dsb-qc": { mode: "brk-plug-mix", nSamples: 4 },
+  "miltefosine-pk-dosing": { mode: "mlt-wt-dose", weightKg: 55 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6944,6 +6952,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "ntz-food-qc") return computeNtzFoodQc(input as never);
         if (mode === "ntz-ddi-gate") return computeNtzDdiGate(input as never);
         return computeNtzAgeDose(input as never);
+      }
+      case "flanagan-rulon-rel": return computeFlanaganRulon(input as never);
+      case "kristof-three-part-rel": return computeKristofThreePart(input as never);
+      case "break-seq-dsb-qc": {
+        const mode = modeOf(input, ["brk-plug-mix", "brk-din-qc", "brk-ovlp-qc"], "brk-plug-mix");
+        if (mode === "brk-din-qc") return computeBrkDinQc(input as never);
+        if (mode === "brk-ovlp-qc") return computeBrkOvlpQc(input as never);
+        return computeBrkPlugMix(input as never);
+      }
+      case "miltefosine-pk-dosing": {
+        const mode = modeOf(input, ["mlt-wt-dose", "mlt-preg-gate", "mlt-organ-gate"], "mlt-wt-dose");
+        if (mode === "mlt-preg-gate") return computeMltPregGate(input as never);
+        if (mode === "mlt-organ-gate") return computeMltOrganGate(input as never);
+        return computeMltWtDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

@@ -8210,6 +8210,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Nitazoxanide age-tiered antiprotozoal dosing, food co-administration check, and protein-binding DDI gate.",
     keywords: ["nitazoxanide", "tizoxanide", "cryptosporidium", "giardia", "warfarin", "pk"],
   },
+  {
+    id: "flanagan-rulon-rel",
+    title: "Flanagan-Rulon Split-Half Reliability",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Flanagan (1937) / Rulon (1939) split-half reliability 1 - Var(D)/Var(T) allowing unequal half variances.",
+    keywords: ["flanagan", "rulon", "split-half", "reliability", "psychometrics"],
+  },
+  {
+    id: "kristof-three-part-rel",
+    title: "Kristof Three-Part Reliability",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Kristof (1974) congeneric three-part reliability from part covariances c12, c13, c23 and Var(T).",
+    keywords: ["kristof", "three-part", "congeneric", "reliability", "psychometrics"],
+  },
+  {
+    id: "break-seq-dsb-qc",
+    title: "Break-seq Agarose-Plug DSB QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Break-seq in-gel DSB end-labeling mix, plug DIN integrity QC, and replicate peak-overlap % QC.",
+    keywords: ["break-seq", "dsb", "agarose-plug", "din", "end-labeling", "qc"],
+  },
+  {
+    id: "miltefosine-pk-dosing",
+    title: "Miltefosine PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Miltefosine leishmaniasis weight-tiered dosing, teratogenicity/contraception gate, and hepatic/renal gate.",
+    keywords: ["miltefosine", "leishmaniasis", "teratogenicity", "contraception", "renal", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
