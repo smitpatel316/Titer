@@ -8818,6 +8818,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Chloroquine base 25 mg/kg 3-day malaria treatment (base/phosphate salt conversion), weekly prophylaxis, and QTc/retinal/resistance gate.",
     keywords: ["chloroquine", "malaria", "vivax", "phosphate-salt", "prophylaxis", "qtc", "retinopathy", "pk", "dosing"],
   },
+  {
+    id: "davies-bouldin-index",
+    title: "Davies-Bouldin Cluster Index (DB)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Davies-Bouldin cluster separation index (DB) with selectable MAD or RMS intra-cluster scatter and worst-pair diagnostics.",
+    keywords: ["davies-bouldin", "cluster-validation", "scatter", "centroid", "clustering", "separation"],
+  },
+  {
+    id: "f-beta-precision-recall",
+    title: "Generalized F_beta Score & Informedness",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Generalized F_beta score, balanced F_1, precision (PPV), recall (TPR), specificity, binary Fowlkes-Mallows, and informedness J.",
+    keywords: ["f-beta", "f1-score", "precision", "recall", "ppv", "sensitivity", "informedness", "confusion-matrix"],
+  },
+  {
+    id: "capture-c-target-qc",
+    title: "Capture-C Targeted 3C Oligo Hyb QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Capture-C biotinylated oligo hybridization mix planner, viewpoint on-target/cis-trans reporter QC, and fold-enrichment/dup QC.",
+    keywords: ["capture-c", "3c", "oligo-capture", "viewpoint", "cis-reporters", "enrichment", "3d-genome", "qc"],
+  },
+  {
+    id: "tafenoquine-pk-dosing",
+    title: "Tafenoquine Malaria PK & G6PD Gate",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Tafenoquine P. vivax single-dose radical cure, Arakoda weekly prophylaxis, and mandatory quantitative G6PD >= 70% safety gate.",
+    keywords: ["tafenoquine", "krintafel", "kozenis", "arakoda", "vivax", "g6pd", "malaria", "pk", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(
