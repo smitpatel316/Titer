@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeCicchettiFeinstein, parseCicchettiText } from "../src/stats/column/cicchetti-feinstein-ppos";
+assert.equal(parseCicchettiText("85 5 5 5").ok, true);
+const r = computeCicchettiFeinstein({ a: 85, b: 5, c: 5, d: 5 });
+assert.equal(r.ok, true);
+assert.ok(Math.abs(r.pPos - 170 / 180) < 1e-12);
+assert.ok(Math.abs(r.pNeg - 0.5) < 1e-12);
+assert.ok(Math.abs(r.prevalenceIndex - 0.8) < 1e-12);
+assert.equal(computeCicchettiFeinstein({ a: 10, b: 0, c: 0, d: 0 }).ok, false);
+console.log("ok   cicchetti-feinstein-ppos tests passed");

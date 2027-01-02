@@ -31,11 +31,11 @@ function check(name: string, fn: () => void) {
 const src = (rel: string) =>
   readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 
-check("registry is 1020 unique tools (968 shipped + Batches 227-236 add 52); What's New 2.59.0 grows to 1020, history stays shipped", () => {
-  assert.equal(WORKBENCH_TOOLS.length, 1020);
-  assert.equal(new Set(WORKBENCH_TOOLS.map((t) => t.id)).size, 1020);
-  assert.ok(WHAT_S_NEW[0].title.includes("grows to 1020 tools"), WHAT_S_NEW[0].title);
-  assert.ok(WHAT_S_NEW[0].items[0].includes("hub of 1020 tools adds 52"));
+check("registry is 1032 unique tools (968 shipped + Batches 227-239 add 64); What's New 2.59.0 grows to 1032, history stays shipped", () => {
+  assert.equal(WORKBENCH_TOOLS.length, 1032);
+  assert.equal(new Set(WORKBENCH_TOOLS.map((t) => t.id)).size, 1032);
+  assert.ok(WHAT_S_NEW[0].title.includes("grows to 1032 tools"), WHAT_S_NEW[0].title);
+  assert.ok(WHAT_S_NEW[0].items[0].includes("hub of 1032 tools adds 64"));
   assert.ok(WHAT_S_NEW[1].title.includes("968 tools"), WHAT_S_NEW[1].title);
 });
 

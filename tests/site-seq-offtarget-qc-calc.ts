@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeSitEnrichQc, computeSitReproQc, computeSitRnpMix } from "../src/lib/site-seq-offtarget-qc-calc";
+const m = computeSitRnpMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 220) < 1e-9);
+const e = computeSitEnrichQc({ enrichFold: 15 });
+assert.equal(e.ok, true); assert.ok(e.status.startsWith("PASS"));
+const r = computeSitReproQc({ reproPct: 86 });
+assert.equal(r.ok, true); assert.ok(r.status.startsWith("PASS"));
+assert.equal(computeSitReproQc({ reproPct: 120 }).ok, false);
+console.log("ok   site-seq-offtarget-qc-calc tests passed");

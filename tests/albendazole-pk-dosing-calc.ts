@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeAlbLabGate, computeAlbMealQc, computeAlbWtDose } from "../src/lib/albendazole-pk-dosing-calc";
+const w = computeAlbWtDose({ weightKg: 65 });
+assert.equal(w.ok, true); assert.equal(w.dailyMg, 800);
+const m = computeAlbMealQc({ mealFatG: 45 });
+assert.equal(m.ok, true); assert.ok(m.status.startsWith("OPTIMAL"));
+const l = computeAlbLabGate({ altUlnRatio: 1.2, ancKUl: 2.8 });
+assert.equal(l.ok, true); assert.ok(l.status.startsWith("CONTINUE"));
+assert.equal(computeAlbLabGate({ altUlnRatio: 90, ancKUl: 2.8 }).ok, false);
+console.log("ok   albendazole-pk-dosing-calc tests passed");
