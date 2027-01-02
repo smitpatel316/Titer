@@ -29,8 +29,18 @@ export function computeKuderRichardson20(input: { itemProbs: number[]; totalVari
   }
   const kItems = itemProbs.length;
   let sumPQ = 0;
+  let sumSqrtPQ = 0;
   for (let i = 0; i < kItems; i++) {
     sumPQ += itemProbs[i] * (1 - itemProbs[i]);
+    sumSqrtPQ += Math.sqrt(itemProbs[i] * (1 - itemProbs[i]));
+  }
+  // Sweep210: total variance cannot exceed (sum sqrt(p_i q_i))^2 (perfect
+  // positive item correlation). Beyond a 1e-9 relative tolerance the inputs
+  // are mutually inconsistent (e.g. p=[0,0] with var=1 gave KR20=2.0);
+  // error loudly instead of reporting an impossible reliability.
+  const maxVar = sumSqrtPQ * sumSqrtPQ;
+  if (totalVariance > maxVar * (1 + 1e-9)) {
+    return { ok: false, error: "Inconsistent inputs: totalVariance exceeds (sum sqrt(p_i*q_i))^2, the maximum possible total variance for these item proportions." };
   }
   const kr20 = (kItems / (kItems - 1)) * (1 - sumPQ / totalVariance);
   return finiteOk({

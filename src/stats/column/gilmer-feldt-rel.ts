@@ -18,7 +18,7 @@ export function parseGilmerMatrixText(raw: string): Result<{ covMatrix: number[]
 }
 
 export function computeGilmerFeldt(input: { covMatrix: number[][] }): Result<{
-  gilmerFeldt: number; kParts: number; varTotal: number; tableData: TableData;
+  gilmerFeldt: number; kParts: number; varTotal: number | null; tableData: TableData;
 }> {
   const m = input?.covMatrix;
   if (!Array.isArray(m) || m.length < 3 || !m.every((row) => Array.isArray(row) && row.length === m.length)) {
@@ -34,19 +34,38 @@ export function computeGilmerFeldt(input: { covMatrix: number[][] }): Result<{
       }
     }
   }
-  const offSums = new Array<number>(k).fill(0);
-  let varTotal = 0;
-  let offTotal = 0;
+  // Sweep210: per-pair Cauchy-Schwarz guard |C_ij| <= sqrt(C_ii*C_jj)
+  // (1e-9 relative tolerance). [[1,10,10],[10,1,10],[10,10,1]] is not a
+  // covariance matrix and previously returned reliability 1.4286.
   for (let i = 0; i < k; i++) {
-    for (let j = 0; j < k; j++) {
-      varTotal += m[i][j];
-      if (i !== j) {
-        offSums[i] += m[i][j];
-        offTotal += m[i][j];
+    for (let j = i + 1; j < k; j++) {
+      const corr = Math.abs(m[i][j]) / Math.sqrt(m[i][i]) / Math.sqrt(m[j][j]);
+      if (corr > 1 + 1e-9) {
+        return { ok: false, error: `Inconsistent covariance matrix: |C_${i + 1}${j + 1}| exceeds sqrt(C_${i + 1}${i + 1} * C_${j + 1}${j + 1}) (Cauchy-Schwarz).` };
       }
     }
   }
-  if (varTotal <= 0) return { ok: false, error: "Total test variance must be > 0." };
+  // Scale by max |entry| so huge covariances do not overflow the sums;
+  // weights and reliability are scale-invariant, varTotal rescales back
+  // (null when the raw total itself exceeds the finite range).
+  let scale = 0;
+  for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) scale = Math.max(scale, Math.abs(m[i][j]));
+  const offSums = new Array<number>(k).fill(0);
+  let varTotalS = 0;
+  let offTotal = 0;
+  for (let i = 0; i < k; i++) {
+    for (let j = 0; j < k; j++) {
+      const v = m[i][j] / scale;
+      varTotalS += v;
+      if (i !== j) {
+        offSums[i] += v;
+        offTotal += v;
+      }
+    }
+  }
+  if (varTotalS <= 0) return { ok: false, error: "Total test variance must be > 0." };
+  const varTotalRaw = varTotalS * scale;
+  const varTotal = Number.isFinite(varTotalRaw) ? varTotalRaw : null;
   let ref = 0;
   for (let i = 1; i < k; i++) {
     if (offSums[i] > offSums[ref]) ref = i;
@@ -66,7 +85,10 @@ export function computeGilmerFeldt(input: { covMatrix: number[][] }): Result<{
   }
   const dFactor = sumW * sumW - sumW2;
   if (dFactor <= 0) return { ok: false, error: "Degenerate congeneric weight factor W^2 - sum(w_i^2) <= 0." };
-  const gilmerFeldt = ((sumW * sumW) / dFactor) * (offTotal / varTotal);
+  const gilmerFeldt = ((sumW * sumW) / dFactor) * (offTotal / varTotalS);
+  if (gilmerFeldt > 1 + 1e-9) {
+    return { ok: false, error: "Inconsistent covariance matrix: Gilmer-Feldt reliability exceeds 1." };
+  }
   return finiteOk({
     ok: true, gilmerFeldt, kParts: k, varTotal,
     tableData: {
@@ -75,7 +97,7 @@ export function computeGilmerFeldt(input: { covMatrix: number[][] }): Result<{
         ["Gilmer-Feldt reliability (r_GF)", gilmerFeldt.toFixed(4), "(W^2 / (W^2 - sum(w_i^2))) * (S_off / Var_T)"],
         ["Parts (K)", String(k), "Congeneric parts with unknown lengths"],
         ["Estimated weights (w_i)", w.map((v) => v.toFixed(3)).join(", "), "Relative to reference part"],
-        ["Total variance Var(T)", varTotal.toFixed(4), "Sum of all matrix entries"],
+        ["Total variance Var(T)", varTotal === null ? "undefined (overflow)" : varTotal.toFixed(4), "Sum of all matrix entries"],
       ],
     },
   });

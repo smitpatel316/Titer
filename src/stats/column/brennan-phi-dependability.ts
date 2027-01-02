@@ -48,16 +48,31 @@ export function computeBrennanPhiDependability(input: BrennanPhiDependabilityInp
   if (!Number.isFinite(cutOffset)) return { ok: false, error: "cutOffset (lambda - mu) must be a finite number." };
 
   const relativeErrorVar = varResidual / dStudyItems;
-  const absoluteErrorVar = (varItem + varResidual) / dStudyItems;
+  // Divide before adding: varItem + varResidual can overflow.
+  const absoluteErrorVar = varItem / dStudyItems + varResidual / dStudyItems;
   if (varPerson + relativeErrorVar <= 0 || varPerson + absoluteErrorVar <= 0) {
     return { ok: false, error: "At least one of varPerson or varResidual must be > 0." };
   }
   const relativeSem = Math.sqrt(relativeErrorVar);
   const absoluteSem = Math.sqrt(absoluteErrorVar);
-  const gCoeffErho2 = varPerson / (varPerson + relativeErrorVar);
-  const phiDependability = varPerson / (varPerson + absoluteErrorVar);
-  const cutTerm = cutOffset * cutOffset;
-  const phiLambda = (varPerson + cutTerm) / (varPerson + cutTerm + absoluteErrorVar);
+  // Sweep210: ratio form via square roots. cutOffset^2 overflowed at
+  // cutOffset=1e200 (Phi(lambda) should be ~1), and varPerson + errorVar
+  // can overflow to Infinity/Infinity. Scale all variance terms by the
+  // largest root-scale component.
+  const ratioOf = (numVar: number, denVar: number) => {
+    const s = Math.max(Math.sqrt(numVar), Math.sqrt(denVar));
+    if (s === 0) return 0;
+    const n = (Math.sqrt(numVar) / s) ** 2;
+    const d = (Math.sqrt(denVar) / s) ** 2;
+    return n / (n + d);
+  };
+  const gCoeffErho2 = ratioOf(varPerson, relativeErrorVar);
+  const phiDependability = ratioOf(varPerson, absoluteErrorVar);
+  const phiScale = Math.max(Math.sqrt(varPerson), Math.abs(cutOffset), Math.sqrt(absoluteErrorVar));
+  const phiLambda = phiScale === 0
+    ? 0
+    : ((Math.sqrt(varPerson) / phiScale) ** 2 + (cutOffset / phiScale) ** 2) /
+      ((Math.sqrt(varPerson) / phiScale) ** 2 + (cutOffset / phiScale) ** 2 + (Math.sqrt(absoluteErrorVar) / phiScale) ** 2);
 
   return finiteOk({
     ok: true,

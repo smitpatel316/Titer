@@ -32,8 +32,8 @@ export interface CohenWChiEffectResult {
   df: number;
   sampleSizeN: number;
   cohenW: number;
-  wSquared: number;
-  noncentralityLambda: number;
+  wSquared: number | null;
+  noncentralityLambda: number | null;
   magnitudeBand: string;
   tableData: TableData;
 }
@@ -61,15 +61,28 @@ export function computeCohenWChiEffect(input: CohenWChiEffectInput): Result<Cohe
   if (Math.abs(sum0 - 1) > 1e-3) return { ok: false, error: `Null probabilities p0 sum to ${sum0.toFixed(4)}; must sum to 1.` };
   if (Math.abs(sum1 - 1) > 1e-3) return { ok: false, error: `Alternative probabilities p1 sum to ${sum1.toFixed(4)}; must sum to 1.` };
 
-  let wSquared = 0;
+  // Sweep210: w via per-category |d|/sqrt(q0) terms scaled by their max.
+  // (d*d)/q0 overflowed for q0 ~ 1e-320 even though w ~ 1e160 is
+  // representable; w^2 and lambda are null when they overflow.
+  const terms: number[] = [];
+  let maxTerm = 0;
   for (let i = 0; i < p0.length; i++) {
     const q0 = p0[i] / sum0;
     const q1 = p1[i] / sum1;
-    const d = q1 - q0;
-    wSquared += (d * d) / q0;
+    const t = Math.abs(q1 - q0) / Math.sqrt(q0);
+    terms.push(t);
+    if (t > maxTerm) maxTerm = t;
   }
-  const cohenW = Math.sqrt(wSquared);
-  const noncentralityLambda = sampleSizeN * wSquared;
+  let cohenW = 0;
+  if (maxTerm > 0) {
+    let acc = 0;
+    for (const t of terms) acc += (t / maxTerm) * (t / maxTerm);
+    cohenW = maxTerm * Math.sqrt(acc);
+  }
+  const wSqRaw = cohenW * cohenW;
+  const wSquared = Number.isFinite(wSqRaw) ? wSqRaw : null;
+  const lambdaRaw = Math.sqrt(sampleSizeN) * cohenW;
+  const noncentralityLambda = Number.isFinite(lambdaRaw * lambdaRaw) ? lambdaRaw * lambdaRaw : null;
   const df = p0.length - 1;
   const magnitudeBand = cohenW >= 0.50
     ? "Large (w >= 0.50)"
@@ -93,9 +106,9 @@ export function computeCohenWChiEffect(input: CohenWChiEffectInput): Result<Cohe
       rows: [
         ["Categories (k) / df", `${String(p0.length)} / ${String(df)}`, "Multinomial goodness-of-fit"],
         ["Cohen's w", cohenW.toFixed(4), magnitudeBand],
-        ["w^2 (sum (p1 - p0)^2 / p0)", wSquared.toFixed(4), "Per-observation chi-square divergence"],
+        ["w^2 (sum (p1 - p0)^2 / p0)", wSquared === null ? "undefined (overflow)" : wSquared.toFixed(4), "Per-observation chi-square divergence"],
         ["Sample size (N)", String(sampleSizeN), "Planned or observed N"],
-        ["Non-centrality lambda (N * w^2)", noncentralityLambda.toFixed(4), "Implied chi-square non-centrality parameter"],
+        ["Non-centrality lambda (N * w^2)", noncentralityLambda === null ? "undefined (overflow)" : noncentralityLambda.toFixed(4), "Implied chi-square non-centrality parameter"],
       ],
     },
   });

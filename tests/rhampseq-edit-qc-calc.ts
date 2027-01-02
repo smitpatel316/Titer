@@ -12,7 +12,7 @@ const e = computeRhampEditQc({ treatedEditedReads: 420, treatedTotalReads: 20000
 assert.equal(e.ok, true);
 if (e.ok) {
   assert.ok(Math.abs(e.netEditPct - 2.05) < 1e-12);
-  assert.ok(Math.abs(e.signalToBgRatio - 42) < 1e-12);
+  assert.ok(Math.abs((e.signalToBgRatio as number) - 42) < 1e-12);
 }
 
 const u = computeRhampUniformityQc({ panelTargetCount: 100, targetsAbove02xMedian: 94, medianDepth: 15000, minUniformityPct: 90 });

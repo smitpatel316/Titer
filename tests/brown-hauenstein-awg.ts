@@ -21,7 +21,10 @@ if (a1.ok && a2.ok) {
   assert.equal(a1.tableData.columns.length, 3);
 }
 
-assert.equal(computeBrownHauensteinAwg({ ratings: [5, 5, 5], scaleMin: 1, scaleMax: 5 }).ok, false);
+// Sweep210: unanimous endpoint ratings are perfect agreement, not an error.
+const endpoint = computeBrownHauensteinAwg({ ratings: [5, 5, 5], scaleMin: 1, scaleMax: 5 });
+assert.equal(endpoint.ok, true);
+if (endpoint.ok) assert.equal(endpoint.awg, 1);
 assert.equal(computeBrownHauensteinAwg({ ratings: [1, 6], scaleMin: 1, scaleMax: 5 }).ok, false);
 assert.equal(computeBrownHauensteinAwg({ ratings: [3, 3], scaleMin: 5, scaleMax: 1 }).ok, false);
 assert.equal(parseBrownHauensteinRatingsText("4").ok, false);

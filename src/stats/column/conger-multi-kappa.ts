@@ -46,28 +46,28 @@ export function computeCongerMultiKappa(input: CongerMultiKappaInput): Result<Co
   const r = Array.isArray(ratings[0]) ? ratings[0].length : 0;
   if (r < 2 || r > 200) return { ok: false, error: "Each subject row must have R in 2..200 raters." };
 
+  // Sweep210: single pass building per-rater category-count Maps (plus
+  // per-subject counts for P_o). The previous categories x raters x
+  // subjects rescan was ~1.6e11 operations at the input caps.
   const categories = new Set<string>();
+  const raterCounts: Map<string, number>[] = Array.from({ length: r }, () => new Map<string, number>());
+  let pairAgreeSum = 0;
   for (let i = 0; i < n; i++) {
     const row = ratings[i];
     if (!Array.isArray(row) || row.length !== r) return { ok: false, error: `Row ${i + 1} length mismatch; expected ${r}.` };
+    const rowCounts = new Map<string, number>();
     for (let j = 0; j < r; j++) {
       const label = String(row[j]).trim();
       if (!label) return { ok: false, error: `Empty rating at subject ${i + 1}, rater ${j + 1}.` };
       categories.add(label);
+      rowCounts.set(label, (rowCounts.get(label) ?? 0) + 1);
+      const rc = raterCounts[j];
+      rc.set(label, (rc.get(label) ?? 0) + 1);
     }
+    for (const c of rowCounts.values()) pairAgreeSum += c * (c - 1);
   }
   if (categories.size < 2) {
     return { ok: false, error: "Conger kappa is undefined when all raters assign a single constant category." };
-  }
-
-  let pairAgreeSum = 0;
-  for (let i = 0; i < n; i++) {
-    const counts = new Map<string, number>();
-    for (let j = 0; j < r; j++) {
-      const lab = String(ratings[i][j]).trim();
-      counts.set(lab, (counts.get(lab) ?? 0) + 1);
-    }
-    for (const c of counts.values()) pairAgreeSum += c * (c - 1);
   }
   const po = pairAgreeSum / (n * r * (r - 1));
 
@@ -77,11 +77,7 @@ export function computeCongerMultiKappa(input: CongerMultiKappaInput): Result<Co
     let sumP = 0;
     let sumP2 = 0;
     for (let j = 0; j < r; j++) {
-      let cnt = 0;
-      for (let i = 0; i < n; i++) {
-        if (String(ratings[i][j]).trim() === cat) cnt++;
-      }
-      const pjc = cnt / n;
+      const pjc = (raterCounts[j].get(cat) ?? 0) / n;
       sumP += pjc;
       sumP2 += pjc * pjc;
     }

@@ -10,7 +10,7 @@ const r = computeRosenbergFailsafeN({
 assert.equal(r.ok, true);
 if (r.ok) {
   assert.ok(Math.abs(r.summaryZ - 2) < 1e-12);
-  assert.ok(r.failsafeNPlusExact > 0 && r.failsafeNPlusCeil === 1);
+  assert.ok((r.failsafeNPlusExact as number) > 0 && r.failsafeNPlusCeil === 1);
   assert.equal(r.tableData.columns.length, 3);
 }
 

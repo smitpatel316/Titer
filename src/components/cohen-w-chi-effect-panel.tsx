@@ -38,7 +38,7 @@ export function CohenWChiEffectPanel({ onCreateTable }: { onCreateTable?: (table
       ) : (
         <>
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="cw-output">
-            df={String(result.df)} · w={result.cohenW.toFixed(4)} · lambda={result.noncentralityLambda.toFixed(2)} · {result.magnitudeBand}
+            df={String(result.df)} · w={result.cohenW.toFixed(4)} · lambda={result.noncentralityLambda === null ? "undefined (overflow)" : result.noncentralityLambda.toFixed(2)} · {result.magnitudeBand}
           </div>
           {onCreateTable && <Button data-testid="cw-insert-btn" onClick={() => onCreateTable(result.tableData)}>Insert Table</Button>}
         </>
