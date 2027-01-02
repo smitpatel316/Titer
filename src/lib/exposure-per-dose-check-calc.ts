@@ -3,7 +3,9 @@ import { finiteOk } from "./finite-result";
 import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
-const fmt = (x: number): string => String(Number(x.toPrecision(6)));
+// Exact integer results must not round at 6 sig figs (sweep208:
+// 1234567 -> "1234570"); non-integers keep 6 sig figs.
+const fmt = (x: number): string => Number.isInteger(x) ? String(x) : String(Number(x.toPrecision(6)));
 
 export function computeEpdExposure(input: { aucMgHourPerL?: number, doseMg?: number }): Result<{ exposurePerDoseHourPerL: number; tableData: TableData }> {
   const aucMgHourPerL = input?.aucMgHourPerL ?? 120, doseMg = input?.doseMg ?? 30;
