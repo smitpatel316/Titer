@@ -5,7 +5,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 
 export function computeNfxWtDose(input: { weightKg?: number }): Result<{ dailyMinMg: number; dailyMaxMg: number; tier: string; tableData: TableData }> {
-  const wt = input?.weightKg ?? 50;
+  const wt = input?.weightKg ?? NaN;
   if (!Number.isFinite(wt) || wt < 2.5 || wt > 200) return { ok: false, error: "Weight must be finite in [2.5, 200] kg (FDA labeled >= 2.5 kg)." };
   const isChildBand = wt < 40;
   const dailyMinMg = wt * (isChildBand ? 10 : 8);
@@ -15,7 +15,7 @@ export function computeNfxWtDose(input: { weightKg?: number }): Result<{ dailyMi
 }
 
 export function computeNfxNeuroGate(input: { neuroSymptom?: string }): Result<{ neuroSymptom: string; status: string; tableData: TableData }> {
-  const sym = input?.neuroSymptom ?? "none";
+  const sym = input?.neuroSymptom ?? "";
   if (sym !== "none" && sym !== "mild_headache" && sym !== "seizure_psychosis_neuropathy") {
     return { ok: false, error: "Symptom must be 'none', 'mild_headache', or 'seizure_psychosis_neuropathy'." };
   }
@@ -24,7 +24,7 @@ export function computeNfxNeuroGate(input: { neuroSymptom?: string }): Result<{ 
 }
 
 export function computeNfxContraGate(input: { riskFactor?: string }): Result<{ riskFactor: string; status: string; tableData: TableData }> {
-  const rf = input?.riskFactor ?? "none";
+  const rf = input?.riskFactor ?? "";
   if (rf !== "none" && rf !== "alcohol" && rf !== "porphyria") {
     return { ok: false, error: "Risk factor must be 'none', 'alcohol', or 'porphyria'." };
   }

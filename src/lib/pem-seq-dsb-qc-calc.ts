@@ -5,7 +5,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 
 export function computePemExtMix(input: { nSamples?: number; overage?: number }): Result<{ totalUl: number; primerUl: number; tableData: TableData }> {
-  const n = input?.nSamples ?? 4;
+  const n = input?.nSamples ?? NaN;
   const ov = input?.overage ?? 1.1;
   if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1 || !Number.isFinite(ov) || ov < 1) {
     return { ok: false, error: "Require integer nSamples >= 1 and overage >= 1." };
@@ -17,7 +17,7 @@ export function computePemExtMix(input: { nSamples?: number; overage?: number })
 }
 
 export function computePemRatioQc(input: { editPct?: number; translocPct?: number }): Result<{ translocPer100Edits: number; status: string; tableData: TableData }> {
-  const edit = input?.editPct ?? 50;
+  const edit = input?.editPct ?? NaN;
   const tr = input?.translocPct ?? 0.5;
   if (!Number.isFinite(edit) || edit <= 0 || edit > 100) return { ok: false, error: "Editing efficiency % must be finite in (0, 100]." };
   if (!Number.isFinite(tr) || tr < 0 || tr > 100) return { ok: false, error: "Translocation % must be finite in [0, 100]." };
@@ -27,7 +27,7 @@ export function computePemRatioQc(input: { editPct?: number; translocPct?: numbe
 }
 
 export function computePemRmbQc(input: { rmbUniquePct?: number }): Result<{ rmbUniquePct: number; status: string; tableData: TableData }> {
-  const pct = input?.rmbUniquePct ?? 45;
+  const pct = input?.rmbUniquePct ?? NaN;
   if (!Number.isFinite(pct) || pct < 0 || pct > 100) return { ok: false, error: "Unique RMB % must be finite in [0, 100]." };
   const status = pct >= 30 ? "PASS (>= 30% unique random molecular barcodes)" : "LOW (< 30% — PCR duplication excess; reduce cycles or raise input gDNA)";
   return finiteOk({ ok: true, rmbUniquePct: pct, status, tableData: { columns: ["PEM-seq RMB QC", "Value"], rows: [["Unique RMB molecules (%)", `${pct.toFixed(1)}%`], ["Status", status]] } });
