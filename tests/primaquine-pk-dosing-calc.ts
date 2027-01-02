@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computePrqG6pdGate, computePrqIndDose, computePrqMethbGate } from "../src/lib/primaquine-pk-dosing-calc";
+const d = computePrqIndDose({ regimen: "vivax_high" });
+assert.equal(d.ok, true); assert.equal(d.dailyBaseMg, 30);
+assert.equal(computePrqIndDose({ regimen: "bad" }).ok, false);
+const g = computePrqG6pdGate({ g6pdActivityPct: 85 });
+assert.equal(g.ok, true); assert.ok(g.status.startsWith("ELIGIBLE"));
+const m = computePrqMethbGate({ metHbPct: 2.0 });
+assert.equal(m.ok, true); assert.ok(m.status.startsWith("CONTINUE"));
+assert.equal(computePrqMethbGate({ metHbPct: 90 }).ok, false);
+console.log("ok   primaquine-pk-dosing-calc tests passed");

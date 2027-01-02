@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeDigCleaveMix, computeDigDepthQc, computeDigScoreQc } from "../src/lib/digenome-seq-qc-calc";
+const m = computeDigCleaveMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 4400) < 1e-9);
+const d = computeDigDepthQc({ wgsDepthX: 40 });
+assert.equal(d.ok, true); assert.ok(d.status.startsWith("PASS"));
+const s = computeDigScoreQc({ cleavageScore: 12.5 });
+assert.equal(s.ok, true); assert.ok(s.status.startsWith("PASS"));
+assert.equal(computeDigScoreQc({ cleavageScore: 999 }).ok, false);
+console.log("ok   digenome-seq-qc-calc tests passed");

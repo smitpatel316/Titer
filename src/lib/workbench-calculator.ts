@@ -1027,6 +1027,10 @@ import { computeStilesAssoc } from "../stats/column/stiles-assoc-index";
 import { computeTarwidAssoc } from "../stats/column/tarwid-binary-assoc";
 import { computeGdsOdnMix, computeGdsOntargetQc, computeGdsSpecQc } from "./guide-seq-offtarget-qc-calc";
 import { computeDapIndDose, computeDapG6pdGate, computeDapMethbGate } from "./dapsone-pk-dosing-calc";
+import { computeMcConnaughey } from "../stats/column/mcconnaughey-sim";
+import { computeAustinColwell } from "../stats/column/austin-colwell-sim";
+import { computeDigCleaveMix, computeDigDepthQc, computeDigScoreQc } from "./digenome-seq-qc-calc";
+import { computePrqIndDose, computePrqG6pdGate, computePrqMethbGate } from "./primaquine-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3133,6 +3137,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "tarwid-binary-assoc": { a: 18, b: 2, c: 2, d: 18 },
   "guide-seq-offtarget-qc": { mode: "gds-odn-mix", nSamples: 4 },
   "dapsone-pk-dosing": { mode: "dap-ind-dose", indication: "pcp_ppx" },
+  "mcconnaughey-sim": { a: 18, b: 2, c: 2, d: 18 },
+  "austin-colwell-sim": { a: 18, b: 2, c: 2, d: 18 },
+  "digenome-seq-qc": { mode: "dig-cleave-mix", nSamples: 4 },
+  "primaquine-pk-dosing": { mode: "prq-ind-dose", regimen: "vivax_high" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6790,6 +6798,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "dap-g6pd-gate") return computeDapG6pdGate(input as never);
         if (mode === "dap-methb-gate") return computeDapMethbGate(input as never);
         return computeDapIndDose(input as never);
+      }
+      case "mcconnaughey-sim": return computeMcConnaughey(input as never);
+      case "austin-colwell-sim": return computeAustinColwell(input as never);
+      case "digenome-seq-qc": {
+        const mode = modeOf(input, ["dig-cleave-mix", "dig-depth-qc", "dig-score-qc"], "dig-cleave-mix");
+        if (mode === "dig-depth-qc") return computeDigDepthQc(input as never);
+        if (mode === "dig-score-qc") return computeDigScoreQc(input as never);
+        return computeDigCleaveMix(input as never);
+      }
+      case "primaquine-pk-dosing": {
+        const mode = modeOf(input, ["prq-ind-dose", "prq-g6pd-gate", "prq-methb-gate"], "prq-ind-dose");
+        if (mode === "prq-g6pd-gate") return computePrqG6pdGate(input as never);
+        if (mode === "prq-methb-gate") return computePrqMethbGate(input as never);
+        return computePrqIndDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
