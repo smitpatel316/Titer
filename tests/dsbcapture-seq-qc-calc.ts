@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeDscCapQc, computeDscPrecQc, computeDscTailMix } from "../src/lib/dsbcapture-seq-qc-calc";
+const m = computeDscTailMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 220) < 1e-9);
+const c = computeDscCapQc({ captureFold: 22 });
+assert.equal(c.ok, true); assert.ok(c.status.startsWith("PASS"));
+const p = computeDscPrecQc({ singleNtPct: 82 });
+assert.equal(p.ok, true); assert.ok(p.status.startsWith("PASS"));
+assert.equal(computeDscPrecQc({ singleNtPct: 120 }).ok, false);
+console.log("ok   dsbcapture-seq-qc-calc tests passed");

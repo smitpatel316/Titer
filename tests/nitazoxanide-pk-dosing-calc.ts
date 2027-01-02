@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeNtzAgeDose, computeNtzDdiGate, computeNtzFoodQc } from "../src/lib/nitazoxanide-pk-dosing-calc";
+const a = computeNtzAgeDose({ ageYears: 30 });
+assert.equal(a.ok, true); assert.equal(a.doseMgQ12h, 500);
+assert.equal(computeNtzAgeDose({ ageYears: 0 }).ok, false);
+const f = computeNtzFoodQc({ withFood: "yes" });
+assert.equal(f.ok, true); assert.ok(f.status.startsWith("OPTIMAL"));
+assert.equal(computeNtzFoodQc({ withFood: "bad" }).ok, false);
+const d = computeNtzDdiGate({ highProteinDrug: "warfarin" });
+assert.equal(d.ok, true); assert.ok(d.status.startsWith("MONITOR"));
+assert.equal(computeNtzDdiGate({ highProteinDrug: "bad" }).ok, false);
+console.log("ok   nitazoxanide-pk-dosing-calc tests passed");

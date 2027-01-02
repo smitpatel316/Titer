@@ -1067,6 +1067,62 @@ import { computeGowerLegendre } from "../stats/column/gower-legendre-sim";
 import { computeCicchettiFeinstein } from "../stats/column/cicchetti-feinstein-ppos";
 import { computeHtgLamMix, computeHtgJuncQc, computeHtgCompQc } from "./htgts-transloc-qc-calc";
 import { computeIvmWtDose, computeIvmLoaGate, computeIvmWtGate } from "./ivermectin-pk-dosing-calc";
+import { computePearsonHeronCos } from "../stats/column/pearson-heron-cos";
+import { computeJoreskogRho } from "../stats/column/joreskog-rho-rel";
+import { computeDscTailMix, computeDscCapQc, computeDscPrecQc } from "./dsbcapture-seq-qc-calc";
+import { computeNtzAgeDose, computeNtzFoodQc, computeNtzDdiGate } from "./nitazoxanide-pk-dosing-calc";
+import { computeFlanaganRulon } from "../stats/column/flanagan-rulon-rel";
+import { computeKristofThreePart } from "../stats/column/kristof-three-part-rel";
+import { computeBrkPlugMix, computeBrkDinQc, computeBrkOvlpQc } from "./break-seq-dsb-qc-calc";
+import { computeMltWtDose, computeMltPregGate, computeMltOrganGate } from "./miltefosine-pk-dosing-calc";
+import { computeLivingstonK2 } from "../stats/column/livingston-k2-rel";
+import { computeHolstiAgree } from "../stats/column/holsti-coder-agree";
+import { computeGotInjMix, computeGotFacsQc, computeGotSnvQc } from "./gotis-offtarget-qc-calc";
+import { computeBnzWtDose, computeBnzToxGate, computeBnzEtohGate } from "./benznidazole-pk-dosing-calc";
+import { computeRajuBeta } from "../stats/column/raju-beta-rel";
+import { computePerreaultLeigh } from "../stats/column/perreault-leigh-ir";
+import { computeUdiTn5Mix, computeUdiSvQc, computeUdiUmiQc } from "./uditas-edit-qc-calc";
+import { computeNfxWtDose, computeNfxNeuroGate, computeNfxContraGate } from "./nifurtimox-pk-dosing-calc";
+import { computeMosierComposite } from "../stats/column/mosier-composite-rel";
+import { computeSwaminathanK } from "../stats/column/swaminathan-hambleton-k";
+import { computeCstLmpcrMix, computeCstHotQc, computeCstSensQc } from "./cast-seq-offtarget-qc-calc";
+import { computeTcbWtDose, computeTcbQtcGate, computeTcbBiliaryGate } from "./triclabendazole-pk-dosing-calc";
+import { computeAngoffSplit } from "../stats/column/angoff-split-rel";
+import { computeGilmerFeldt } from "../stats/column/gilmer-feldt-rel";
+import { computePemExtMix, computePemRatioQc, computePemRmbQc } from "./pem-seq-dsb-qc-calc";
+import { computePrmWtDose, computePrmUlcerGate, computePrmRenalGate } from "./paromomycin-pk-dosing-calc";
+import { computeJamesDemareeRwg } from "../stats/column/james-demaree-rwg";
+import { computeBrownHauensteinAwg } from "../stats/column/brown-hauenstein-awg";
+import { computeIdlvClisQc, computeIdlvLampcrQc, computeIdlvTransduction } from "./idlv-capture-qc-calc";
+import { computeSurOnchoGate, computeSurRenalGate, computeSurStage1Dose } from "./suramin-pk-dosing-calc";
+import { computeKelleyTrueScore } from "../stats/column/kelley-true-score";
+import { computeLordBinomialSem } from "../stats/column/lord-binomial-sem";
+import { computeTagNucleofection, computeTagSpecQc, computeTagStrandQc } from "./tag-seq-offtarget-qc-calc";
+import { computeTnzAlcoholGate, computeTnzIndicationDose, computeTnzOrganGate } from "./tinidazole-pk-dosing-calc";
+import { computeCongerMultiKappa } from "../stats/column/conger-multi-kappa";
+import { computeSubkoviakSingleAdmin } from "../stats/column/subkoviak-single-admin";
+import { computeChgCircleMix, computeChgCleavageQc, computeChgJunctionQc } from "./change-seq-offtarget-qc-calc";
+import { computeMbzFoodDdiGate, computeMbzHemeHepGate, computeMbzIndicationDose } from "./mebendazole-pk-dosing-calc";
+import { computeLindellRwgStar } from "../stats/column/lindell-rwg-star";
+import { computeFinnRAgreement } from "../stats/column/finn-r-agreement";
+import { computeOneCleavageMix, computeOneLibraryQc, computeOneScoreQc } from "./one-seq-offtarget-qc-calc";
+import { computeSecSafetyDdiGate, computeSecSingleDose, computeSecWindowGate } from "./secnidazole-pk-dosing-calc";
+import { computeCohenQCorrDiff } from "../stats/column/cohen-q-corr-diff";
+import { computeMengDepCorr } from "../stats/column/meng-dep-corr";
+import { computeTtissBalanceQc, computeTtissGuideSpec, computeTtissPoolMix } from "./ttiss-offtarget-qc-calc";
+import { computePyrAntagGate, computePyrBaseDose, computePyrHouseholdGate } from "./pyrantel-pk-dosing-calc";
+import { computeZouCorrDiffCi } from "../stats/column/zou-corr-diff-ci";
+import { computeBrennanPhiDependability } from "../stats/column/brennan-phi-dependability";
+import { computeRhampEditQc, computeRhampPcrMix, computeRhampUniformityQc } from "./rhampseq-edit-qc-calc";
+import { computeEflHatDose, computeEflHemeNeuroGate, computeEflRenalGate } from "./eflornithine-pk-dosing-calc";
+import { computeTschuprowT } from "../stats/column/tschuprow-t-contingency";
+import { computeOrwinFailsafeN } from "../stats/column/orwin-failsafe-n";
+import { computeEndPlugMix, computeEndResectionQc, computeEndStrandQc } from "./end-seq-dsb-qc-calc";
+import { computeFexMealVomitGate, computeFexQtcCsfGate, computeFexTierDose } from "./fexinidazole-pk-dosing-calc";
+import { computeFreemanTheta } from "../stats/column/freeman-theta-ordinal";
+import { computeRosenthalBesd } from "../stats/column/rosenthal-besd-effect";
+import { computeT7e1DigestMix, computeT7e1IndelCalc, computeT7e1WtQc } from "./t7e1-mismatch-qc-calc";
+import { computeDecFilariaDose, computeDecLoaloaGate, computeDecOnchoUrineGate } from "./diethylcarbamazine-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3213,6 +3269,62 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "cicchetti-feinstein-ppos": { a: 85, b: 5, c: 5, d: 5 },
   "htgts-transloc-qc": { mode: "htg-lam-mix", nSamples: 4 },
   "ivermectin-pk-dosing": { mode: "ivm-wt-dose", weightKg: 60, indication: "strongyloidiasis" },
+  "pearson-heron-cos": { a: 18, b: 2, c: 2, d: 18 },
+  "joreskog-rho-rel": { loadings: [0.8, 0.8, 0.8, 0.8] },
+  "dsbcapture-seq-qc": { mode: "dsc-tail-mix", nSamples: 4 },
+  "nitazoxanide-pk-dosing": { mode: "ntz-age-dose", ageYears: 30 },
+  "flanagan-rulon-rel": { varDiff: 4, varTotal: 25 },
+  "kristof-three-part-rel": { c12: 4, c13: 4, c23: 4, varTotal: 45 },
+  "break-seq-dsb-qc": { mode: "brk-plug-mix", nSamples: 4 },
+  "miltefosine-pk-dosing": { mode: "mlt-wt-dose", weightKg: 55 },
+  "livingston-k2-rel": { rxx: 0.8, varX: 16, meanX: 80, cutoffC: 76 },
+  "holsti-coder-agree": { matches: 40, n1: 45, n2: 55 },
+  "gotis-offtarget-qc": { mode: "got-inj-mix", nSamples: 4 },
+  "benznidazole-pk-dosing": { mode: "bnz-wt-dose", weightKg: 60, mgPerKgDay: 5 },
+  "raju-beta-rel": { subtestLengths: [10, 20, 30], subtestVariances: [2, 6, 10], varTotal: 40 },
+  "perreault-leigh-ir": { matches: 36, total: 40, categories: 2 },
+  "uditas-edit-qc": { mode: "udi-tn5-mix", nSamples: 4 },
+  "nifurtimox-pk-dosing": { mode: "nfx-wt-dose", weightKg: 50 },
+  "mosier-composite-rel": { weights: [1, 1], variances: [4, 4], reliabilities: [0.8, 0.8], compositeVariance: 16 },
+  "swaminathan-hambleton-k": { mm: 70, mn: 5, nm: 5, nn: 20 },
+  "cast-seq-offtarget-qc": { mode: "cst-lmpcr-mix", nSamples: 4 },
+  "triclabendazole-pk-dosing": { mode: "tcb-wt-dose", weightKg: 62.5 },
+  "angoff-split-rel": { var1: 9, var2: 16, cov12: 10 },
+  "gilmer-feldt-rel": { covMatrix: [[2, 2, 3], [2, 6, 6], [3, 6, 10]] },
+  "pem-seq-dsb-qc": { mode: "pem-ext-mix", nSamples: 4 },
+  "paromomycin-pk-dosing": { mode: "prm-wt-dose", weightKg: 60, mgPerKgDay: 30 },
+  "james-demaree-rwg": { itemVariances: [0.45, 0.52, 0.38, 0.41], scalePoints: 5 },
+  "brown-hauenstein-awg": { ratings: [4, 4, 5, 4, 3, 4], scaleMin: 1, scaleMax: 5 },
+  "idlv-capture-qc": { mode: "idlv-transduction", cellCount: 200000, targetMoi: 10, stockTiterTuPerMl: 50000000, reactionVolUl: 500, replicates: 3, overagePct: 10 },
+  "suramin-pk-dosing": { mode: "sur-stage1-dose", weightKg: 65, patientGroup: "adult", vialStrengthMg: 1000 },
+  "kelley-true-score": { observedScore: 118, groupMean: 100, groupSd: 15, reliability: 0.88, confidenceLevel: "0.95" },
+  "lord-binomial-sem": { rawScore: 38, itemCount: 50, confidenceLevel: "0.95" },
+  "tag-seq-offtarget-qc": { mode: "tag-nucleofection", cas9Pmol: 20, sgrnaToCas9Ratio: 1.5, dsodnPmol: 10, replicates: 3, overagePct: 10 },
+  "tinidazole-pk-dosing": { mode: "tnz-indication-dose", indication: "giardiasis", patientGroup: "adult", tabletStrengthMg: 500 },
+  "conger-multi-kappa": { ratings: [["A", "A", "A"], ["A", "A", "B"], ["B", "B", "B"], ["C", "C", "C"]] },
+  "subkoviak-single-admin": { scores: [14, 18, 22, 25, 27, 19, 16, 24], itemCount: 30, cutScore: 21, reliability: 0.82 },
+  "change-seq-offtarget-qc": { mode: "chg-circle-mix", gdnaNgPerRxn: 1000, tn5UlPerRxn: 5, ligaseMixUlPerRxn: 50, replicates: 4, overagePct: 10 },
+  "mebendazole-pk-dosing": { mode: "mbz-indication-dose", indication: "trichuriasis", tabletStrengthMg: 100 },
+  "lindell-rwg-star": { itemVariances: [0.42, 0.55, 0.39, 0.48], scalePoints: 5 },
+  "finn-r-agreement": { ratings: [[4, 4, 5, 4], [4, 5, 4, 4], [4, 4, 4, 5]], scalePoints: 5 },
+  "one-seq-offtarget-qc": { mode: "one-cleavage-mix", oligoPoolNgPerRxn: 30, rnpNmFinal: 200, rxnVolUl: 50, replicates: 3, overagePct: 10 },
+  "secnidazole-pk-dosing": { mode: "sec-single-dose", indication: "bacterial-vaginosis", patientAgeYears: 28, partnerTreatmentCount: 1 },
+  "cohen-q-corr-diff": { r1: 0.65, n1: 80, r2: 0.35, n2: 75, confidenceLevel: "0.95" },
+  "meng-dep-corr": { rYx1: 0.68, rYx2: 0.48, rX1x2: 0.55, n: 100, confidenceLevel: "0.95" },
+  "ttiss-offtarget-qc": { mode: "ttiss-pool-mix", guideCount: 24, ngPerGuidePlasmid: 50, cas9PlasmidNg: 1500, dsodnPmol: 25, replicates: 3, overagePct: 10 },
+  "pyrantel-pk-dosing": { mode: "pyr-base-dose", indication: "enterobiasis", weightKg: 65, suspensionMgBasePerMl: 50 },
+  "zou-corr-diff-ci": { design: "independent", r1: 0.68, r2: 0.42, n1: 90, n2: 85, confidenceLevel: "0.95" },
+  "brennan-phi-dependability": { varPerson: 2.4, varItem: 0.8, varResidual: 3.6, dStudyItems: 10, cutOffset: 0.5 },
+  "rhampseq-edit-qc": { mode: "rhamp-pcr-mix", sampleCount: 24, pcr1VolUl: 20, gdnaNgPerSample: 20, overagePct: 10 },
+  "eflornithine-pk-dosing": { mode: "efl-hat-dose", regimen: "nect", weightKg: 60, vialGrams: 20 },
+  "tschuprow-t-contingency": { counts: [[30, 12, 8], [10, 28, 22]] },
+  "orwin-failsafe-n": { studyCount: 18, observedMeanEffect: 0.55, criterionEffect: 0.20, missingStudyEffect: 0 },
+  "end-seq-dsb-qc": { mode: "end-plug-mix", plugCount: 6, cellsPerPlugMillions: 10, plugVolUl: 100, bluntingRxnUl: 150, overagePct: 10 },
+  "fexinidazole-pk-dosing": { mode: "fex-tier-dose", weightKg: 55, ageYears: 24 },
+  "freeman-theta-ordinal": { counts: [[18, 8, 2], [6, 14, 10], [2, 7, 21]] },
+  "rosenthal-besd-effect": { inputType: "pearson-r", value: 0.32 },
+  "t7e1-mismatch-qc": { mode: "t7e1-indel-calc", uncutBandIntensity: 6400, cutBand1Intensity: 2200, cutBand2Intensity: 1400 },
+  "diethylcarbamazine-pk-dosing": { mode: "dec-filaria-dose", indication: "lymphatic-filariasis-12d", weightKg: 65, tabletStrengthMg: 50 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -7034,6 +7146,202 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "ivm-loa-gate") return computeIvmLoaGate(input as never);
         if (mode === "ivm-wt-gate") return computeIvmWtGate(input as never);
         return computeIvmWtDose(input as never);
+      }
+      case "pearson-heron-cos": return computePearsonHeronCos(input as never);
+      case "joreskog-rho-rel": return computeJoreskogRho(input as never);
+      case "dsbcapture-seq-qc": {
+        const mode = modeOf(input, ["dsc-tail-mix", "dsc-cap-qc", "dsc-prec-qc"], "dsc-tail-mix");
+        if (mode === "dsc-cap-qc") return computeDscCapQc(input as never);
+        if (mode === "dsc-prec-qc") return computeDscPrecQc(input as never);
+        return computeDscTailMix(input as never);
+      }
+      case "nitazoxanide-pk-dosing": {
+        const mode = modeOf(input, ["ntz-age-dose", "ntz-food-qc", "ntz-ddi-gate"], "ntz-age-dose");
+        if (mode === "ntz-food-qc") return computeNtzFoodQc(input as never);
+        if (mode === "ntz-ddi-gate") return computeNtzDdiGate(input as never);
+        return computeNtzAgeDose(input as never);
+      }
+      case "flanagan-rulon-rel": return computeFlanaganRulon(input as never);
+      case "kristof-three-part-rel": return computeKristofThreePart(input as never);
+      case "break-seq-dsb-qc": {
+        const mode = modeOf(input, ["brk-plug-mix", "brk-din-qc", "brk-ovlp-qc"], "brk-plug-mix");
+        if (mode === "brk-din-qc") return computeBrkDinQc(input as never);
+        if (mode === "brk-ovlp-qc") return computeBrkOvlpQc(input as never);
+        return computeBrkPlugMix(input as never);
+      }
+      case "miltefosine-pk-dosing": {
+        const mode = modeOf(input, ["mlt-wt-dose", "mlt-preg-gate", "mlt-organ-gate"], "mlt-wt-dose");
+        if (mode === "mlt-preg-gate") return computeMltPregGate(input as never);
+        if (mode === "mlt-organ-gate") return computeMltOrganGate(input as never);
+        return computeMltWtDose(input as never);
+      }
+      case "livingston-k2-rel": return computeLivingstonK2(input as never);
+      case "holsti-coder-agree": return computeHolstiAgree(input as never);
+      case "gotis-offtarget-qc": {
+        const mode = modeOf(input, ["got-inj-mix", "got-facs-qc", "got-snv-qc"], "got-inj-mix");
+        if (mode === "got-facs-qc") return computeGotFacsQc(input as never);
+        if (mode === "got-snv-qc") return computeGotSnvQc(input as never);
+        return computeGotInjMix(input as never);
+      }
+      case "benznidazole-pk-dosing": {
+        const mode = modeOf(input, ["bnz-wt-dose", "bnz-tox-gate", "bnz-etoh-gate"], "bnz-wt-dose");
+        if (mode === "bnz-tox-gate") return computeBnzToxGate(input as never);
+        if (mode === "bnz-etoh-gate") return computeBnzEtohGate(input as never);
+        return computeBnzWtDose(input as never);
+      }
+      case "raju-beta-rel": return computeRajuBeta(input as never);
+      case "perreault-leigh-ir": return computePerreaultLeigh(input as never);
+      case "uditas-edit-qc": {
+        const mode = modeOf(input, ["udi-tn5-mix", "udi-sv-qc", "udi-umi-qc"], "udi-tn5-mix");
+        if (mode === "udi-sv-qc") return computeUdiSvQc(input as never);
+        if (mode === "udi-umi-qc") return computeUdiUmiQc(input as never);
+        return computeUdiTn5Mix(input as never);
+      }
+      case "nifurtimox-pk-dosing": {
+        const mode = modeOf(input, ["nfx-wt-dose", "nfx-neuro-gate", "nfx-contra-gate"], "nfx-wt-dose");
+        if (mode === "nfx-neuro-gate") return computeNfxNeuroGate(input as never);
+        if (mode === "nfx-contra-gate") return computeNfxContraGate(input as never);
+        return computeNfxWtDose(input as never);
+      }
+      case "mosier-composite-rel": return computeMosierComposite(input as never);
+      case "swaminathan-hambleton-k": return computeSwaminathanK(input as never);
+      case "cast-seq-offtarget-qc": {
+        const mode = modeOf(input, ["cst-lmpcr-mix", "cst-hot-qc", "cst-sens-qc"], "cst-lmpcr-mix");
+        if (mode === "cst-hot-qc") return computeCstHotQc(input as never);
+        if (mode === "cst-sens-qc") return computeCstSensQc(input as never);
+        return computeCstLmpcrMix(input as never);
+      }
+      case "triclabendazole-pk-dosing": {
+        const mode = modeOf(input, ["tcb-wt-dose", "tcb-qtc-gate", "tcb-biliary-gate"], "tcb-wt-dose");
+        if (mode === "tcb-qtc-gate") return computeTcbQtcGate(input as never);
+        if (mode === "tcb-biliary-gate") return computeTcbBiliaryGate(input as never);
+        return computeTcbWtDose(input as never);
+      }
+      case "angoff-split-rel": return computeAngoffSplit(input as never);
+      case "gilmer-feldt-rel": return computeGilmerFeldt(input as never);
+      case "pem-seq-dsb-qc": {
+        const mode = modeOf(input, ["pem-ext-mix", "pem-ratio-qc", "pem-rmb-qc"], "pem-ext-mix");
+        if (mode === "pem-ratio-qc") return computePemRatioQc(input as never);
+        if (mode === "pem-rmb-qc") return computePemRmbQc(input as never);
+        return computePemExtMix(input as never);
+      }
+      case "paromomycin-pk-dosing": {
+        const mode = modeOf(input, ["prm-wt-dose", "prm-ulcer-gate", "prm-renal-gate"], "prm-wt-dose");
+        if (mode === "prm-ulcer-gate") return computePrmUlcerGate(input as never);
+        if (mode === "prm-renal-gate") return computePrmRenalGate(input as never);
+        return computePrmWtDose(input as never);
+      }
+      case "james-demaree-rwg": return computeJamesDemareeRwg(input as never);
+      case "brown-hauenstein-awg": return computeBrownHauensteinAwg(input as never);
+      case "idlv-capture-qc": {
+        const mode = modeOf(input, ["idlv-transduction", "idlv-clis-qc", "idlv-lampcr-qc"], "idlv-transduction");
+        if (mode === "idlv-clis-qc") return computeIdlvClisQc(input as never);
+        if (mode === "idlv-lampcr-qc") return computeIdlvLampcrQc(input as never);
+        return computeIdlvTransduction(input as never);
+      }
+      case "suramin-pk-dosing": {
+        const mode = modeOf(input, ["sur-stage1-dose", "sur-renal-gate", "sur-oncho-gate"], "sur-stage1-dose");
+        if (mode === "sur-renal-gate") return computeSurRenalGate(input as never);
+        if (mode === "sur-oncho-gate") return computeSurOnchoGate(input as never);
+        return computeSurStage1Dose(input as never);
+      }
+      case "kelley-true-score": return computeKelleyTrueScore(input as never);
+      case "lord-binomial-sem": return computeLordBinomialSem(input as never);
+      case "tag-seq-offtarget-qc": {
+        const mode = modeOf(input, ["tag-nucleofection", "tag-spec-qc", "tag-strand-qc"], "tag-nucleofection");
+        if (mode === "tag-spec-qc") return computeTagSpecQc(input as never);
+        if (mode === "tag-strand-qc") return computeTagStrandQc(input as never);
+        return computeTagNucleofection(input as never);
+      }
+      case "tinidazole-pk-dosing": {
+        const mode = modeOf(input, ["tnz-indication-dose", "tnz-alcohol-gate", "tnz-organ-gate"], "tnz-indication-dose");
+        if (mode === "tnz-alcohol-gate") return computeTnzAlcoholGate(input as never);
+        if (mode === "tnz-organ-gate") return computeTnzOrganGate(input as never);
+        return computeTnzIndicationDose(input as never);
+      }
+      case "conger-multi-kappa": return computeCongerMultiKappa(input as never);
+      case "subkoviak-single-admin": return computeSubkoviakSingleAdmin(input as never);
+      case "change-seq-offtarget-qc": {
+        const mode = modeOf(input, ["chg-circle-mix", "chg-cleavage-qc", "chg-junction-qc"], "chg-circle-mix");
+        if (mode === "chg-cleavage-qc") return computeChgCleavageQc(input as never);
+        if (mode === "chg-junction-qc") return computeChgJunctionQc(input as never);
+        return computeChgCircleMix(input as never);
+      }
+      case "mebendazole-pk-dosing": {
+        const mode = modeOf(input, ["mbz-indication-dose", "mbz-food-ddi-gate", "mbz-heme-hep-gate"], "mbz-indication-dose");
+        if (mode === "mbz-food-ddi-gate") return computeMbzFoodDdiGate(input as never);
+        if (mode === "mbz-heme-hep-gate") return computeMbzHemeHepGate(input as never);
+        return computeMbzIndicationDose(input as never);
+      }
+      case "lindell-rwg-star": return computeLindellRwgStar(input as never);
+      case "finn-r-agreement": return computeFinnRAgreement(input as never);
+      case "one-seq-offtarget-qc": {
+        const mode = modeOf(input, ["one-cleavage-mix", "one-score-qc", "one-library-qc"], "one-cleavage-mix");
+        if (mode === "one-score-qc") return computeOneScoreQc(input as never);
+        if (mode === "one-library-qc") return computeOneLibraryQc(input as never);
+        return computeOneCleavageMix(input as never);
+      }
+      case "secnidazole-pk-dosing": {
+        const mode = modeOf(input, ["sec-single-dose", "sec-window-gate", "sec-safety-gate"], "sec-single-dose");
+        if (mode === "sec-window-gate") return computeSecWindowGate(input as never);
+        if (mode === "sec-safety-gate") return computeSecSafetyDdiGate(input as never);
+        return computeSecSingleDose(input as never);
+      }
+      case "cohen-q-corr-diff": return computeCohenQCorrDiff(input as never);
+      case "meng-dep-corr": return computeMengDepCorr(input as never);
+      case "ttiss-offtarget-qc": {
+        const mode = modeOf(input, ["ttiss-pool-mix", "ttiss-guide-spec", "ttiss-balance-qc"], "ttiss-pool-mix");
+        if (mode === "ttiss-guide-spec") return computeTtissGuideSpec(input as never);
+        if (mode === "ttiss-balance-qc") return computeTtissBalanceQc(input as never);
+        return computeTtissPoolMix(input as never);
+      }
+      case "pyrantel-pk-dosing": {
+        const mode = modeOf(input, ["pyr-base-dose", "pyr-antag-gate", "pyr-household-gate"], "pyr-base-dose");
+        if (mode === "pyr-antag-gate") return computePyrAntagGate(input as never);
+        if (mode === "pyr-household-gate") return computePyrHouseholdGate(input as never);
+        return computePyrBaseDose(input as never);
+      }
+      case "zou-corr-diff-ci": return computeZouCorrDiffCi(input as never);
+      case "brennan-phi-dependability": return computeBrennanPhiDependability(input as never);
+      case "rhampseq-edit-qc": {
+        const mode = modeOf(input, ["rhamp-pcr-mix", "rhamp-edit-qc", "rhamp-uniformity-qc"], "rhamp-pcr-mix");
+        if (mode === "rhamp-edit-qc") return computeRhampEditQc(input as never);
+        if (mode === "rhamp-uniformity-qc") return computeRhampUniformityQc(input as never);
+        return computeRhampPcrMix(input as never);
+      }
+      case "eflornithine-pk-dosing": {
+        const mode = modeOf(input, ["efl-hat-dose", "efl-renal-gate", "efl-heme-neuro-gate"], "efl-hat-dose");
+        if (mode === "efl-renal-gate") return computeEflRenalGate(input as never);
+        if (mode === "efl-heme-neuro-gate") return computeEflHemeNeuroGate(input as never);
+        return computeEflHatDose(input as never);
+      }
+      case "tschuprow-t-contingency": return computeTschuprowT(input as never);
+      case "orwin-failsafe-n": return computeOrwinFailsafeN(input as never);
+      case "end-seq-dsb-qc": {
+        const mode = modeOf(input, ["end-plug-mix", "end-resection-qc", "end-strand-qc"], "end-plug-mix");
+        if (mode === "end-resection-qc") return computeEndResectionQc(input as never);
+        if (mode === "end-strand-qc") return computeEndStrandQc(input as never);
+        return computeEndPlugMix(input as never);
+      }
+      case "fexinidazole-pk-dosing": {
+        const mode = modeOf(input, ["fex-tier-dose", "fex-meal-gate", "fex-qtc-csf-gate"], "fex-tier-dose");
+        if (mode === "fex-meal-gate") return computeFexMealVomitGate(input as never);
+        if (mode === "fex-qtc-csf-gate") return computeFexQtcCsfGate(input as never);
+        return computeFexTierDose(input as never);
+      }
+      case "freeman-theta-ordinal": return computeFreemanTheta(input as never);
+      case "rosenthal-besd-effect": return computeRosenthalBesd(input as never);
+      case "t7e1-mismatch-qc": {
+        const mode = modeOf(input, ["t7e1-indel-calc", "t7e1-digest-mix", "t7e1-wt-qc"], "t7e1-indel-calc");
+        if (mode === "t7e1-digest-mix") return computeT7e1DigestMix(input as never);
+        if (mode === "t7e1-wt-qc") return computeT7e1WtQc(input as never);
+        return computeT7e1IndelCalc(input as never);
+      }
+      case "diethylcarbamazine-pk-dosing": {
+        const mode = modeOf(input, ["dec-filaria-dose", "dec-loaloa-gate", "dec-oncho-urine-gate"], "dec-filaria-dose");
+        if (mode === "dec-loaloa-gate") return computeDecLoaloaGate(input as never);
+        if (mode === "dec-oncho-urine-gate") return computeDecOnchoUrineGate(input as never);
+        return computeDecFilariaDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

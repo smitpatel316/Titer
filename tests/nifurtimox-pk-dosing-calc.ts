@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeNfxContraGate, computeNfxNeuroGate, computeNfxWtDose } from "../src/lib/nifurtimox-pk-dosing-calc";
+const w = computeNfxWtDose({ weightKg: 50 });
+assert.equal(w.ok, true); assert.equal(w.dailyMinMg, 400); assert.equal(w.dailyMaxMg, 500);
+assert.equal(computeNfxWtDose({ weightKg: 1 }).ok, false);
+const n = computeNfxNeuroGate({ neuroSymptom: "none" });
+assert.equal(n.ok, true); assert.ok(n.status.startsWith("CONTINUE"));
+assert.equal(computeNfxNeuroGate({ neuroSymptom: "bad" }).ok, false);
+const c = computeNfxContraGate({ riskFactor: "alcohol" });
+assert.equal(c.ok, true); assert.ok(c.status.startsWith("CONTRAINDICATED"));
+assert.equal(computeNfxContraGate({ riskFactor: "bad" }).ok, false);
+console.log("ok   nifurtimox-pk-dosing-calc tests passed");

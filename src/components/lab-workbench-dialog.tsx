@@ -906,6 +906,62 @@ import { GowerLegendreSimPanel } from "./gower-legendre-sim-panel";
 import { CicchettiFeinsteinPposPanel } from "./cicchetti-feinstein-ppos-panel";
 import { HtgtsTranslocQcDialog } from "./htgts-transloc-qc-dialog";
 import { IvermectinPkDosingDialog } from "./ivermectin-pk-dosing-dialog";
+import { PearsonHeronCosPanel } from "./pearson-heron-cos-panel";
+import { JoreskogRhoRelPanel } from "./joreskog-rho-rel-panel";
+import { DsbcaptureSeqQcDialog } from "./dsbcapture-seq-qc-dialog";
+import { NitazoxanidePkDosingDialog } from "./nitazoxanide-pk-dosing-dialog";
+import { FlanaganRulonRelPanel } from "./flanagan-rulon-rel-panel";
+import { KristofThreePartRelPanel } from "./kristof-three-part-rel-panel";
+import { BreakSeqDsbQcDialog } from "./break-seq-dsb-qc-dialog";
+import { MiltefosinePkDosingDialog } from "./miltefosine-pk-dosing-dialog";
+import { LivingstonK2RelPanel } from "./livingston-k2-rel-panel";
+import { HolstiCoderAgreePanel } from "./holsti-coder-agree-panel";
+import { GotisOfftargetQcDialog } from "./gotis-offtarget-qc-dialog";
+import { BenznidazolePkDosingDialog } from "./benznidazole-pk-dosing-dialog";
+import { RajuBetaRelPanel } from "./raju-beta-rel-panel";
+import { PerreaultLeighIrPanel } from "./perreault-leigh-ir-panel";
+import { UditasEditQcDialog } from "./uditas-edit-qc-dialog";
+import { NifurtimoxPkDosingDialog } from "./nifurtimox-pk-dosing-dialog";
+import { MosierCompositeRelPanel } from "./mosier-composite-rel-panel";
+import { SwaminathanHambletonKPanel } from "./swaminathan-hambleton-k-panel";
+import { CastSeqOfftargetQcDialog } from "./cast-seq-offtarget-qc-dialog";
+import { TriclabendazolePkDosingDialog } from "./triclabendazole-pk-dosing-dialog";
+import { AngoffSplitRelPanel } from "./angoff-split-rel-panel";
+import { GilmerFeldtRelPanel } from "./gilmer-feldt-rel-panel";
+import { PemSeqDsbQcDialog } from "./pem-seq-dsb-qc-dialog";
+import { ParomomycinPkDosingDialog } from "./paromomycin-pk-dosing-dialog";
+import { JamesDemareeRwgPanel } from "./james-demaree-rwg-panel";
+import { BrownHauensteinAwgPanel } from "./brown-hauenstein-awg-panel";
+import { IdlvCaptureQcDialog } from "./idlv-capture-qc-dialog";
+import { SuraminPkDosingDialog } from "./suramin-pk-dosing-dialog";
+import { KelleyTrueScorePanel } from "./kelley-true-score-panel";
+import { LordBinomialSemPanel } from "./lord-binomial-sem-panel";
+import { TagSeqOfftargetQcDialog } from "./tag-seq-offtarget-qc-dialog";
+import { TinidazolePkDosingDialog } from "./tinidazole-pk-dosing-dialog";
+import { CongerMultiKappaPanel } from "./conger-multi-kappa-panel";
+import { SubkoviakSingleAdminPanel } from "./subkoviak-single-admin-panel";
+import { ChangeSeqOfftargetQcDialog } from "./change-seq-offtarget-qc-dialog";
+import { MebendazolePkDosingDialog } from "./mebendazole-pk-dosing-dialog";
+import { LindellRwgStarPanel } from "./lindell-rwg-star-panel";
+import { FinnRAgreementPanel } from "./finn-r-agreement-panel";
+import { OneSeqOfftargetQcDialog } from "./one-seq-offtarget-qc-dialog";
+import { SecnidazolePkDosingDialog } from "./secnidazole-pk-dosing-dialog";
+import { CohenQCorrDiffPanel } from "./cohen-q-corr-diff-panel";
+import { MengDepCorrPanel } from "./meng-dep-corr-panel";
+import { TtissOfftargetQcDialog } from "./ttiss-offtarget-qc-dialog";
+import { PyrantelPkDosingDialog } from "./pyrantel-pk-dosing-dialog";
+import { ZouCorrDiffCiPanel } from "./zou-corr-diff-ci-panel";
+import { BrennanPhiDependabilityPanel } from "./brennan-phi-dependability-panel";
+import { RhampseqEditQcDialog } from "./rhampseq-edit-qc-dialog";
+import { EflornithinePkDosingDialog } from "./eflornithine-pk-dosing-dialog";
+import { TschuprowTContingencyPanel } from "./tschuprow-t-contingency-panel";
+import { OrwinFailsafeNPanel } from "./orwin-failsafe-n-panel";
+import { EndSeqDsbQcDialog } from "./end-seq-dsb-qc-dialog";
+import { FexinidazolePkDosingDialog } from "./fexinidazole-pk-dosing-dialog";
+import { FreemanThetaOrdinalPanel } from "./freeman-theta-ordinal-panel";
+import { RosenthalBesdEffectPanel } from "./rosenthal-besd-effect-panel";
+import { T7e1MismatchQcDialog } from "./t7e1-mismatch-qc-dialog";
+import { DiethylcarbamazinePkDosingDialog } from "./diethylcarbamazine-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1826,6 +1882,62 @@ export function LabWorkbenchDialog({
         return <GowerLegendreSimPanel onCreateTable={createTable("Gower-Legendre")} />;
       case "cicchetti-feinstein-ppos":
         return <CicchettiFeinsteinPposPanel onCreateTable={createTable("Cicchetti-Feinstein")} />;
+      case "pearson-heron-cos":
+        return <PearsonHeronCosPanel onCreateTable={createTable("Pearson-Heron Qcos")} />;
+      case "joreskog-rho-rel":
+        return <JoreskogRhoRelPanel onCreateTable={createTable("Joreskog Rho")} />;
+      case "flanagan-rulon-rel":
+        return <FlanaganRulonRelPanel onCreateTable={createTable("Flanagan-Rulon")} />;
+      case "kristof-three-part-rel":
+        return <KristofThreePartRelPanel onCreateTable={createTable("Kristof 3-Part")} />;
+      case "livingston-k2-rel":
+        return <LivingstonK2RelPanel onCreateTable={createTable("Livingston k^2")} />;
+      case "holsti-coder-agree":
+        return <HolstiCoderAgreePanel onCreateTable={createTable("Holsti CR")} />;
+      case "raju-beta-rel":
+        return <RajuBetaRelPanel onCreateTable={createTable("Raju Beta")} />;
+      case "perreault-leigh-ir":
+        return <PerreaultLeighIrPanel onCreateTable={createTable("Perreault-Leigh Ir")} />;
+      case "mosier-composite-rel":
+        return <MosierCompositeRelPanel onCreateTable={createTable("Mosier Composite")} />;
+      case "swaminathan-hambleton-k":
+        return <SwaminathanHambletonKPanel onCreateTable={createTable("Swaminathan-Hambleton")} />;
+      case "angoff-split-rel":
+        return <AngoffSplitRelPanel onCreateTable={createTable("Angoff Split-Half")} />;
+      case "gilmer-feldt-rel":
+        return <GilmerFeldtRelPanel onCreateTable={createTable("Gilmer-Feldt")} />;
+      case "james-demaree-rwg":
+        return <JamesDemareeRwgPanel onCreateTable={createTable("James-Demaree r_WG")} />;
+      case "brown-hauenstein-awg":
+        return <BrownHauensteinAwgPanel onCreateTable={createTable("Brown-Hauenstein a_WG")} />;
+      case "kelley-true-score":
+        return <KelleyTrueScorePanel onCreateTable={createTable("Kelley True Score")} />;
+      case "lord-binomial-sem":
+        return <LordBinomialSemPanel onCreateTable={createTable("Lord Binomial SEM")} />;
+      case "conger-multi-kappa":
+        return <CongerMultiKappaPanel onCreateTable={createTable("Conger Multi-Rater Kappa")} />;
+      case "subkoviak-single-admin":
+        return <SubkoviakSingleAdminPanel onCreateTable={createTable("Subkoviak Consistency")} />;
+      case "lindell-rwg-star":
+        return <LindellRwgStarPanel onCreateTable={createTable("Lindell r*_WG(J)")} />;
+      case "finn-r-agreement":
+        return <FinnRAgreementPanel onCreateTable={createTable("Finn r_F Agreement")} />;
+      case "cohen-q-corr-diff":
+        return <CohenQCorrDiffPanel onCreateTable={createTable("Cohen q Correlation Diff")} />;
+      case "meng-dep-corr":
+        return <MengDepCorrPanel onCreateTable={createTable("Meng Dependent Correlations")} />;
+      case "zou-corr-diff-ci":
+        return <ZouCorrDiffCiPanel onCreateTable={createTable("Zou Correlation-Diff CI")} />;
+      case "brennan-phi-dependability":
+        return <BrennanPhiDependabilityPanel onCreateTable={createTable("Brennan Phi Dependability")} />;
+      case "tschuprow-t-contingency":
+        return <TschuprowTContingencyPanel onCreateTable={createTable("Tschuprow T Contingency")} />;
+      case "orwin-failsafe-n":
+        return <OrwinFailsafeNPanel onCreateTable={createTable("Orwin Fail-Safe N")} />;
+      case "freeman-theta-ordinal":
+        return <FreemanThetaOrdinalPanel onCreateTable={createTable("Freeman theta")} />;
+      case "rosenthal-besd-effect":
+        return <RosenthalBesdEffectPanel onCreateTable={createTable("Rosenthal BESD")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -4996,6 +5108,146 @@ export function LabWorkbenchDialog({
         open={openDialogId === "ivermectin-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Ivermectin PK")}
+      />
+      <DsbcaptureSeqQcDialog
+        open={openDialogId === "dsbcapture-seq-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DSBCapture QC")}
+      />
+      <NitazoxanidePkDosingDialog
+        open={openDialogId === "nitazoxanide-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Nitazoxanide PK")}
+      />
+      <BreakSeqDsbQcDialog
+        open={openDialogId === "break-seq-dsb-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Break-seq QC")}
+      />
+      <MiltefosinePkDosingDialog
+        open={openDialogId === "miltefosine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Miltefosine PK")}
+      />
+      <GotisOfftargetQcDialog
+        open={openDialogId === "gotis-offtarget-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("GOTI QC")}
+      />
+      <BenznidazolePkDosingDialog
+        open={openDialogId === "benznidazole-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Benznidazole PK")}
+      />
+      <UditasEditQcDialog
+        open={openDialogId === "uditas-edit-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("UDiTaS QC")}
+      />
+      <NifurtimoxPkDosingDialog
+        open={openDialogId === "nifurtimox-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Nifurtimox PK")}
+      />
+      <CastSeqOfftargetQcDialog
+        open={openDialogId === "cast-seq-offtarget-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CAST-Seq QC")}
+      />
+      <TriclabendazolePkDosingDialog
+        open={openDialogId === "triclabendazole-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Triclabendazole PK")}
+      />
+      <PemSeqDsbQcDialog
+        open={openDialogId === "pem-seq-dsb-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("PEM-seq QC")}
+      />
+      <ParomomycinPkDosingDialog
+        open={openDialogId === "paromomycin-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Paromomycin PK")}
+      />
+      <IdlvCaptureQcDialog
+        open={openDialogId === "idlv-capture-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("IDLV Capture QC")}
+      />
+      <SuraminPkDosingDialog
+        open={openDialogId === "suramin-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Suramin PK")}
+      />
+      <TagSeqOfftargetQcDialog
+        open={openDialogId === "tag-seq-offtarget-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("TAG-seq QC")}
+      />
+      <TinidazolePkDosingDialog
+        open={openDialogId === "tinidazole-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Tinidazole PK")}
+      />
+      <ChangeSeqOfftargetQcDialog
+        open={openDialogId === "change-seq-offtarget-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CHANGE-seq QC")}
+      />
+      <MebendazolePkDosingDialog
+        open={openDialogId === "mebendazole-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Mebendazole PK")}
+      />
+      <OneSeqOfftargetQcDialog
+        open={openDialogId === "one-seq-offtarget-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ONE-seq QC")}
+      />
+      <SecnidazolePkDosingDialog
+        open={openDialogId === "secnidazole-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Secnidazole PK")}
+      />
+      <TtissOfftargetQcDialog
+        open={openDialogId === "ttiss-offtarget-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("TTISS QC")}
+      />
+      <PyrantelPkDosingDialog
+        open={openDialogId === "pyrantel-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Pyrantel PK")}
+      />
+      <RhampseqEditQcDialog
+        open={openDialogId === "rhampseq-edit-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("rhAmpSeq QC")}
+      />
+      <EflornithinePkDosingDialog
+        open={openDialogId === "eflornithine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Eflornithine PK")}
+      />
+      <EndSeqDsbQcDialog
+        open={openDialogId === "end-seq-dsb-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("END-seq QC")}
+      />
+      <FexinidazolePkDosingDialog
+        open={openDialogId === "fexinidazole-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Fexinidazole PK")}
+      />
+      <T7e1MismatchQcDialog
+        open={openDialogId === "t7e1-mismatch-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("T7E1 QC")}
+      />
+      <DiethylcarbamazinePkDosingDialog
+        open={openDialogId === "diethylcarbamazine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DEC PK")}
       />
     </>
   );

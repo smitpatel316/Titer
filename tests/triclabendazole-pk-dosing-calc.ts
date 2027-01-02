@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeTcbBiliaryGate, computeTcbQtcGate, computeTcbWtDose } from "../src/lib/triclabendazole-pk-dosing-calc";
+const w = computeTcbWtDose({ weightKg: 62.5 });
+assert.equal(w.ok, true); assert.equal(w.roundedPerDoseMg, 625); assert.equal(w.totalCourseMg, 1250);
+const q = computeTcbQtcGate({ qtcMs: 420 });
+assert.equal(q.ok, true); assert.ok(q.status.startsWith("PROCEED"));
+const b = computeTcbBiliaryGate({ altUlnRatio: 1.4 });
+assert.equal(b.ok, true); assert.ok(b.status.startsWith("STANDARD"));
+assert.equal(computeTcbQtcGate({ qtcMs: 900 }).ok, false);
+console.log("ok   triclabendazole-pk-dosing-calc tests passed");

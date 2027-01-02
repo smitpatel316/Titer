@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeGotFacsQc, computeGotInjMix, computeGotSnvQc } from "../src/lib/gotis-offtarget-qc-calc";
+const m = computeGotInjMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 44) < 1e-9);
+const f = computeGotFacsQc({ purityPct: 97.5 });
+assert.equal(f.ok, true); assert.ok(f.status.startsWith("PASS"));
+const s = computeGotSnvQc({ snvFold: 1.1 });
+assert.equal(s.ok, true); assert.ok(s.status.startsWith("BASELINE"));
+assert.equal(computeGotSnvQc({ snvFold: 500 }).ok, false);
+console.log("ok   gotis-offtarget-qc-calc tests passed");

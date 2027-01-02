@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computePrmRenalGate, computePrmUlcerGate, computePrmWtDose } from "../src/lib/paromomycin-pk-dosing-calc";
+const w = computePrmWtDose({ weightKg: 60, mgPerKgDay: 30 });
+assert.equal(w.ok, true); assert.equal(w.tidCaps250, 2); assert.equal(w.tidMg, 500);
+const u = computePrmUlcerGate({ bowelStatus: "intact" });
+assert.equal(u.ok, true); assert.ok(u.status.startsWith("STANDARD"));
+assert.equal(computePrmUlcerGate({ bowelStatus: "bad" }).ok, false);
+const r = computePrmRenalGate({ crclMlMin: 85 });
+assert.equal(r.ok, true); assert.ok(r.status.startsWith("STANDARD"));
+assert.equal(computePrmRenalGate({ crclMlMin: 0 }).ok, false);
+console.log("ok   paromomycin-pk-dosing-calc tests passed");
