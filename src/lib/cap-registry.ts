@@ -1432,6 +1432,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/f-beta-precision-recall.ts:parseStrictFinite": "one panel field",
   "src/lib/capture-c-target-qc-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/tafenoquine-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/silhouette-cluster-score.ts:parseSilhouetteGroupsText": "one pasted panel table/list",
+  "src/stats/column/cophenetic-corr-tree.ts:parseCopheneticPairsText": "one pasted panel table/list",
+  "src/lib/three-c-qpcr-loop-qc-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/quinine-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

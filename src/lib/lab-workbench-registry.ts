@@ -8850,6 +8850,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Tafenoquine P. vivax single-dose radical cure, Arakoda weekly prophylaxis, and mandatory quantitative G6PD >= 70% safety gate.",
     keywords: ["tafenoquine", "krintafel", "kozenis", "arakoda", "vivax", "g6pd", "malaria", "pk", "dosing"],
   },
+  {
+    id: "silhouette-cluster-score",
+    title: "Cluster Silhouette Score (Rousseeuw)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Rousseeuw (1987) cluster silhouette width (s), per-cluster means, negative-silhouette count, and structure strength band.",
+    keywords: ["silhouette", "rousseeuw", "cluster-validation", "cohesion", "separation", "clustering"],
+  },
+  {
+    id: "cophenetic-corr-tree",
+    title: "Cophenetic Correlation (Dendrogram)",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Sokal-Rohlf cophenetic correlation coefficient (c), c^2, and ultrametric RMSE comparing pairwise distances to a dendrogram.",
+    keywords: ["cophenetic", "dendrogram", "ultrametric", "hierarchical-clustering", "sokal-rohlf", "tree-fidelity"],
+  },
+  {
+    id: "three-c-qpcr-loop-qc",
+    title: "3C-qPCR Digestion & BAC Loop QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "3C-qPCR restriction digestion efficiency, BAC standard-curve normalization, and chromatin loop peak enrichment QC.",
+    keywords: ["3c-qpcr", "chromatin-loops", "bac-standard", "digestion-efficiency", "crosslinking", "3d-genome", "qc"],
+  },
+  {
+    id: "quinine-pk-dosing",
+    title: "Quinine Malaria PK & Safety Gate",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "WHO IV quinine dihydrochloride loading/maintenance severe malaria dosing, oral quinine sulfate, and hypoglycemia/QTc/blackwater gate.",
+    keywords: ["quinine", "malaria", "dihydrochloride", "sulfate", "hypoglycemia", "qtc", "cinchonism", "pk", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(
