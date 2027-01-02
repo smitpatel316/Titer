@@ -1131,6 +1131,10 @@ import { computeCalinskiHarabasz } from "../stats/column/calinski-harabasz-idx";
 import { computeVMeasure } from "../stats/column/v-measure-cluster";
 import { computePlacCisQc, computePlacDupQc, computePlacMix } from "./plac-seq-loop-qc-calc";
 import { computeCqMalariaDose, computeCqProphylaxis, computeCqSafetyGate } from "./chloroquine-pk-dosing-calc";
+import { computeDaviesBouldin } from "../stats/column/davies-bouldin-index";
+import { computeFBetaScore } from "../stats/column/f-beta-precision-recall";
+import { computeCaptureCDupQc, computeCaptureCOligoMix, computeCaptureCOnTarget } from "./capture-c-target-qc-calc";
+import { computeTqG6pdGate, computeTqProphylaxis, computeTqRadicalCure } from "./tafenoquine-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3341,6 +3345,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "v-measure-cluster": { counts: [[40, 2, 0], [1, 35, 3], [0, 2, 42]], beta: 1 },
   "plac-seq-loop-qc": { mode: "ps-ligation-mix", sampleCount: 4, cellsPerRxnMillions: 2, mboiUnitsPerRxn: 100, antibodyUgPerRxn: 5, overagePct: 10 },
   "chloroquine-pk-dosing": { mode: "cq-malaria-dose", weightKg: 65, applyAdultCaps: "yes" },
+  "davies-bouldin-index": { groups: [[1.0, 1.3, 1.1, 1.4, 1.2], [5.1, 5.4, 4.9, 5.2, 5.0], [9.2, 8.9, 9.4, 9.1, 9.0]], scatterMode: "mad" },
+  "f-beta-precision-recall": { tp: 84, fp: 12, fn: 16, tn: 188, beta: 2 },
+  "capture-c-target-qc": { mode: "cc-oligo-mix", viewpointCount: 40, probesPerViewpoint: 2, libraryCount: 6, libUgPerHyb: 2, overagePct: 10 },
+  "tafenoquine-pk-dosing": { mode: "tq-radical-cure", weightKg: 65, ageYears: 30 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -7365,6 +7373,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "cq-prophylaxis") return computeCqProphylaxis(input as never);
         if (mode === "cq-safety-gate") return computeCqSafetyGate(input as never);
         return computeCqMalariaDose(input as never);
+      }
+      case "davies-bouldin-index": return computeDaviesBouldin(input as never);
+      case "f-beta-precision-recall": return computeFBetaScore(input as never);
+      case "capture-c-target-qc": {
+        const mode = modeOf(input, ["cc-oligo-mix", "cc-ontarget-qc", "cc-dup-qc"], "cc-oligo-mix");
+        if (mode === "cc-ontarget-qc") return computeCaptureCOnTarget(input as never);
+        if (mode === "cc-dup-qc") return computeCaptureCDupQc(input as never);
+        return computeCaptureCOligoMix(input as never);
+      }
+      case "tafenoquine-pk-dosing": {
+        const mode = modeOf(input, ["tq-radical-cure", "tq-prophylaxis", "tq-g6pd-gate"], "tq-radical-cure");
+        if (mode === "tq-prophylaxis") return computeTqProphylaxis(input as never);
+        if (mode === "tq-g6pd-gate") return computeTqG6pdGate(input as never);
+        return computeTqRadicalCure(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

@@ -1428,6 +1428,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/v-measure-cluster.ts:parseVMeasureMatrixText": "one pasted panel table/list",
   "src/lib/plac-seq-loop-qc-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/chloroquine-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/davies-bouldin-index.ts:parseDbGroupsText": "one pasted panel table/list",
+  "src/stats/column/f-beta-precision-recall.ts:parseStrictFinite": "one panel field",
+  "src/lib/capture-c-target-qc-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/tafenoquine-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

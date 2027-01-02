@@ -970,6 +970,10 @@ import { CalinskiHarabaszIdxPanel } from "./calinski-harabasz-idx-panel";
 import { VMeasureClusterPanel } from "./v-measure-cluster-panel";
 import { PlacSeqLoopQcDialog } from "./plac-seq-loop-qc-dialog";
 import { ChloroquinePkDosingDialog } from "./chloroquine-pk-dosing-dialog";
+import { DaviesBouldinIndexPanel } from "./davies-bouldin-index-panel";
+import { FBetaPrecisionRecallPanel } from "./f-beta-precision-recall-panel";
+import { CaptureCTargetQcDialog } from "./capture-c-target-qc-dialog";
+import { TafenoquinePkDosingDialog } from "./tafenoquine-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1970,6 +1974,10 @@ export function LabWorkbenchDialog({
         return <CalinskiHarabaszIdxPanel onCreateTable={createTable("Calinski-Harabasz CH")} />;
       case "v-measure-cluster":
         return <VMeasureClusterPanel onCreateTable={createTable("V-Measure Clustering")} />;
+      case "davies-bouldin-index":
+        return <DaviesBouldinIndexPanel onCreateTable={createTable("Davies-Bouldin DB")} />;
+      case "f-beta-precision-recall":
+        return <FBetaPrecisionRecallPanel onCreateTable={createTable("F_beta Score")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -5260,6 +5268,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "chloroquine-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Chloroquine PK")}
+      />
+      <CaptureCTargetQcDialog
+        open={openDialogId === "capture-c-target-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Capture-C QC")}
+      />
+      <TafenoquinePkDosingDialog
+        open={openDialogId === "tafenoquine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Tafenoquine PK")}
       />
     </>
   );
