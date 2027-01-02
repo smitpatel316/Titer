@@ -8690,6 +8690,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Artemether-lumefantrine WHO 6-dose weight-band malaria schedule, fatty-meal/emesis gate, and QTc/CYP3A4-inducer gate.",
     keywords: ["artemether", "lumefantrine", "malaria", "act", "qtc", "cyp3a4", "pk", "dosing"],
   },
+  {
+    id: "goodman-kruskal-tau-nom",
+    title: "Goodman-Kruskal tau Nominal PRE",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Goodman & Kruskal (1954) asymmetric tau proportional-reduction-in-error nominal association and Margolin-Light C statistic.",
+    keywords: ["goodman-kruskal-tau", "tau", "nominal", "pre", "contingency", "margolin-light", "association"],
+  },
+  {
+    id: "rosemberg-failsafe-n",
+    title: "Rosenberg Weighted Fail-Safe N+",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Rosenberg (2005) inverse-variance weighted fail-safe N+ for fixed-effects meta-analysis file-drawer robustness.",
+    keywords: ["rosemberg", "rosenberg", "failsafe", "file-drawer", "meta-analysis", "inverse-variance", "publication-bias"],
+  },
+  {
+    id: "micro-c-chromatin-qc",
+    title: "Micro-C Nucleosome 3D Chromatin QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Micro-C DSG dual-crosslinking planner, cis-long/trans contact QC, and dinucleosome ligation/duplication QC.",
+    keywords: ["micro-c", "chromatin", "3d-genome", "dsg", "mnase", "cis-trans", "dinucleosome", "qc"],
+  },
+  {
+    id: "stibogluconate-pk-dosing",
+    title: "Sodium Stibogluconate (SSG) PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Sodium stibogluconate 20 mg SbV/kg/day leishmaniasis dosing, ECG QTc/arrhythmia hold gate, and pancreatitis/LFT gate.",
+    keywords: ["stibogluconate", "ssg", "antimonial", "leishmaniasis", "qtc", "pancreatitis", "pk", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(
