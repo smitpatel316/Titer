@@ -24,10 +24,10 @@ check("A2: whats-new 2.27.0 does not claim every calculator since 2.25.0", () =>
   assert.ok(whatsNew.includes("Correction (sweep 180)"));
 });
 
-check("registry = hub dispatch = MCP adapter/examples (1068, set-equal)", () => {
+check("registry = hub dispatch = MCP adapter/examples (1072, set-equal)", () => {
   const ids = WORKBENCH_TOOLS.map((t) => t.id);
-  assert.equal(ids.length, 1068);
-  assert.equal(new Set(ids).size, 1068);
+  assert.equal(ids.length, 1072);
+  assert.equal(new Set(ids).size, 1072);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const calc = src("src/lib/workbench-calculator.ts");
   for (const id of ids) {
