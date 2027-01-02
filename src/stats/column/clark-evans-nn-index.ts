@@ -11,7 +11,7 @@ export interface ClarkEvansInput {
 }
 
 export interface ClarkEvansResult {
-  density: number;
+  density: number | null;
   expectedCsrDist: number;
   clarkEvansR: number;
   standardError: number;
@@ -28,7 +28,7 @@ export type ClarkEvansOutput =
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
+  if (!t) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -43,20 +43,25 @@ function erfcApprox(x: number): number {
 
 export function computeClarkEvans(input: ClarkEvansInput): ClarkEvansOutput {
   const { meanObservedDist, pointCount, studyArea, perimeter } = input;
-  if (!Number.isFinite(meanObservedDist) || meanObservedDist <= 0 || meanObservedDist > 1000000000) {
-    return { ok: false, error: "meanObservedDist must be finite, > 0, and <= 1000000000." };
+  // Sweep210: meanObservedDist = 0 is a real observation (all points
+  // coincident, R = 0); pointCount 2-3 still defines the CSR expectation
+  // and SE, so allow n >= 2.
+  if (!Number.isFinite(meanObservedDist) || meanObservedDist < 0 || meanObservedDist > 1000000000) {
+    return { ok: false, error: "meanObservedDist must be finite, >= 0, and <= 1000000000." };
   }
-  if (!Number.isFinite(pointCount) || !Number.isInteger(pointCount) || pointCount < 4 || pointCount > 1000000) {
-    return { ok: false, error: "pointCount must be an integer 4-1000000." };
+  if (!Number.isFinite(pointCount) || !Number.isInteger(pointCount) || pointCount < 2 || pointCount > 1000000) {
+    return { ok: false, error: "pointCount must be an integer 2-1000000." };
   }
-  if (!Number.isFinite(studyArea) || studyArea <= 0 || studyArea > 1000000000000) {
-    return { ok: false, error: "studyArea must be finite, > 0, and <= 1000000000000." };
+  if (!Number.isFinite(studyArea) || studyArea <= 0) {
+    return { ok: false, error: "studyArea must be finite and > 0." };
   }
-  if (!Number.isFinite(perimeter) || perimeter < 0 || perimeter > 1000000000) {
-    return { ok: false, error: "perimeter must be finite, >= 0, and <= 1000000000 (0 = classical uncorrected)." };
+  if (!Number.isFinite(perimeter) || perimeter < 0) {
+    return { ok: false, error: "perimeter must be finite and >= 0 (0 = classical uncorrected)." };
   }
 
-  const density = pointCount / studyArea;
+  // Density can overflow (n=4, A=1e-320) while R/z/p stay finite; null it.
+  const densityRaw = pointCount / studyArea;
+  const density = Number.isFinite(densityRaw) ? densityRaw : null;
   const sqrtAreaOverN = Math.sqrt(studyArea / pointCount);
   const edgeCorrected = perimeter > 0;
 
@@ -99,7 +104,7 @@ export function computeClarkEvans(input: ClarkEvansInput): ClarkEvansOutput {
       rows: [
         ["Clark-Evans index (R = r_O / r_E)", clarkEvansR.toFixed(6), pattern],
         ["Observed / Expected NN dist", `${meanObservedDist.toPrecision(5)} / ${expectedCsrDist.toPrecision(5)}`, edgeCorrected ? "Donnelly (1978) edge-corrected" : "Classical Clark & Evans (1954)"],
-        ["Point density (n / A)", density.toPrecision(5), `n = ${String(pointCount)}, A = ${studyArea.toPrecision(5)}`],
+        ["Point density (n / A)", density === null ? "undefined (overflow)" : density.toPrecision(5), `n = ${String(pointCount)}, A = ${studyArea.toPrecision(5)}`],
         ["z-score / two-sided p-value", `${zScore.toFixed(4)} / ${twoSidedP < 1e-4 ? twoSidedP.toExponential(3) : twoSidedP.toFixed(6)}`, `SE = ${standardError.toPrecision(5)}`],
       ],
     },

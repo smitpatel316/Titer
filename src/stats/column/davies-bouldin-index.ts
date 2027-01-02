@@ -20,8 +20,8 @@ export interface DaviesBouldinResult {
   dbIndex: number;
   worstRatio: number;
   worstPair: string;
-  meanScatter: number;
-  minCentroidGap: number;
+  meanScatter: number | null;
+  minCentroidGap: number | null;
   band: string;
   tableData: TableData;
 }
@@ -73,33 +73,36 @@ export function computeDaviesBouldin(input: DaviesBouldinInput): DaviesBouldinOu
   if (totalN > 2000) return { ok: false, error: "At most 2000 total points supported." };
   const base = anchor as number;
 
-  let maxShift = 0;
+  // Sweep210: halved coordinates so opposite-extreme values do not
+  // overflow v - anchor to Infinity.
+  let maxShiftHalf = 0;
   for (let g = 0; g < k; g++) {
     for (let i = 0; i < groups[g].length; i++) {
-      const d = Math.abs(groups[g][i] - base);
-      if (d > maxShift) maxShift = d;
+      const d = Math.abs(groups[g][i] / 2 - base / 2);
+      if (d > maxShiftHalf) maxShiftHalf = d;
     }
   }
-  if (maxShift === 0) {
+  if (maxShiftHalf === 0) {
     return { ok: false, error: "All observations are identical; cluster centroids coincide." };
   }
+  const scaledVal = (v: number) => (v / 2 - base / 2) / maxShiftHalf;
 
   const meanS = new Array<number>(k).fill(0);
   const scatterS = new Array<number>(k).fill(0);
   for (let g = 0; g < k; g++) {
     const arr = groups[g];
     let sum = 0;
-    for (let i = 0; i < arr.length; i++) sum += (arr[i] - base) / maxShift;
+    for (let i = 0; i < arr.length; i++) sum += scaledVal(arr[i]);
     const mu = sum / arr.length;
     meanS[g] = mu;
     if (scatterMode === "mad") {
       let acc = 0;
-      for (let i = 0; i < arr.length; i++) acc += Math.abs((arr[i] - base) / maxShift - mu);
+      for (let i = 0; i < arr.length; i++) acc += Math.abs(scaledVal(arr[i]) - mu);
       scatterS[g] = acc / arr.length;
     } else {
       let acc = 0;
       for (let i = 0; i < arr.length; i++) {
-        const d = (arr[i] - base) / maxShift - mu;
+        const d = scaledVal(arr[i]) - mu;
         acc += d * d;
       }
       scatterS[g] = Math.sqrt(acc / arr.length);
@@ -110,7 +113,9 @@ export function computeDaviesBouldin(input: DaviesBouldinInput): DaviesBouldinOu
   for (let i = 0; i < k; i++) {
     for (let j = i + 1; j < k; j++) {
       const gap = Math.abs(meanS[i] - meanS[j]);
-      if (gap <= 1e-15) {
+      // Sweep210: exact-zero check only; an absolute 1e-15 scaled
+      // threshold rejected distinct centroids with DB ~ 1e15.
+      if (gap === 0) {
         return { ok: false, error: `Clusters ${i + 1} and ${j + 1} have identical centroids (M_ij = 0).` };
       }
       if (gap < minGapS) minGapS = gap;
@@ -138,8 +143,10 @@ export function computeDaviesBouldin(input: DaviesBouldinInput): DaviesBouldinOu
     }
   }
   const dbIndex = sumD / k;
-  const meanScatter = (scatterS.reduce((a, b) => a + b, 0) / k) * maxShift;
-  const minCentroidGap = minGapS * maxShift;
+  const meanScatterRaw = (scatterS.reduce((a, b) => a + b, 0) / k) * maxShiftHalf * 2;
+  const meanScatter = Number.isFinite(meanScatterRaw) ? meanScatterRaw : null;
+  const minGapRaw = minGapS * maxShiftHalf * 2;
+  const minCentroidGap = Number.isFinite(minGapRaw) ? minGapRaw : null;
 
   const band = dbIndex < 0.5
     ? "Well-separated compact clusters (DB < 0.50; lower is better)"
@@ -164,8 +171,8 @@ export function computeDaviesBouldin(input: DaviesBouldinInput): DaviesBouldinOu
         ["Clusters (k) / Observations (N)", `${String(k)} / ${String(totalN)}`, `Scatter = ${scatterMode.toUpperCase()}`],
         ["Davies-Bouldin index (DB)", dbIndex.toFixed(6), band],
         ["Worst cluster pair R_ij", `${worstRatio.toFixed(6)} (${worstPair})`, "Highest (S_i + S_j) / |mu_i - mu_j|"],
-        ["Mean intra-cluster scatter", meanScatter.toPrecision(6), "Average S_i across clusters"],
-        ["Min centroid separation", minCentroidGap.toPrecision(6), "Smallest |mu_i - mu_j|"],
+        ["Mean intra-cluster scatter", meanScatter === null ? "undefined (overflow)" : meanScatter.toPrecision(6), "Average S_i across clusters"],
+        ["Min centroid separation", minCentroidGap === null ? "undefined (overflow)" : minCentroidGap.toPrecision(6), "Smallest |mu_i - mu_j|"],
       ],
     },
   });

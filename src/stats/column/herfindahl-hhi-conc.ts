@@ -68,7 +68,12 @@ export function computeHerfindahlHhi(input: HerfindahlHhiInput): Result<Herfinda
   shares.sort((a, b) => b - a);
   const k = values.length;
   const hhi10000 = hhiUnit * 10000;
-  const normalizedHStar = Math.max(0, Math.min(1, (hhiUnit - 1 / k) / (1 - 1 / k)));
+  // Sweep210: normalized H* is defined over entities that actually hold
+  // share; zero-share entries must not change it ([1,1,0] gave 0.25 vs
+  // [1,1] giving 0). A single non-zero entity is a monopoly: H* = 1.
+  const normalizedHStar = nonZeroCount <= 1
+    ? 1
+    : Math.max(0, Math.min(1, (hhiUnit - 1 / nonZeroCount) / (1 - 1 / nonZeroCount)));
   const effectiveEntities = 1 / hhiUnit;
   const cr1Pct = shares[0] * 100;
   let cr4Sum = 0;
@@ -95,9 +100,9 @@ export function computeHerfindahlHhi(input: HerfindahlHhiInput): Result<Herfinda
       columns: ["Herfindahl-Hirschman Concentration Metric", "Value", "Notes"],
       rows: [
         ["Entities (K) / Non-zero", `${String(k)} / ${String(nonZeroCount)}`, "Input vector size"],
-        ["HHI (0 to 1 scale)", hhiUnit.toFixed(4), "Sum p_i^2 (range [1/K, 1])"],
+        ["HHI (0 to 1 scale)", hhiUnit.toFixed(4), "Sum p_i^2 (range [1/K_nonzero, 1])"],
         ["HHI (0 to 10,000 scale)", hhi10000.toFixed(1), concentrationBand],
-        ["Normalized H* (0 to 1)", normalizedHStar.toFixed(4), "(HHI - 1/K) / (1 - 1/K)"],
+        ["Normalized H* (0 to 1)", normalizedHStar.toFixed(4), "(HHI - 1/K_nonzero) / (1 - 1/K_nonzero)"],
         ["Effective equal entities (1 / HHI)", effectiveEntities.toFixed(3), "Inverse concentration (Hill q = 2)"],
         ["Top-1 (CR1) / Top-4 (CR4) share (%)", `${cr1Pct.toFixed(2)}% / ${cr4Pct.toFixed(2)}%`, "Cumulative top shares"],
       ],

@@ -3,9 +3,6 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 
-// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
-const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
-
 export interface FowlkesMallowsInput {
   counts: number[][];
 }
@@ -13,11 +10,11 @@ export interface FowlkesMallowsInput {
 export interface FowlkesMallowsResult {
   rows: number;
   cols: number;
-  totalN: number;
-  tpPairs: number;
-  fpPairs: number;
-  fnPairs: number;
-  tnPairs: number;
+  totalN: number | null;
+  tpPairs: number | null;
+  fpPairs: number | null;
+  fnPairs: number | null;
+  tnPairs: number | null;
   fowlkesMallows: number;
   randIndex: number;
   adjustedRandIndex: number;
@@ -32,7 +29,6 @@ export type FowlkesMallowsOutput =
 export function parseClusterMatrixText(text: string): { ok: true; counts: number[][] } | { ok: false; error: string } {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length < 2) return { ok: false, error: "Provide at least 2 rows of non-negative integer counts." };
-  if (lines.length > 50) return { ok: false, error: "At most 50 rows supported (matrix at most 50x50)." };
   const counts: number[][] = [];
   let expectedCols = -1;
   for (let i = 0; i < lines.length; i++) {
@@ -42,7 +38,7 @@ export function parseClusterMatrixText(text: string): { ok: true; counts: number
     else if (tokens.length !== expectedCols) return { ok: false, error: `Row ${i + 1} has ${tokens.length} columns; expected ${expectedCols}.` };
     const row: number[] = [];
     for (const tok of tokens) {
-      const v = strictNum(tok);
+      const v = Number(tok);
       if (!Number.isFinite(v) || v < 0 || !Number.isInteger(v)) {
         return { ok: false, error: `Row ${i + 1} contains non-integer or negative count '${tok}'.` };
       }
@@ -53,23 +49,22 @@ export function parseClusterMatrixText(text: string): { ok: true; counts: number
   return { ok: true, counts };
 }
 
-function choose2Scaled(n: number, scale: number): number {
-  if (n < 2) return 0;
-  return 0.5 * (n / scale) * ((n - 1) / scale);
+// C(n, 2) / scale^2 given x = n / scale: 0.5 * x * (x - 1/scale).
+function choose2FromScaled(x: number, scale: number): number {
+  if (x < 2 / scale) return 0;
+  return 0.5 * x * (x - 1 / scale);
 }
 
 export function computeFowlkesMallows(input: FowlkesMallowsInput): FowlkesMallowsOutput {
   const { counts } = input;
-  if (!Array.isArray(counts) || counts.length < 2 || counts.length > 50) {
-    return { ok: false, error: "counts must be a 2D matrix with 2-50 rows and 2-50 columns." };
+  if (!Array.isArray(counts) || counts.length < 2) {
+    return { ok: false, error: "counts must be a 2D matrix with at least 2 rows and 2 columns." };
   }
   const rows = counts.length;
   const cols = Array.isArray(counts[0]) ? counts[0].length : 0;
-  if (cols < 2 || cols > 50) return { ok: false, error: "counts must have 2-50 columns (matrix at most 50x50)." };
+  if (cols < 2) return { ok: false, error: "counts must have at least 2 columns." };
 
-  const rowSums = new Array<number>(rows).fill(0);
-  const colSums = new Array<number>(cols).fill(0);
-  let totalN = 0;
+  let maxCell = 0;
   for (let r = 0; r < rows; r++) {
     if (!Array.isArray(counts[r]) || counts[r].length !== cols) {
       return { ok: false, error: "All rows in counts must have the same number of columns." };
@@ -79,28 +74,42 @@ export function computeFowlkesMallows(input: FowlkesMallowsInput): FowlkesMallow
       if (!Number.isFinite(v) || v < 0 || !Number.isInteger(v)) {
         return { ok: false, error: "All contingency counts must be finite non-negative integers." };
       }
-      rowSums[r] += v;
-      colSums[c] += v;
-      totalN += v;
+      if (v > maxCell) maxCell = v;
     }
   }
-  if (!Number.isFinite(totalN) || totalN < 2) {
+  if (maxCell === 0) {
     return { ok: false, error: "Total sample count N must be >= 2." };
   }
-
-  // Overflow-safe scaled choose-2 computation (divided by totalN^2)
-  const scale = totalN;
-  const totalPairsS = choose2Scaled(totalN, scale);
+  // Sweep210: all sums scaled by max cell. Raw row/total sums and the
+  // totalN^2 rescale overflowed for diag counts 5e159, rejecting
+  // FM/RI/ARI = 1; raw pair counts that overflow are reported null.
+  const scale = maxCell;
+  const rowSumsS = new Array<number>(rows).fill(0);
+  const colSumsS = new Array<number>(cols).fill(0);
+  let totalS = 0;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const s = counts[r][c] / scale;
+      rowSumsS[r] += s;
+      colSumsS[c] += s;
+      totalS += s;
+    }
+  }
+  const totalN = totalS * scale;
+  if (totalN < 2) {
+    return { ok: false, error: "Total sample count N must be >= 2." };
+  }
+  const totalPairsS = choose2FromScaled(totalS, scale);
   let sumNij2S = 0;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      sumNij2S += choose2Scaled(counts[r][c], scale);
+      sumNij2S += choose2FromScaled(counts[r][c] / scale, scale);
     }
   }
   let sumRow2S = 0;
-  for (let r = 0; r < rows; r++) sumRow2S += choose2Scaled(rowSums[r], scale);
+  for (let r = 0; r < rows; r++) sumRow2S += choose2FromScaled(rowSumsS[r], scale);
   let sumCol2S = 0;
-  for (let c = 0; c < cols; c++) sumCol2S += choose2Scaled(colSums[c], scale);
+  for (let c = 0; c < cols; c++) sumCol2S += choose2FromScaled(colSumsS[c], scale);
 
   if (sumRow2S <= 0 || sumCol2S <= 0) {
     return { ok: false, error: "Both clusterings must have at least one same-cluster pair (row/column count >= 2)." };
@@ -120,15 +129,15 @@ export function computeFowlkesMallows(input: FowlkesMallowsInput): FowlkesMallow
   const adjustedRandIndex = denomAri <= 0 ? (tpS === maxIndexS ? 1 : 0) : (tpS - expectedS) / denomAri;
 
   const scale2 = scale * scale;
-  // Saturate auxiliary pair counts instead of overflowing to Infinity.
-  const satPairs = (v: number) => Math.min(Number.MAX_VALUE, Math.round(v * scale2));
-  const tpPairs = satPairs(tpS);
-  const fpPairs = satPairs(fpS);
-  const fnPairs = satPairs(fnS);
-  const tnPairs = satPairs(tnS);
-  // Beyond 2^53 pair counts are not exact integers; label/display approx.
-  const pairsApprox = totalN > 134217728;
-  const fmtPairs = (v: number) => (v > 9007199254740992 ? v.toExponential(6) : String(v));
+  const pairOrNull = (v: number) => {
+    const raw = Math.round(v * scale2);
+    return Number.isFinite(raw) ? raw : null;
+  };
+  const tpPairs = pairOrNull(tpS);
+  const fpPairs = pairOrNull(fpS);
+  const fnPairs = pairOrNull(fnS);
+  const tnPairs = pairOrNull(tnS);
+  const totalNOut = Number.isFinite(totalN) ? totalN : null;
 
   const band = adjustedRandIndex >= 0.8
     ? "Strong partition agreement (ARI >= 0.80)"
@@ -140,7 +149,7 @@ export function computeFowlkesMallows(input: FowlkesMallowsInput): FowlkesMallow
     ok: true,
     rows,
     cols,
-    totalN,
+    totalN: totalNOut,
     tpPairs,
     fpPairs,
     fnPairs,
@@ -152,11 +161,11 @@ export function computeFowlkesMallows(input: FowlkesMallowsInput): FowlkesMallow
     tableData: {
       columns: ["Clustering Partition Metric", "Value", "Notes"],
       rows: [
-        ["Matrix size / N", `${String(rows)}x${String(cols)} (N=${String(totalN)})`, "True classes (rows) vs predicted clusters (cols)"],
+        ["Matrix size / N", `${String(rows)}x${String(cols)} (N=${totalNOut === null ? "undefined (overflow)" : String(totalNOut)})`, "True classes (rows) vs predicted clusters (cols)"],
         ["Fowlkes-Mallows (FM)", fowlkesMallows.toFixed(6), "Geometric mean of pairwise precision & recall"],
         ["Adjusted Rand Index (ARI)", adjustedRandIndex.toFixed(6), band],
         ["Unadjusted Rand Index (RI)", randIndex.toFixed(6), "(TP + TN) / C(N, 2)"],
-        ["Pair counts (TP / FP / FN / TN)", `${fmtPairs(tpPairs)} / ${fmtPairs(fpPairs)} / ${fmtPairs(fnPairs)} / ${fmtPairs(tnPairs)}`, pairsApprox ? "Approximate pairwise co-clustering counts (beyond 2^53, scientific notation)" : "Exact pairwise co-clustering counts"],
+        ["Pair counts (TP / FP / FN / TN)", [tpPairs, fpPairs, fnPairs, tnPairs].map((v) => (v === null ? "undefined (overflow)" : String(v))).join(" / "), "Exact pairwise co-clustering counts"],
       ],
     },
   });

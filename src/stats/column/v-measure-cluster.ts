@@ -18,7 +18,7 @@ export interface VMeasureInput {
 export interface VMeasureResult {
   rows: number;
   cols: number;
-  totalN: number;
+  totalN: number | null;
   beta: number;
   entropyC: number;
   entropyK: number;
@@ -126,11 +126,14 @@ export function computeVMeasure(input: VMeasureInput): VMeasureOutput {
   }
 
   const mutualInfo = Math.max(0, entropyC - condCgivenK);
-  const homogeneity = entropyC <= 1e-15 ? 1 : Math.max(0, Math.min(1, 1 - condCgivenK / entropyC));
-  const completeness = entropyK <= 1e-15 ? 1 : Math.max(0, Math.min(1, 1 - condKgivenC / entropyK));
+  // Sweep210: only an exactly-zero entropy (single class/cluster) forces
+  // homogeneity/completeness to 1; a tiny positive entropy must still be
+  // divided through, not short-circuited by an absolute 1e-15 threshold.
+  const homogeneity = entropyC === 0 ? 1 : Math.max(0, Math.min(1, 1 - condCgivenK / entropyC));
+  const completeness = entropyK === 0 ? 1 : Math.max(0, Math.min(1, 1 - condKgivenC / entropyK));
   const denomV = beta * homogeneity + completeness;
   const vMeasure = denomV <= 0 ? 0 : Math.max(0, Math.min(1, ((1 + beta) * homogeneity * completeness) / denomV));
-  const nmiArithmetic = entropyC + entropyK <= 1e-15 ? 1 : Math.max(0, Math.min(1, (2 * mutualInfo) / (entropyC + entropyK)));
+  const nmiArithmetic = entropyC + entropyK === 0 ? 1 : Math.max(0, Math.min(1, (2 * mutualInfo) / (entropyC + entropyK)));
 
   const band = vMeasure >= 0.85
     ? "High cluster fidelity (V >= 0.85)"
@@ -142,7 +145,9 @@ export function computeVMeasure(input: VMeasureInput): VMeasureOutput {
     ok: true,
     rows,
     cols,
-    totalN: Number.isFinite(totalN) ? totalN : totalS,
+    // Sweep210: null when the raw total overflows; never silently
+    // substitute the scaled total (2 instead of 2e308).
+    totalN: Number.isFinite(totalN) ? totalN : null,
     beta,
     entropyC,
     entropyK,
@@ -159,7 +164,7 @@ export function computeVMeasure(input: VMeasureInput): VMeasureOutput {
         ["Homogeneity (h)", homogeneity.toFixed(6), "1 - H(C|K)/H(C); each cluster contains a single class"],
         ["Completeness (c)", completeness.toFixed(6), "1 - H(K|C)/H(K); all members of a class share one cluster"],
         ["Arithmetic NMI", nmiArithmetic.toFixed(6), "2 * I(C;K) / (H(C) + H(K))"],
-        ["H(C) / H(K) / I(C;K) (nats)", `${entropyC.toFixed(4)} / ${entropyK.toFixed(4)} / ${mutualInfo.toFixed(4)}`, `Matrix ${String(rows)}x${String(cols)}`],
+        ["H(C) / H(K) / I(C;K) (nats)", `${entropyC.toFixed(4)} / ${entropyK.toFixed(4)} / ${mutualInfo.toFixed(4)}`, `Matrix ${String(rows)}x${String(cols)}${Number.isFinite(totalN) ? "" : " (total N undefined: overflow)"}`],
       ],
     },
   });

@@ -29,9 +29,12 @@ export function computeScottPi(input: { a: number; b: number; c: number; d: numb
   const pPos = (2 * aa + bb + cc) / (2 * nn);
   const pNeg = 1 - pPos;
   const pExpected = pPos * pPos + pNeg * pNeg;
-  const denom = 2 * pPos * pNeg;
-  if (denom <= 0) return { ok: false, error: "Degenerate marginals: both categories must have non-zero pooled prevalence." };
-  const scottPi = Math.max(-1, Math.min(1, (pObserved - pExpected) / denom));
+  // Sweep210: determinant form on scaled counts. The P_o/P_e form loses
+  // everything to rounding when one cell dominates (a=1, d=1e17 gave
+  // pi=0 instead of 1 because P_e rounded to 1).
+  const detDenom = (aa + bb) * (cc + dd) + (aa + cc) * (bb + dd);
+  if (detDenom <= 0) return { ok: false, error: "Degenerate marginals: both categories must have non-zero pooled prevalence." };
+  const scottPi = Math.max(-1, Math.min(1, (2 * (aa * dd - bb * cc)) / detDenom));
   return finiteOk({
     ok: true, scottPi, pObserved, pExpected,
     tableData: {

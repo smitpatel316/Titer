@@ -38,7 +38,7 @@ export function MinkowskiLpDistPanel({ onCreateTable }: { onCreateTable?: (table
       ) : (
         <>
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="mlp-output">
-            d={String(result.dimensions)} · L_p={result.minkowskiDist.toFixed(4)} · L_1={result.manhattanL1.toFixed(4)} · L_2={result.euclideanL2.toFixed(4)} · L_inf={result.chebyshevLinf.toFixed(4)}
+            d={String(result.dimensions)} · L_p={result.minkowskiDist === null ? "undefined (overflow)" : result.minkowskiDist.toFixed(4)} · L_1={result.manhattanL1 === null ? "undefined (overflow)" : result.manhattanL1.toFixed(4)} · L_2={result.euclideanL2 === null ? "undefined (overflow)" : result.euclideanL2.toFixed(4)} · L_inf={result.chebyshevLinf === null ? "undefined (overflow)" : result.chebyshevLinf.toFixed(4)}
           </div>
           {onCreateTable && <Button data-testid="mlp-insert-btn" onClick={() => onCreateTable(result.tableData)}>Insert Table</Button>}
         </>

@@ -67,15 +67,25 @@ export function computeSilhouetteCluster(input: SilhouetteClusterInput): Silhoue
   if (totalN < 3) return { ok: false, error: "Provide at least 3 total observations across clusters." };
   const base = anchor as number;
 
-  let maxShift = 0;
+  // Sweep210: halved coordinates so opposite-extreme values do not
+  // overflow v - anchor to Infinity. All-singleton and all-identical
+  // inputs have no defined silhouette (previously a fabricated mean 0);
+  // error, matching the Dunn sibling's rejection of the analogous case.
+  // Mixed inputs keep the Rousseeuw singleton s(i)=0 convention.
+  if (groups.every((arr) => arr.length === 1)) {
+    return { ok: false, error: "Silhouette is undefined when every cluster is a singleton (no within-cluster distance)." };
+  }
+  let maxShiftHalf = 0;
   for (let g = 0; g < k; g++) {
     for (let i = 0; i < groups[g].length; i++) {
-      const d = Math.abs(groups[g][i] - base);
-      if (d > maxShift) maxShift = d;
+      const d = Math.abs(groups[g][i] / 2 - base / 2);
+      if (d > maxShiftHalf) maxShiftHalf = d;
     }
   }
-  const scale = maxShift > 0 ? maxShift : 1;
-  const scaled = groups.map((arr) => arr.map((v) => (v - base) / scale));
+  if (maxShiftHalf === 0) {
+    return { ok: false, error: "Silhouette is undefined when all observations are identical (a(i) = b(i) = 0)." };
+  }
+  const scaled = groups.map((arr) => arr.map((v) => (v / 2 - base / 2) / maxShiftHalf));
 
   const clusterMeans: number[] = [];
   let sumAll = 0;

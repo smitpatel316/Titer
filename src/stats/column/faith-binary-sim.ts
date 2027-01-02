@@ -21,9 +21,14 @@ export function computeFaithBinary(input: { a: number; b: number; c: number; d: 
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c, d." };
   }
-  const n = a + b + c + d;
-  if (n <= 0) return { ok: false, error: "Total count N = a+b+c+d must be > 0." };
-  const faithSim = (a + 0.5 * d) / n;
+  const s = Math.max(a, b, c, d);
+  if (s <= 0) return { ok: false, error: "Total count N = a+b+c+d must be > 0." };
+  // Sweep210: scale by max cell so a=b=1e308 does not overflow N to
+  // Infinity (similarity is scale-invariant; correct value 0.5).
+  const aa = a / s; const bb = b / s; const cc = c / s; const dd = d / s;
+  const nScaled = aa + bb + cc + dd;
+  const n = nScaled * s;
+  const faithSim = (aa + 0.5 * dd) / nScaled;
   const faithDist = 1 - faithSim;
   return finiteOk({
     ok: true, faithSim, faithDist,
@@ -32,7 +37,7 @@ export function computeFaithBinary(input: { a: number; b: number; c: number; d: 
       rows: [
         ["Faith similarity", faithSim.toFixed(4), "(a + 0.5*d) / (a + b + c + d)"],
         ["Faith distance", faithDist.toFixed(4), "1 - Faith similarity"],
-        ["2x2 Counts (a,b,c,d)", `${a}, ${b}, ${c}, ${d}`, `N = ${String(n)}`],
+        ["2x2 Counts (a,b,c,d)", `${a}, ${b}, ${c}, ${d}`, Number.isFinite(n) ? `N = ${String(n)}` : "N exceeds finite range (scaled computation)"],
       ],
     },
   });

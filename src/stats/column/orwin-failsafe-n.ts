@@ -49,11 +49,21 @@ export function computeOrwinFailsafeN(input: OrwinFailsafeNInput): Result<OrwinF
     return { ok: false, error: "criterionEffect (d_c) must differ from missingStudyEffect (d_fs)." };
   }
   const num = observedMeanEffect - criterionEffect;
-  // Require missingStudyEffect to pull observedMeanEffect toward criterionEffect (same sign for num and denom, or already <= criterion)
   const rawN = studyCount * (num / denom);
+  // Sweep210: a negative raw N is only "already at/beyond criterion" when
+  // d_0 already lies between d_fs and d_c (adding d_fs studies pulls the
+  // mean further past the criterion). Otherwise the asymptote d_fs never
+  // crosses d_c (e.g. k=10, d_0=.55, d_c=.20, d_fs=.30, rawN=-35), so no
+  // finite number of missing studies reaches the criterion: error, not 0.
+  const betweenFsAndCrit =
+    (observedMeanEffect - missingStudyEffect) * (observedMeanEffect - criterionEffect) <= 0;
+  if (rawN < 0 && !betweenFsAndCrit) {
+    return { ok: false, error: "No finite Orwin fail-safe N: missing-study effect d_fs does not cross the criterion d_c, so adding such studies can never bring the mean to d_c." };
+  }
   const alreadyAtOrBelowCriterion = rawN <= 0;
   const failsafeNExact = alreadyAtOrBelowCriterion ? 0 : rawN;
-  const failsafeNCeil = failsafeNExact === 0 ? 0 : Math.ceil(failsafeNExact - 1e-12);
+  // Relative epsilon: an exact N of 1e-13 must ceil to 1, not 0.
+  const failsafeNCeil = failsafeNExact === 0 ? 0 : Math.ceil(failsafeNExact * (1 - 1e-12));
   const ratioToObservedK = failsafeNExact / studyCount;
   const interpretation = alreadyAtOrBelowCriterion
     ? "Observed mean effect is already at or beyond criterion (0 missing studies needed)"

@@ -33,11 +33,14 @@ export function computeGowerLegendre(input: { a: number; b: number; c: number; d
   if (s <= 0) return { ok: false, error: "Total count N = a+b+c+d must be > 0." };
   const aa = a / s; const bb = b / s; const cc = c / s; const dd = d / s;
   const num = aa + dd;
-  const den = num + theta * (bb + cc);
-  if (!Number.isFinite(den) || den <= 0) {
+  // Sweep210: scale theta by max(1, theta) so theta=1.7e308 with
+  // a=d=0, b=c=1 yields S = 0 instead of an overflowing denominator.
+  const tScale = Math.max(1, theta);
+  const den = num / tScale + (theta / tScale) * (bb + cc);
+  if (den <= 0) {
     return { ok: false, error: "Denominator (a+d) + theta*(b+c) must be finite and > 0." };
   }
-  const gowerLegendre = Math.max(0, Math.min(1, num / den));
+  const gowerLegendre = Math.max(0, Math.min(1, (num / tScale) / den));
   return finiteOk({
     ok: true, gowerLegendre, theta,
     tableData: {

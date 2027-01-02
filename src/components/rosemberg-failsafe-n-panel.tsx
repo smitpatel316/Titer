@@ -39,7 +39,7 @@ export function RosembergFailsafeNPanel({ onCreateTable }: { onCreateTable?: (ta
       ) : (
         <>
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="rfn-output">
-            k={String(result.studyCount)} · Z={result.summaryZ.toFixed(3)} · N+={String(result.failsafeNPlusCeil)} (5k+10={String(result.benchmark5kPlus10)})
+            k={String(result.studyCount)} · Z={result.summaryZ.toFixed(3)} · N+={result.failsafeNPlusCeil === null ? "undefined (overflow)" : String(result.failsafeNPlusCeil)} (5k+10={String(result.benchmark5kPlus10)})
           </div>
           {onCreateTable && <Button data-testid="rfn-insert-btn" onClick={() => onCreateTable(result.tableData)}>Insert Table</Button>}
         </>

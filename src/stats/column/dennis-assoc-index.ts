@@ -21,17 +21,24 @@ export function computeDennisAssoc(input: { a: number; b: number; c: number; d: 
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c, d." };
   }
-  const n = a + b + c + d;
-  const r1 = a + b; const c1 = a + c;
-  if (n <= 0 || r1 <= 0 || c1 <= 0) return { ok: false, error: "Require a+b > 0 and a+c > 0." };
-  const dennisD = (a * d - b * c) / (Math.sqrt(n) * Math.sqrt(r1) * Math.sqrt(c1));
+  const s = Math.max(a, b, c, d);
+  if (s <= 0) return { ok: false, error: "Require a+b > 0 and a+c > 0." };
+  // Sweep210: D is homogeneous of degree 1/2, so compute on counts scaled
+  // by max cell and multiply by sqrt(s); a=d=1e200 otherwise overflows
+  // a*d to Infinity (correct D = 1e100/sqrt(2)).
+  const aa = a / s; const bb = b / s; const cc = c / s; const dd = d / s;
+  const nn = aa + bb + cc + dd;
+  const r1 = aa + bb; const c1 = aa + cc;
+  if (r1 <= 0 || c1 <= 0) return { ok: false, error: "Require a+b > 0 and a+c > 0." };
+  const n = nn * s;
+  const dennisD = Math.sqrt(s) * ((aa * dd - bb * cc) / (Math.sqrt(nn) * Math.sqrt(r1) * Math.sqrt(c1)));
   return finiteOk({
     ok: true, dennisD,
     tableData: {
       columns: ["Dennis Association Metric", "Value", "Notes"],
       rows: [
         ["Dennis index (D)", dennisD.toFixed(4), "(ad - bc) / sqrt(N*(a+b)*(a+c))"],
-        ["2x2 Counts (a,b,c,d)", `${a}, ${b}, ${c}, ${d}`, `N = ${String(n)}`],
+        ["2x2 Counts (a,b,c,d)", `${a}, ${b}, ${c}, ${d}`, Number.isFinite(n) ? `N = ${String(n)}` : "N exceeds finite range (scaled computation)"],
       ],
     },
   });

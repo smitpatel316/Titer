@@ -33,10 +33,10 @@ export interface MinkowskiLpInput {
 export interface MinkowskiLpResult {
   dimensions: number;
   p: number;
-  minkowskiDist: number;
-  manhattanL1: number;
-  euclideanL2: number;
-  chebyshevLinf: number;
+  minkowskiDist: number | null;
+  manhattanL1: number | null;
+  euclideanL2: number | null;
+  chebyshevLinf: number | null;
   ratioToL2: number | null;
   tableData: TableData;
 }
@@ -50,12 +50,13 @@ export function computeMinkowskiLp(input: MinkowskiLpInput): Result<MinkowskiLpR
     return { ok: false, error: "Order p must be finite and in [1, 100] (metric norm requires p >= 1)." };
   }
   const d = x.length;
+  // Sweep210: halved differences so opposite-extreme coordinates do not
+  // overflow x - y; norms rescale by 2 at the end.
   const diffs = new Float64Array(d);
   let maxDiff = 0;
   for (let i = 0; i < d; i++) {
     if (!Number.isFinite(x[i]) || !Number.isFinite(y[i])) return { ok: false, error: "All vector coordinates must be finite." };
-    const diff = Math.abs(x[i] - y[i]);
-    if (!Number.isFinite(diff)) return { ok: false, error: "Coordinate difference overflows finite range." };
+    const diff = Math.abs(x[i] / 2 - y[i] / 2);
     diffs[i] = diff;
     if (diff > maxDiff) maxDiff = diff;
   }
@@ -90,11 +91,16 @@ export function computeMinkowskiLp(input: MinkowskiLpInput): Result<MinkowskiLpR
     sum2 += u * u;
     sumP += Math.pow(u, p);
   }
-  const minkowskiDist = maxDiff * Math.pow(sumP, 1 / p);
-  const manhattanL1 = maxDiff * sum1;
-  const euclideanL2 = maxDiff * Math.sqrt(sum2);
-  const chebyshevLinf = maxDiff;
+  // Companion norms that exceed the finite range are null, not fatal:
+  // x=[0,0], y=[1.7e308,1.7e308], p=100 has finite L_p while L_1/L_2
+  // overflow. (diffs are halved, hence the final factor 2.)
+  const orNull = (v: number) => (Number.isFinite(v) ? v : null);
+  const minkowskiDist = orNull(maxDiff * Math.pow(sumP, 1 / p) * 2);
+  const manhattanL1 = orNull(maxDiff * sum1 * 2);
+  const euclideanL2 = orNull(maxDiff * Math.sqrt(sum2) * 2);
+  const chebyshevLinf = orNull(maxDiff * 2);
   const ratioToL2 = Math.pow(sumP, 1 / p) / Math.sqrt(sum2);
+  const fmt = (v: number | null) => (v === null ? "undefined (overflow)" : v.toFixed(6));
 
   return finiteOk({
     ok: true,
@@ -109,10 +115,10 @@ export function computeMinkowskiLp(input: MinkowskiLpInput): Result<MinkowskiLpR
       columns: ["Minkowski L_p Metric", "Value", "Notes"],
       rows: [
         ["Dimensions (d) / Order (p)", `${String(d)} / ${p.toFixed(3)}`, "Generalized metric norm (p >= 1)"],
-        [`Minkowski L_${p.toFixed(2)}`, minkowskiDist.toFixed(6), "(sum |x_i - y_i|^p)^(1/p)"],
-        ["Manhattan (L_1)", manhattanL1.toFixed(6), "p = 1 upper limit"],
-        ["Euclidean (L_2)", euclideanL2.toFixed(6), "p = 2 standard geometry"],
-        ["Chebyshev (L_inf)", chebyshevLinf.toFixed(6), "p -> infinity lower limit"],
+        [`Minkowski L_${p.toFixed(2)}`, fmt(minkowskiDist), "(sum |x_i - y_i|^p)^(1/p)"],
+        ["Manhattan (L_1)", fmt(manhattanL1), "p = 1 upper limit"],
+        ["Euclidean (L_2)", fmt(euclideanL2), "p = 2 standard geometry"],
+        ["Chebyshev (L_inf)", fmt(chebyshevLinf), "p -> infinity lower limit"],
         ["Ratio L_p / L_2", ratioToL2.toFixed(4), "Monotonically decreasing in p"],
       ],
     },

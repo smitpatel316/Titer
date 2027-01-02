@@ -17,8 +17,8 @@ export interface DunnClusterResult {
   k: number;
   totalN: number;
   linkageMode: DunnLinkageMode;
-  minInterClusterSep: number;
-  maxIntraClusterDiam: number;
+  minInterClusterSep: number | null;
+  maxIntraClusterDiam: number | null;
   dunnIndex: number;
   closestPair: string;
   widestCluster: string;
@@ -70,16 +70,18 @@ export function computeDunnCluster(input: DunnClusterInput): DunnClusterOutput {
   }
   if (totalN > 2000) return { ok: false, error: "At most 2000 total points supported." };
   const base = anchor as number;
-  let maxShift = 0;
+  // Sweep210: halved coordinates so opposite-extreme values do not
+  // overflow v - anchor to Infinity.
+  let maxShiftHalf = 0;
   for (let g = 0; g < k; g++) {
     for (let i = 0; i < groups[g].length; i++) {
-      const d = Math.abs(groups[g][i] - base);
-      if (d > maxShift) maxShift = d;
+      const d = Math.abs(groups[g][i] / 2 - base / 2);
+      if (d > maxShiftHalf) maxShiftHalf = d;
     }
   }
-  if (maxShift === 0) return { ok: false, error: "All observations are identical; cluster diameters are 0." };
+  if (maxShiftHalf === 0) return { ok: false, error: "All observations are identical; cluster diameters are 0." };
 
-  const scaled = groups.map((arr) => arr.map((v) => (v - base) / maxShift));
+  const scaled = groups.map((arr) => arr.map((v) => (v / 2 - base / 2) / maxShiftHalf));
   const means = new Array<number>(k).fill(0);
   let maxDiamS = 0;
   let widestIdx = 0;
@@ -130,8 +132,10 @@ export function computeDunnCluster(input: DunnClusterInput): DunnClusterOutput {
   }
 
   const dunnIndex = minSepS / maxDiamS;
-  const minInterClusterSep = minSepS * maxShift;
-  const maxIntraClusterDiam = maxDiamS * maxShift;
+  const minSepRaw = minSepS * maxShiftHalf * 2;
+  const minInterClusterSep = Number.isFinite(minSepRaw) ? minSepRaw : null;
+  const maxDiamRaw = maxDiamS * maxShiftHalf * 2;
+  const maxIntraClusterDiam = Number.isFinite(maxDiamRaw) ? maxDiamRaw : null;
   const widestCluster = `C${widestIdx + 1}`;
   const band = dunnIndex >= 2
     ? "Excellent compact & well-separated clusters (D >= 2.0; higher is better)"
@@ -155,8 +159,8 @@ export function computeDunnCluster(input: DunnClusterInput): DunnClusterOutput {
       rows: [
         ["Clusters (k) / Observations (N)", `${String(k)} / ${String(totalN)}`, `Inter-cluster mode = ${linkageMode}`],
         ["Dunn validity index (D)", dunnIndex.toFixed(6), band],
-        ["Min inter-cluster separation", `${minInterClusterSep.toPrecision(6)} (${closestPair})`, "Closest cluster pair"],
-        ["Max intra-cluster diameter", `${maxIntraClusterDiam.toPrecision(6)} (${widestCluster})`, "Widest internal cluster span"],
+        ["Min inter-cluster separation", `${minInterClusterSep === null ? "undefined (overflow)" : minInterClusterSep.toPrecision(6)} (${closestPair})`, "Closest cluster pair"],
+        ["Max intra-cluster diameter", `${maxIntraClusterDiam === null ? "undefined (overflow)" : maxIntraClusterDiam.toPrecision(6)} (${widestCluster})`, "Widest internal cluster span"],
       ],
     },
   });

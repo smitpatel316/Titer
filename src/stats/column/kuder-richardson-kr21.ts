@@ -33,6 +33,12 @@ export function computeKuderRichardson21(input: { kItems: number; meanScore: num
   if (!Number.isFinite(totalVariance) || totalVariance <= 0) {
     return { ok: false, error: "Total test-score variance must be finite and > 0." };
   }
+  // Sweep210: Bhatia-Davis bound for a score in [0, K]:
+  // Var <= M*(K-M). Beyond 1e-9 relative tolerance the inputs are
+  // inconsistent (k=10, M=0, var=10 gave KR21=1.111); error, not ok.
+  if (totalVariance > meanScore * (kItems - meanScore) * (1 + 1e-9)) {
+    return { ok: false, error: "Inconsistent inputs: totalVariance exceeds the Bhatia-Davis bound M*(K-M) for a score in [0, K]." };
+  }
   const meanP = meanScore / kItems;
   const kr21 = (kItems / (kItems - 1)) * (1 - (kItems * meanP * (1 - meanP)) / totalVariance);
   return finiteOk({

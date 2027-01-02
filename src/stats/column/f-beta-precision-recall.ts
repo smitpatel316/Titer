@@ -21,8 +21,8 @@ export interface FBetaResult {
   fn: number;
   tn: number;
   beta: number;
-  precision: number;
-  recall: number;
+  precision: number | null;
+  recall: number | null;
   specificity: number | null;
   fBeta: number;
   f1: number;
@@ -56,11 +56,11 @@ export function computeFBetaScore(input: FBetaInput): FBetaOutput {
   const fns = fn / scale;
   const tns = tn / scale;
 
-  if (tps + fps <= 0) return { ok: false, error: "TP + FP must be > 0 (precision undefined)." };
-  if (tps + fns <= 0) return { ok: false, error: "TP + FN must be > 0 (recall undefined)." };
-
-  const precision = tps / (tps + fps);
-  const recall = tps / (tps + fns);
+  // Sweep210: TP=0 with FP=0 (precision undefined) or FN=0 (recall
+  // undefined) still defines F = 0; report the undefined rate as null
+  // instead of rejecting the whole computation.
+  const precision = tps + fps > 0 ? tps / (tps + fps) : null;
+  const recall = tps + fns > 0 ? tps / (tps + fns) : null;
   const specificity = tns + fps > 0 ? tns / (tns + fps) : null;
 
   const b2 = beta * beta;
@@ -68,8 +68,8 @@ export function computeFBetaScore(input: FBetaInput): FBetaOutput {
   const fBeta = fBetaDen <= 0 ? 0 : ((1 + b2) * tps) / fBetaDen;
   const f1Den = 2 * tps + fps + fns;
   const f1 = f1Den <= 0 ? 0 : (2 * tps) / f1Den;
-  const fmBinary = Math.sqrt(Math.max(0, precision * recall));
-  const informednessJ = specificity === null ? null : recall + specificity - 1;
+  const fmBinary = precision === null || recall === null ? 0 : Math.sqrt(Math.max(0, precision * recall));
+  const informednessJ = specificity === null || recall === null ? null : recall + specificity - 1;
 
   return finiteOk({
     ok: true,
@@ -90,8 +90,8 @@ export function computeFBetaScore(input: FBetaInput): FBetaOutput {
       rows: [
         [`F_beta (beta = ${fmtSig(beta)})`, fBeta.toFixed(6), beta > 1 ? "Recall-weighted harmonic mean" : beta < 1 ? "Precision-weighted harmonic mean" : "Balanced F_1"],
         ["Balanced F_1 score", f1.toFixed(6), "2 * TP / (2*TP + FP + FN)"],
-        ["Precision (PPV) / Recall (TPR)", `${precision.toFixed(6)} / ${recall.toFixed(6)}`, `TP=${String(tp)}, FP=${String(fp)}, FN=${String(fn)}`],
-        ["Specificity (TNR) / Informedness (J)", specificity === null ? "NA (TN+FP=0)" : `${specificity.toFixed(6)} / ${(informednessJ as number).toFixed(6)}`, `TN=${String(tn)}`],
+        ["Precision (PPV) / Recall (TPR)", `${precision === null ? "undefined (TP+FP=0)" : precision.toFixed(6)} / ${recall === null ? "undefined (TP+FN=0)" : recall.toFixed(6)}`, `TP=${String(tp)}, FP=${String(fp)}, FN=${String(fn)}`],
+        ["Specificity (TNR) / Informedness (J)", specificity === null ? "NA (TN+FP=0)" : `${specificity.toFixed(6)} / ${informednessJ === null ? "undefined" : informednessJ.toFixed(6)}`, `TN=${String(tn)}`],
         ["Binary Fowlkes-Mallows (G-mean)", fmBinary.toFixed(6), "sqrt(Precision * Recall)"],
       ],
     },

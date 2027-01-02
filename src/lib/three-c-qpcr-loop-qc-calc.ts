@@ -34,7 +34,10 @@ export function computeThreeCDigestQc(input: ThreeCDigestInput): Result<ThreeCDi
   const deltaCtControl = ctControlDigested - ctControlUndigested;
   const ddCt = deltaCtCut - deltaCtControl;
   const remainingFrac = Math.pow(2, -ddCt);
-  const digestionEfficiencyPct = Math.max(0, Math.min(100, 100 * (1 - remainingFrac)));
+  // Sweep210: report the true (possibly negative) efficiency; clamping
+  // -300% to 0.00% fabricated a plausible-looking result. The FAIL
+  // verdict below is unchanged.
+  const digestionEfficiencyPct = 100 * (1 - remainingFrac);
   const verdict = digestionEfficiencyPct >= 80
     ? "PASS (restriction digestion >= 80%; proceed to proximity ligation)"
     : digestionEfficiencyPct >= 60

@@ -74,10 +74,15 @@ export function computeMicroCContactQc(input: MicroCContactQcInput): Result<Micr
   if (transReads <= 0) return { ok: false, error: "transReads must be > 0 to compute cis:trans ratio." };
   if (!Number.isFinite(minCisLongPct) || minCisLongPct < 0 || minCisLongPct > 100) return { ok: false, error: "minCisLongPct must be 0-100." };
   const scale = Math.max(cisLongReads, cisShortReads, transReads, 1);
-  const sum = cisLongReads / scale + cisShortReads / scale + transReads / scale;
-  const cisLongPct = ((cisLongReads / scale) / sum) * 100;
-  const cisTotalPct = (((cisLongReads + cisShortReads) / scale) / sum) * 100;
-  const cisToTransRatio = ((cisLongReads + cisShortReads) / scale) / (transReads / scale);
+  // Sweep210: add the scaled cis parts, never the raw counts
+  // (cisLong + cisShort overflowed at 1e308 each).
+  const cisLongS = cisLongReads / scale;
+  const cisTotalS = cisLongS + cisShortReads / scale;
+  const transS = transReads / scale;
+  const sum = cisTotalS + transS;
+  const cisLongPct = (cisLongS / sum) * 100;
+  const cisTotalPct = (cisTotalS / sum) * 100;
+  const cisToTransRatio = cisTotalS / transS;
   const verdict = cisLongPct >= minCisLongPct && cisToTransRatio >= 3
     ? "PASS (high long-range cis contacts & strong cis:trans ratio >= 3x)"
     : "FAIL (excessive trans background or insufficient long-range cis pairs)";

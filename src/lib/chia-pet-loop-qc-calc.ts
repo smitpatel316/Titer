@@ -84,7 +84,11 @@ export function computeChiaPetPetQc(input: ChiaPetPetQcInput): Result<ChiaPetPet
     return { ok: false, error: "All PET counts must be integers >= 0." };
   }
   if (linkerValidPets <= 0) return { ok: false, error: "linkerValidPets must be > 0." };
-  if (selfLigationPets + intraLongPetsGt8kb + interChromPets > linkerValidPets * (1 + 1e-9)) {
+  // Sweep210: compare scaled ratios; the raw sum and linkerValidPets
+  // both overflowed to Infinity, so impossible totals passed
+  // (parts 1e308 each vs total 1.79e308 accepted at 167.6%).
+  const partsRatio = selfLigationPets / linkerValidPets + intraLongPetsGt8kb / linkerValidPets + interChromPets / linkerValidPets;
+  if (partsRatio > 1 + 1e-12) {
     return { ok: false, error: "Sum of self-ligation, intra-long, and inter-chromosomal PETs cannot exceed linkerValidPets." };
   }
   if (interChromPets <= 0) return { ok: false, error: "interChromPets must be > 0 to compute intra/inter signal ratio." };

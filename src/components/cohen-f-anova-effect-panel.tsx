@@ -56,7 +56,7 @@ export function CohenFAnovaEffectPanel({ onCreateTable }: { onCreateTable?: (tab
       ) : (
         <>
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="cf-output">
-            f={result.cohenF.toFixed(4)} · f^2={result.cohenFSquared.toFixed(4)} · eta^2={result.partialEtaSq.toFixed(4)} · {result.benchmarkBand}
+            f={result.cohenF === null ? "undefined (overflow)" : result.cohenF.toFixed(4)} · f^2={result.cohenFSquared === null ? "undefined (overflow)" : result.cohenFSquared.toFixed(4)} · eta^2={result.partialEtaSq.toFixed(4)} · {result.benchmarkBand}
           </div>
           {onCreateTable && <Button data-testid="cf-insert-btn" onClick={() => onCreateTable(result.tableData)}>Insert Table</Button>}
         </>

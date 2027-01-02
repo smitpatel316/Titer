@@ -20,6 +20,7 @@ export interface GamNpPlanInput {
 export interface GamNpPlanResult {
   npCount: number;
   sliceVolumeFracPct: number;
+  sliceFractionClamped: boolean;
   totalReadsMillions: number;
   verdict: string;
   tableData: TableData;
@@ -40,18 +41,22 @@ export function computeGamNpPlan(input: GamNpPlanInput): Result<GamNpPlanResult>
   }
   // Mean slice thickness h / sphere diameter D ~ approximate fraction of nuclear volume per random equatorial slice (Beagrie et al. 2017 Nature)
   const sliceUm = sliceThicknessNm / 1000;
-  const sliceVolumeFracPct = Math.min(100, (sliceUm / nuclearDiameterUm) * 100 * 1.5);
+  const sliceRawPct = (sliceUm / nuclearDiameterUm) * 100 * 1.5;
+  // Sweep210: flag when the geometric estimate exceeds 100% and is
+  // clamped, instead of silently presenting 100% as the estimate.
+  const sliceFractionClamped = sliceRawPct > 100;
+  const sliceVolumeFracPct = Math.min(100, sliceRawPct);
   const totalReadsMillions = (npCount * readsPerNpThousands) / 1000;
   const verdict = npCount >= 400 && sliceThicknessNm <= 250
     ? "PASS (standard GAM >= 400 NPs & <= 250 nm cryosections for 30-50 kb resolution)"
     : "NOTE (fewer than 400 NPs or thick cryosections reduce genomic contact resolution)";
   return finiteOk({
-    ok: true, npCount, sliceVolumeFracPct, totalReadsMillions, verdict,
+    ok: true, npCount, sliceVolumeFracPct, sliceFractionClamped, totalReadsMillions, verdict,
     tableData: {
       columns: ["GAM Cryosection Plan", "Value", "Notes"],
       rows: [
         ["Nuclear profiles (NPs)", String(npCount), "Standard single-NP GAM target >= 400 NPs (or 3NP multiplex)"],
-        ["Cryosection thickness / nuclear diam", `${sliceThicknessNm.toFixed(0)} nm / ${nuclearDiameterUm.toFixed(1)} um`, `Est. equatorial slice fraction ~${sliceVolumeFracPct.toFixed(1)}%`],
+        ["Cryosection thickness / nuclear diam", `${sliceThicknessNm.toFixed(0)} nm / ${nuclearDiameterUm.toFixed(1)} um`, sliceFractionClamped ? `Est. slice fraction clamped at 100% (raw estimate ${sliceRawPct.toFixed(1)}% exceeds the nucleus)` : `Est. equatorial slice fraction ~${sliceVolumeFracPct.toFixed(1)}%`],
         ["Total sequencing reads (M)", totalReadsMillions.toFixed(1), verdict],
       ],
     },
@@ -113,11 +118,19 @@ export interface GamLdQcResult {
 }
 export function computeGamLdQc(input: GamLdQcInput): Result<GamLdQcResult> {
   const { coSegFreq, locusAFreq, locusBFreq } = input;
-  if (![coSegFreq, locusAFreq, locusBFreq].every((v) => Number.isFinite(v) && v > 0 && v < 1)) {
-    return { ok: false, error: "coSegFreq, locusAFreq, and locusBFreq must be strictly between 0 and 1." };
+  // Sweep210: coSegFreq = 0 is a valid observation (complete depletion,
+  // D = -f_A*f_B); only the marginals must be strictly inside (0, 1).
+  if (!Number.isFinite(coSegFreq) || coSegFreq < 0 || coSegFreq >= 1 ||
+      ![locusAFreq, locusBFreq].every((v) => Number.isFinite(v) && v > 0 && v < 1)) {
+    return { ok: false, error: "coSegFreq must be in [0, 1) and locusAFreq/locusBFreq strictly between 0 and 1." };
   }
   if (coSegFreq > Math.min(locusAFreq, locusBFreq) + 1e-12) {
     return { ok: false, error: "coSegFreq cannot exceed min(locusAFreq, locusBFreq)." };
+  }
+  // Frechet lower bound: f_AB >= f_A + f_B - 1. Without it, impossible
+  // inputs (f_AB=0.1, f_A=f_B=0.9) were clamped to D'=-1 DEPLETED.
+  if (coSegFreq < locusAFreq + locusBFreq - 1 - 1e-12) {
+    return { ok: false, error: "Inconsistent frequencies: coSegFreq is below the Frechet lower bound locusAFreq + locusBFreq - 1." };
   }
   const rawD = coSegFreq - locusAFreq * locusBFreq;
   const dMax = rawD >= 0

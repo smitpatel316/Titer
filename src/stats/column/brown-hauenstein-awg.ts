@@ -30,8 +30,8 @@ export interface BrownHauensteinAwgResult {
   scaleMin: number;
   scaleMax: number;
   meanRating: number;
-  observedVariance: number;
-  maxPossibleVariance: number;
+  observedVariance: number | null;
+  maxPossibleVariance: number | null;
   awg: number;
   feasibleMeanMin: number;
   feasibleMeanMax: number;
@@ -48,8 +48,11 @@ export function computeBrownHauensteinAwg(input: BrownHauensteinAwgInput): Resul
   if (!Number.isFinite(scaleMin) || !Number.isFinite(scaleMax) || scaleMax <= scaleMin) {
     return { ok: false, error: "scaleMin and scaleMax must be finite with scaleMax > scaleMin." };
   }
-  const span = scaleMax - scaleMin;
-  if (!Number.isFinite(span) || span <= 0) return { ok: false, error: "Scale span overflows finite range." };
+  // Halved span: scaleMax - scaleMin can overflow for opposite-extreme
+  // bounds, and span^2 overflows long before that (span 1e200). All
+  // scale-invariant quantities are computed on halved coordinates.
+  const spanHalf = scaleMax / 2 - scaleMin / 2;
+  if (!Number.isFinite(spanHalf) || spanHalf <= 0) return { ok: false, error: "Scale span overflows finite range." };
 
   const k = ratings.length;
   let meanU = 0;
@@ -59,7 +62,7 @@ export function computeBrownHauensteinAwg(input: BrownHauensteinAwgInput): Resul
     if (!Number.isFinite(x) || x < scaleMin || x > scaleMax) {
       return { ok: false, error: `Rating ${x} lies outside [scaleMin, scaleMax] = [${scaleMin}, ${scaleMax}].` };
     }
-    const u = (x - scaleMin) / span;
+    const u = ((x / 2 - scaleMin / 2) / spanHalf) / 2;
     const d1 = u - meanU;
     meanU += d1 / (i + 1);
     const d2 = u - meanU;
@@ -68,16 +71,19 @@ export function computeBrownHauensteinAwg(input: BrownHauensteinAwgInput): Resul
 
   const varU = m2U / (k - 1);
   const maxVarU = meanU * (1 - meanU) * (k / (k - 1));
-  if (maxVarU <= 0) {
-    return { ok: false, error: "a_WG is undefined when all ratings sit at a scale endpoint (mean equals scaleMin or scaleMax)." };
-  }
-
-  const awg = 1 - (2 * varU) / maxVarU;
-  const meanRating = scaleMin + meanU * span;
-  const observedVariance = varU * span * span;
-  const maxPossibleVariance = maxVarU * span * span;
-  const feasibleMeanMin = scaleMin + span / k;
-  const feasibleMeanMax = scaleMax - span / k;
+  // Sweep210: unanimous ratings are perfect agreement (a_WG = 1),
+  // including at a scale endpoint ([5,5,5] on [1,5] previously errored
+  // because maxVarU = 0 there). Check varU first.
+  const awg = varU === 0 ? 1 : 1 - (2 * varU) / maxVarU;
+  const meanRating = 2 * (scaleMin / 2 + meanU * spanHalf);
+  // Raw variances can overflow (span 1e200) while a_WG is scale-invariant;
+  // report them as null instead of rejecting the result.
+  const obsVarRaw = varU * spanHalf * spanHalf * 4;
+  const observedVariance = Number.isFinite(obsVarRaw) ? obsVarRaw : null;
+  const maxVarRaw = maxVarU * spanHalf * spanHalf * 4;
+  const maxPossibleVariance = Number.isFinite(maxVarRaw) ? maxVarRaw : null;
+  const feasibleMeanMin = 2 * (scaleMin / 2 + spanHalf / k);
+  const feasibleMeanMax = 2 * (scaleMax / 2 - spanHalf / k);
   const inFeasibleMeanRange = meanU >= 1 / k - 1e-12 && meanU <= 1 - 1 / k + 1e-12;
 
   const interpretation = awg >= 0.80
@@ -107,8 +113,8 @@ export function computeBrownHauensteinAwg(input: BrownHauensteinAwgInput): Resul
         ["Raters (k)", String(k), "Number of raters"],
         ["Scale bounds [L, H]", `[${scaleMin.toFixed(3)}, ${scaleMax.toFixed(3)}]`, "Observed ratings must fall within bounds"],
         ["Mean rating", meanRating.toFixed(4), inFeasibleMeanRange ? "Inside feasible mean band" : "Outside feasible mean band (caution)"],
-        ["Observed variance (s_x^2)", observedVariance.toFixed(4), "Sample variance (k - 1)"],
-        ["Max possible variance (s_max^2)", maxPossibleVariance.toFixed(4), "(mean - L)(H - mean) * k / (k - 1)"],
+        ["Observed variance (s_x^2)", observedVariance === null ? "undefined (overflow)" : observedVariance.toFixed(4), "Sample variance (k - 1)"],
+        ["Max possible variance (s_max^2)", maxPossibleVariance === null ? "undefined (overflow)" : maxPossibleVariance.toFixed(4), "(mean - L)(H - mean) * k / (k - 1)"],
         ["a_WG", awg.toFixed(4), interpretation],
         ["Feasible mean band", `[${feasibleMeanMin.toFixed(3)}, ${feasibleMeanMax.toFixed(3)}]`, "Brown & Hauenstein (2005) interpretability range"],
       ],

@@ -5,9 +5,9 @@ import { computeCohenFAnova } from "../src/stats/column/cohen-f-anova-effect";
 const e = computeCohenFAnova({ mode: "from-eta2", partialEtaSq: 0.2, totalN: 100 });
 assert.equal(e.ok, true);
 if (e.ok) {
-  assert.ok(Math.abs(e.cohenFSquared - 0.25) < 1e-12);
-  assert.ok(Math.abs(e.cohenF - 0.5) < 1e-12);
-  assert.ok(Math.abs(e.noncentralityLambda - 25) < 1e-12);
+  assert.ok(Math.abs((e.cohenFSquared as number) - 0.25) < 1e-12);
+  assert.ok(Math.abs((e.cohenF as number) - 0.5) < 1e-12);
+  assert.ok(Math.abs((e.noncentralityLambda as number) - 25) < 1e-12);
   assert.equal(e.tableData.columns.length, 3);
 }
 
@@ -15,7 +15,7 @@ if (e.ok) {
 const f = computeCohenFAnova({ mode: "from-f-stat", fStat: 5, df1: 2, df2: 40, totalN: 43 });
 assert.equal(f.ok, true);
 if (f.ok) {
-  assert.ok(Math.abs(f.cohenF - 0.5) < 1e-12);
+  assert.ok(Math.abs((f.cohenF as number) - 0.5) < 1e-12);
   assert.ok(Math.abs(f.partialEtaSq - 0.2) < 1e-12);
 }
 

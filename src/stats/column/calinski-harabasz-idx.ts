@@ -14,8 +14,8 @@ export interface CalinskiHarabaszResult {
   k: number;
   totalN: number;
   grandMean: number;
-  ssBetween: number;
-  ssWithin: number;
+  ssBetween: number | null;
+  ssWithin: number | null;
   chIndex: number;
   etaSquared: number;
   band: string;
@@ -69,31 +69,34 @@ export function computeCalinskiHarabasz(input: CalinskiHarabaszInput): CalinskiH
   }
   const anchor = firstVal as number;
 
-  // Shift-and-scale for overflow/cancellation safety
-  let maxShift = 0;
+  // Shift-and-scale for overflow/cancellation safety. Sweep210: work on
+  // halved coordinates so opposite-extreme values ([-1.7e308] vs
+  // [1.7e308]) do not overflow v - anchor to Infinity.
+  let maxShiftHalf = 0;
   for (let g = 0; g < k; g++) {
     for (let i = 0; i < groups[g].length; i++) {
-      const d = Math.abs(groups[g][i] - anchor);
-      if (d > maxShift) maxShift = d;
+      const d = Math.abs(groups[g][i] / 2 - anchor / 2);
+      if (d > maxShiftHalf) maxShiftHalf = d;
     }
   }
-  if (maxShift === 0) {
+  if (maxShiftHalf === 0) {
     return { ok: false, error: "All observations are identical (within-cluster scatter SSW = 0)." };
   }
+  const scaledVal = (v: number) => (v / 2 - anchor / 2) / maxShiftHalf;
 
   let sumAllS = 0;
   const meanS = new Array<number>(k).fill(0);
   for (let g = 0; g < k; g++) {
     let gs = 0;
     for (let i = 0; i < groups[g].length; i++) {
-      const s = (groups[g][i] - anchor) / maxShift;
+      const s = scaledVal(groups[g][i]);
       gs += s;
       sumAllS += s;
     }
     meanS[g] = gs / groups[g].length;
   }
   const grandMeanS = sumAllS / totalN;
-  const grandMean = anchor + grandMeanS * maxShift;
+  const grandMean = 2 * (anchor / 2 + grandMeanS * maxShiftHalf);
 
   let ssbS = 0;
   let sswS = 0;
@@ -101,7 +104,7 @@ export function computeCalinskiHarabasz(input: CalinskiHarabaszInput): CalinskiH
     const db = meanS[g] - grandMeanS;
     ssbS += groups[g].length * db * db;
     for (let i = 0; i < groups[g].length; i++) {
-      const dw = (groups[g][i] - anchor) / maxShift - meanS[g];
+      const dw = scaledVal(groups[g][i]) - meanS[g];
       sswS += dw * dw;
     }
   }
@@ -111,10 +114,12 @@ export function computeCalinskiHarabasz(input: CalinskiHarabaszInput): CalinskiH
 
   const chIndex = (ssbS / (k - 1)) / (sswS / (totalN - k));
   const etaSquared = ssbS / (ssbS + sswS);
-  // Raw unscaled SSB/SSW when representable without overflow
-  const scale2 = maxShift * maxShift;
-  const ssBetween = Number.isFinite(ssbS * scale2) ? ssbS * scale2 : ssbS;
-  const ssWithin = Number.isFinite(sswS * scale2) ? sswS * scale2 : sswS;
+  // Sweep210: raw SSB/SSW are null when they exceed the finite range;
+  // never present the scaled values as if they were raw sums of squares.
+  const ssBetweenRaw = ssbS * maxShiftHalf * maxShiftHalf * 4;
+  const ssWithinRaw = sswS * maxShiftHalf * maxShiftHalf * 4;
+  const ssBetween = Number.isFinite(ssBetweenRaw) ? ssBetweenRaw : null;
+  const ssWithin = Number.isFinite(ssWithinRaw) ? ssWithinRaw : null;
 
   const band = chIndex >= 50
     ? "Very sharp cluster separation (CH >= 50)"
@@ -137,8 +142,8 @@ export function computeCalinskiHarabasz(input: CalinskiHarabaszInput): CalinskiH
       rows: [
         ["Clusters (k) / Observations (N)", `${String(k)} / ${String(totalN)}`, `df1 = ${String(k - 1)}, df2 = ${String(totalN - k)}`],
         ["Calinski-Harabasz index (CH)", chIndex.toFixed(4), band],
-        ["Between-cluster SS (SSB)", ssBetween.toPrecision(6), "Higher SSB indicates wider centroid spacing"],
-        ["Within-cluster SS (SSW)", ssWithin.toPrecision(6), "Lower SSW indicates tighter clusters"],
+        ["Between-cluster SS (SSB)", ssBetween === null ? "undefined (overflow)" : ssBetween.toPrecision(6), "Higher SSB indicates wider centroid spacing"],
+        ["Within-cluster SS (SSW)", ssWithin === null ? "undefined (overflow)" : ssWithin.toPrecision(6), "Lower SSW indicates tighter clusters"],
         ["Explained variance (eta^2)", etaSquared.toFixed(6), "SSB / (SSB + SSW)"],
       ],
     },

@@ -32,12 +32,12 @@ export interface GoodmanKruskalTauInput {
 export interface GoodmanKruskalTauResult {
   rows: number;
   cols: number;
-  totalN: number;
+  totalN: number | null;
   df: number;
-  tauColGivenRow: number;
-  tauRowGivenCol: number;
-  margolinLightCol: number;
-  margolinLightRow: number;
+  tauColGivenRow: number | null;
+  tauRowGivenCol: number | null;
+  margolinLightCol: number | null;
+  margolinLightRow: number | null;
   tableData: TableData;
 }
 
@@ -74,21 +74,19 @@ export function computeGoodmanKruskalTau(input: GoodmanKruskalTauInput): Result<
     }
   }
 
-  let sumColP2 = 0;
-  for (let j = 0; j < c; j++) {
-    const p = colSums[j] / scaledN;
-    sumColP2 += p * p;
-  }
-  let sumRowP2 = 0;
-  for (let i = 0; i < r; i++) {
-    const p = rowSums[i] / scaledN;
-    sumRowP2 += p * p;
-  }
-  const vCol = 1 - sumColP2;
-  const vRow = 1 - sumRowP2;
-  if (vCol <= 1e-15 || vRow <= 1e-15) {
-    return { ok: false, error: "Both row and column marginals must have at least 2 non-zero categories." };
-  }
+  // Sweep210: a degenerate marginal (single non-zero category) makes
+  // only the tau predicting that margin undefined; the other direction
+  // is still computable ([[10,10],[0,0]]: tau(col|row)=0, tau(row|col)
+  // undefined). Degeneracy is decided by exact non-zero category count,
+  // not an absolute 1e-15 threshold that rejected near-degenerate
+  // tables. Variation v = 1 - sum p^2 is computed as sum p*(1-p) with
+  // 1-p from the complementary scaled sum to avoid cancellation.
+  const colNonZero = colSums.filter((v) => v > 0).length;
+  const rowNonZero = rowSums.filter((v) => v > 0).length;
+  let vCol = 0;
+  for (let j = 0; j < c; j++) vCol += (colSums[j] / scaledN) * ((scaledN - colSums[j]) / scaledN);
+  let vRow = 0;
+  for (let i = 0; i < r; i++) vRow += (rowSums[i] / scaledN) * ((scaledN - rowSums[i]) / scaledN);
 
   let sumCondCol = 0;
   let sumCondRow = 0;
@@ -101,12 +99,22 @@ export function computeGoodmanKruskalTau(input: GoodmanKruskalTauInput): Result<
   }
   const vColGivenRow = 1 - sumCondCol / scaledN;
   const vRowGivenCol = 1 - sumCondRow / scaledN;
-  const tauColGivenRow = Math.max(0, Math.min(1, (vCol - vColGivenRow) / vCol));
-  const tauRowGivenCol = Math.max(0, Math.min(1, (vRow - vRowGivenCol) / vRow));
-  const totalN = scaledN * maxVal;
+  const tauColGivenRow = colNonZero < 2 || vCol === 0
+    ? null
+    : Math.max(0, Math.min(1, (vCol - vColGivenRow) / vCol));
+  const tauRowGivenCol = rowNonZero < 2 || vRow === 0
+    ? null
+    : Math.max(0, Math.min(1, (vRow - vRowGivenCol) / vRow));
+  const totalNRaw = scaledN * maxVal;
+  const totalN = Number.isFinite(totalNRaw) ? totalNRaw : null;
   const df = (r - 1) * (c - 1);
-  const margolinLightCol = Math.max(0, (totalN - 1) * (c - 1) * tauColGivenRow);
-  const margolinLightRow = Math.max(0, (totalN - 1) * (r - 1) * tauRowGivenCol);
+  const margolin = (tau: number | null, cats: number) => {
+    if (tau === null || totalN === null) return null;
+    const v = Math.max(0, (totalN - 1) * (cats - 1) * tau);
+    return Number.isFinite(v) ? v : null;
+  };
+  const margolinLightCol = margolin(tauColGivenRow, c);
+  const margolinLightRow = margolin(tauRowGivenCol, r);
 
   return finiteOk({
     ok: true,
@@ -114,11 +122,11 @@ export function computeGoodmanKruskalTau(input: GoodmanKruskalTauInput): Result<
     tableData: {
       columns: ["Goodman-Kruskal tau Metric", "Value", "Notes"],
       rows: [
-        ["Dimensions (R x C) / df", `${String(r)} x ${String(c)} (df = ${String(df)})`, `Total N = ${totalN.toFixed(1)}`],
-        ["tau(Y | X) (col predicted by row)", tauColGivenRow.toFixed(4), "Proportional reduction in Gini/allocation error"],
-        ["tau(X | Y) (row predicted by col)", tauRowGivenCol.toFixed(4), "Asymmetric PRE predicting rows from columns"],
-        ["Margolin-Light C(Y | X)", margolinLightCol.toFixed(4), "(N - 1)(C - 1) * tau(Y|X) ~ chi^2(df)"],
-        ["Margolin-Light C(X | Y)", margolinLightRow.toFixed(4), "(N - 1)(R - 1) * tau(X|Y) ~ chi^2(df)"],
+        ["Dimensions (R x C) / df", `${String(r)} x ${String(c)} (df = ${String(df)})`, totalN === null ? "Total N undefined (overflow)" : `Total N = ${totalN.toFixed(1)}`],
+        ["tau(Y | X) (col predicted by row)", tauColGivenRow === null ? "undefined (single non-zero column category)" : tauColGivenRow.toFixed(4), "Proportional reduction in Gini/allocation error"],
+        ["tau(X | Y) (row predicted by col)", tauRowGivenCol === null ? "undefined (single non-zero row category)" : tauRowGivenCol.toFixed(4), "Asymmetric PRE predicting rows from columns"],
+        ["Margolin-Light C(Y | X)", margolinLightCol === null ? "undefined" : margolinLightCol.toFixed(4), "(N - 1)(C - 1) * tau(Y|X) ~ chi^2(df)"],
+        ["Margolin-Light C(X | Y)", margolinLightRow === null ? "undefined" : margolinLightRow.toFixed(4), "(N - 1)(R - 1) * tau(X|Y) ~ chi^2(df)"],
       ],
     },
   });

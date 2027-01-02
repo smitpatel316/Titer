@@ -59,7 +59,7 @@ export interface RhampEditQcResult {
   treatedEditPct: number;
   controlBgPct: number;
   netEditPct: number;
-  signalToBgRatio: number;
+  signalToBgRatio: number | null;
   verdict: string;
   tableData: TableData;
 }
@@ -79,7 +79,9 @@ export function computeRhampEditQc(input: RhampEditQcInput): Result<RhampEditQcR
   const treatedEditPct = (treatedEditedReads / treatedTotalReads) * 100;
   const controlBgPct = (controlEditedReads / controlTotalReads) * 100;
   const netEditPct = treatedEditPct - controlBgPct;
-  const signalToBgRatio = controlBgPct > 0 ? treatedEditPct / controlBgPct : treatedEditPct > 0 ? 1e6 : 1;
+  // Sweep210: zero background makes the ratio undefined (not a fabricated
+  // 1e6, and 0/0 is not 1); report null with an undefined label.
+  const signalToBgRatio = controlBgPct > 0 ? treatedEditPct / controlBgPct : null;
   const verdict = netEditPct >= minNetEditPct && treatedTotalReads >= 5000
     ? "PASS (validated editing above background with >=5000x depth)"
     : netEditPct < minNetEditPct
@@ -93,7 +95,7 @@ export function computeRhampEditQc(input: RhampEditQcInput): Result<RhampEditQcR
         ["Treated editing (%)", treatedEditPct.toFixed(3), `${String(treatedEditedReads)} / ${String(treatedTotalReads)}`],
         ["Untreated background (%)", controlBgPct.toFixed(3), `${String(controlEditedReads)} / ${String(controlTotalReads)}`],
         ["Net subtracted editing (%)", netEditPct.toFixed(3), verdict],
-        ["Signal / background ratio", signalToBgRatio.toFixed(2), "Treated % / control %"],
+        ["Signal / background ratio", signalToBgRatio === null ? "undefined (zero background)" : signalToBgRatio.toFixed(2), "Treated % / control %"],
       ],
     },
   });
