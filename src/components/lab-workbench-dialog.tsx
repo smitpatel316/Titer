@@ -906,6 +906,10 @@ import { RajuBetaRelPanel } from "./raju-beta-rel-panel";
 import { PerreaultLeighIrPanel } from "./perreault-leigh-ir-panel";
 import { UditasEditQcDialog } from "./uditas-edit-qc-dialog";
 import { NifurtimoxPkDosingDialog } from "./nifurtimox-pk-dosing-dialog";
+import { MosierCompositeRelPanel } from "./mosier-composite-rel-panel";
+import { SwaminathanHambletonKPanel } from "./swaminathan-hambleton-k-panel";
+import { CastSeqOfftargetQcDialog } from "./cast-seq-offtarget-qc-dialog";
+import { TriclabendazolePkDosingDialog } from "./triclabendazole-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1842,6 +1846,10 @@ export function LabWorkbenchDialog({
         return <RajuBetaRelPanel onCreateTable={createTable("Raju Beta")} />;
       case "perreault-leigh-ir":
         return <PerreaultLeighIrPanel onCreateTable={createTable("Perreault-Leigh Ir")} />;
+      case "mosier-composite-rel":
+        return <MosierCompositeRelPanel onCreateTable={createTable("Mosier Composite")} />;
+      case "swaminathan-hambleton-k":
+        return <SwaminathanHambletonKPanel onCreateTable={createTable("Swaminathan-Hambleton")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -4972,6 +4980,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "nifurtimox-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Nifurtimox PK")}
+      />
+      <CastSeqOfftargetQcDialog
+        open={openDialogId === "cast-seq-offtarget-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CAST-Seq QC")}
+      />
+      <TriclabendazolePkDosingDialog
+        open={openDialogId === "triclabendazole-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Triclabendazole PK")}
       />
     </>
   );

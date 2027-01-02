@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeCstHotQc, computeCstLmpcrMix, computeCstSensQc } from "../src/lib/cast-seq-offtarget-qc-calc";
+const m = computeCstLmpcrMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 220) < 1e-9);
+const h = computeCstHotQc({ hotspotFold: 28 });
+assert.equal(h.ok, true); assert.ok(h.status.startsWith("PASS"));
+const s = computeCstSensQc({ limitDetectPct: 0.05 });
+assert.equal(s.ok, true); assert.ok(s.status.startsWith("PASS"));
+assert.equal(computeCstSensQc({ limitDetectPct: 0 }).ok, false);
+console.log("ok   cast-seq-offtarget-qc-calc tests passed");
