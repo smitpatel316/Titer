@@ -8242,6 +8242,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Miltefosine leishmaniasis weight-tiered dosing, teratogenicity/contraception gate, and hepatic/renal gate.",
     keywords: ["miltefosine", "leishmaniasis", "teratogenicity", "contraception", "renal", "pk"],
   },
+  {
+    id: "livingston-k2-rel",
+    title: "Livingston Criterion Reliability (k^2)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Livingston (1972) criterion-referenced reliability k^2 around mastery or clinical cutoff C.",
+    keywords: ["livingston", "criterion-referenced", "cutoff", "reliability", "psychometrics"],
+  },
+  {
+    id: "holsti-coder-agree",
+    title: "Holsti Inter-Coder Agreement",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Holsti (1969) inter-coder reliability CR = 2*M/(N1 + N2) supporting unequal coder totals.",
+    keywords: ["holsti", "inter-coder", "agreement", "content-analysis", "reliability"],
+  },
+  {
+    id: "gotis-offtarget-qc",
+    title: "GOTI Embryo Off-Target QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "GOTI two-cell embryo Cre/editor injection mix, FACS tdTomato+ purity QC, and SNV burden QC.",
+    keywords: ["goti", "gotis", "base-editor", "off-target", "snv", "qc"],
+  },
+  {
+    id: "benznidazole-pk-dosing",
+    title: "Benznidazole PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Benznidazole Chagas disease weight-based dosing, dermatologic/neuropathy gate, and alcohol/disulfiram gate.",
+    keywords: ["benznidazole", "chagas", "trypanosoma", "neuropathy", "disulfiram", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

@@ -1059,6 +1059,10 @@ import { computeFlanaganRulon } from "../stats/column/flanagan-rulon-rel";
 import { computeKristofThreePart } from "../stats/column/kristof-three-part-rel";
 import { computeBrkPlugMix, computeBrkDinQc, computeBrkOvlpQc } from "./break-seq-dsb-qc-calc";
 import { computeMltWtDose, computeMltPregGate, computeMltOrganGate } from "./miltefosine-pk-dosing-calc";
+import { computeLivingstonK2 } from "../stats/column/livingston-k2-rel";
+import { computeHolstiAgree } from "../stats/column/holsti-coder-agree";
+import { computeGotInjMix, computeGotFacsQc, computeGotSnvQc } from "./gotis-offtarget-qc-calc";
+import { computeBnzWtDose, computeBnzToxGate, computeBnzEtohGate } from "./benznidazole-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3197,6 +3201,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "kristof-three-part-rel": { c12: 4, c13: 4, c23: 4, varTotal: 45 },
   "break-seq-dsb-qc": { mode: "brk-plug-mix", nSamples: 4 },
   "miltefosine-pk-dosing": { mode: "mlt-wt-dose", weightKg: 55 },
+  "livingston-k2-rel": { rxx: 0.8, varX: 16, meanX: 80, cutoffC: 76 },
+  "holsti-coder-agree": { matches: 40, n1: 45, n2: 55 },
+  "gotis-offtarget-qc": { mode: "got-inj-mix", nSamples: 4 },
+  "benznidazole-pk-dosing": { mode: "bnz-wt-dose", weightKg: 60, mgPerKgDay: 5 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6966,6 +6974,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "mlt-preg-gate") return computeMltPregGate(input as never);
         if (mode === "mlt-organ-gate") return computeMltOrganGate(input as never);
         return computeMltWtDose(input as never);
+      }
+      case "livingston-k2-rel": return computeLivingstonK2(input as never);
+      case "holsti-coder-agree": return computeHolstiAgree(input as never);
+      case "gotis-offtarget-qc": {
+        const mode = modeOf(input, ["got-inj-mix", "got-facs-qc", "got-snv-qc"], "got-inj-mix");
+        if (mode === "got-facs-qc") return computeGotFacsQc(input as never);
+        if (mode === "got-snv-qc") return computeGotSnvQc(input as never);
+        return computeGotInjMix(input as never);
+      }
+      case "benznidazole-pk-dosing": {
+        const mode = modeOf(input, ["bnz-wt-dose", "bnz-tox-gate", "bnz-etoh-gate"], "bnz-wt-dose");
+        if (mode === "bnz-tox-gate") return computeBnzToxGate(input as never);
+        if (mode === "bnz-etoh-gate") return computeBnzEtohGate(input as never);
+        return computeBnzWtDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
