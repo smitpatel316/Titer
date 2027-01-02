@@ -2,6 +2,9 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseSubkoviakScoresText(raw: string): Result<{ scores: number[] }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
@@ -9,7 +12,7 @@ export function parseSubkoviakScoresText(raw: string): Result<{ scores: number[]
   if (tokens.length > 5000) return { ok: false, error: "At most 5000 examinee scores supported." };
   const scores: number[] = [];
   for (const tok of tokens) {
-    const v = Number(tok);
+    const v = strictNum(tok);
     if (!Number.isFinite(v)) return { ok: false, error: "Every examinee score must be a finite number." };
     scores.push(v);
   }
@@ -68,8 +71,8 @@ export function computeSubkoviakSingleAdmin(input: SubkoviakSingleAdminInput): R
   if (!Number.isInteger(cutScore) || cutScore < 1 || cutScore > itemCount) {
     return { ok: false, error: "cutScore (c) must be an integer between 1 and itemCount." };
   }
-  if (!Number.isFinite(reliability) || reliability <= 0 || reliability > 1) {
-    return { ok: false, error: "reliability (r_xx) must be in (0, 1]." };
+  if (!Number.isFinite(reliability) || reliability < 0 || reliability > 1) {
+    return { ok: false, error: "reliability (r_xx) must be in [0, 1]." };
   }
   let meanScore = 0;
   for (let i = 0; i < scores.length; i++) {

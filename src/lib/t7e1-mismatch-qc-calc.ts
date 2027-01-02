@@ -5,7 +5,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -107,9 +107,9 @@ export function computeT7e1WtQc(input: T7e1WtQcInput): Result<T7e1WtQcResult> {
   if (!Number.isFinite(wtBackgroundCleavedPct) || wtBackgroundCleavedPct < 0 || wtBackgroundCleavedPct > 100) {
     return { ok: false, error: "wtBackgroundCleavedPct must be 0-100." };
   }
-  if (!Number.isFinite(ampliconBp) || ampliconBp < 100 || ampliconBp > 5000) return { ok: false, error: "ampliconBp must be 100-5000 bp." };
-  if (!Number.isFinite(cutPosBp) || cutPosBp <= 20 || cutPosBp >= ampliconBp - 20) {
-    return { ok: false, error: "cutPosBp must lie strictly inside (20, ampliconBp - 20)." };
+  if (!Number.isInteger(ampliconBp) || ampliconBp < 100 || ampliconBp > 5000) return { ok: false, error: "ampliconBp must be an integer 100-5000 bp." };
+  if (!Number.isInteger(cutPosBp) || cutPosBp <= 20 || cutPosBp >= ampliconBp - 20) {
+    return { ok: false, error: "cutPosBp must be an integer strictly inside (20, ampliconBp - 20) so fragments sum to ampliconBp." };
   }
   const fragment1Bp = cutPosBp;
   const fragment2Bp = ampliconBp - cutPosBp;
@@ -124,7 +124,7 @@ export function computeT7e1WtQc(input: T7e1WtQcInput): Result<T7e1WtQcResult> {
     tableData: {
       columns: ["T7E1 Assay Design & WT QC", "Value", "Notes"],
       rows: [
-        ["Expected cleavage bands (bp)", `${fragment1Bp.toFixed(0)} bp + ${fragment2Bp.toFixed(0)} bp`, `Size separation: ${fragmentSizeDiffBp.toFixed(0)} bp`],
+        ["Expected cleavage bands (bp)", `${String(fragment1Bp)} bp + ${String(fragment2Bp)} bp`, `Size separation: ${String(fragmentSizeDiffBp)} bp`],
         ["Untreated WT cleavage (%)", wtBackgroundCleavedPct.toFixed(2), verdict],
       ],
     },

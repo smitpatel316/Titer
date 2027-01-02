@@ -2,7 +2,7 @@
 import { finiteOk } from "./finite-result";
 import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
-export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
+export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s || /^[+-]?0[xXbBoO]/.test(s)) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 
 export function computeAlbWtDose(input: { weightKg?: number }): Result<{ dailyMg: number; bidMg: number; schedule: string; tableData: TableData }> {
   const wt = input?.weightKg ?? 65;
@@ -10,14 +10,14 @@ export function computeAlbWtDose(input: { weightKg?: number }): Result<{ dailyMg
   const dailyMg = wt >= 60 ? 800 : Math.min(800, wt * 15);
   const bidMg = dailyMg / 2;
   const schedule = wt >= 60 ? "400 mg PO BID with fatty meal (>= 60 kg standard tier)" : `${bidMg.toFixed(0)} mg PO BID (15 mg/kg/day divided q12h, cap 800 mg/day)`;
-  return finiteOk({ ok: true, dailyMg, bidMg, schedule, tableData: { columns: ["Albendazole Dosing", "Value"], rows: [["Weight (kg)", wt.toFixed(1)], ["Daily total", `${dailyMg.toFixed(0)} mg/day`], ["Per-dose BID", `${bidMg.toFixed(0)} mg q12h`], ["Schedule", schedule]] } });
+  return finiteOk({ ok: true, dailyMg, bidMg, schedule, tableData: { columns: ["Albendazole Dosing", "Value"], rows: [["Weight (kg)", String(wt)], ["Daily total", `${dailyMg.toFixed(0)} mg/day`], ["Per-dose BID", `${bidMg.toFixed(0)} mg q12h`], ["Schedule", schedule]] } });
 }
 
 export function computeAlbMealQc(input: { mealFatG?: number }): Result<{ mealFatG: number; status: string; tableData: TableData }> {
   const fat = input?.mealFatG ?? 45;
   if (!Number.isFinite(fat) || fat < 0 || fat > 150) return { ok: false, error: "Meal fat content must be finite in [0, 150] g." };
   const status = fat >= 40 ? "OPTIMAL (>= 40 g fat boosts albendazole sulfoxide AUC ~5-fold)" : "SUBOPTIMAL (< 40 g fat — co-administer with fatty meal for systemic tissue levels)";
-  return finiteOk({ ok: true, mealFatG: fat, status, tableData: { columns: ["Albendazole Meal Check", "Value"], rows: [["Meal fat (g)", fat.toFixed(1)], ["Status", status]] } });
+  return finiteOk({ ok: true, mealFatG: fat, status, tableData: { columns: ["Albendazole Meal Check", "Value"], rows: [["Meal fat (g)", String(fat)], ["Status", status]] } });
 }
 
 export function computeAlbLabGate(input: { altUlnRatio?: number; ancKUl?: number }): Result<{ altUlnRatio: number; ancKUl: number; status: string; tableData: TableData }> {

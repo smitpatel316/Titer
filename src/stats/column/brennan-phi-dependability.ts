@@ -2,11 +2,14 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseBrennanGStudyText(raw: string): Result<{ varPerson: number; varItem: number; varResidual: number; dStudyItems: number; cutOffset: number }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
   if (tokens.length !== 5) return { ok: false, error: "Enter 5 numbers: varPerson varItem varResidual dStudyItems cutOffset (e.g. 2.4 0.8 3.6 10 0)." };
-  const [varPerson, varItem, varResidual, dStudyItems, cutOffset] = tokens.map(Number);
+  const [varPerson, varItem, varResidual, dStudyItems, cutOffset] = tokens.map(strictNum);
   if (![varPerson, varItem, varResidual, dStudyItems, cutOffset].every(Number.isFinite)) {
     return { ok: false, error: "All 5 G/D-study parameters must be finite numbers." };
   }

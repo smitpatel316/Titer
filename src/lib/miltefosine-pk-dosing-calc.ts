@@ -2,14 +2,14 @@
 import { finiteOk } from "./finite-result";
 import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
-export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
+export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s || /^[+-]?0[xXbBoO]/.test(s)) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 
 export function computeMltWtDose(input: { weightKg?: number }): Result<{ dailyMg: number; schedule: string; tableData: TableData }> {
   const wt = input?.weightKg ?? 55;
   if (!Number.isFinite(wt) || wt < 30 || wt > 200) return { ok: false, error: "Weight must be finite in [30, 200] kg (FDA labeled >= 30 kg)." };
   const dailyMg = wt < 45 ? 100 : 150;
   const schedule = wt < 45 ? "50 mg PO BID (100 mg/day) with food x 28 days (30-44 kg)" : "50 mg PO TID (150 mg/day) with food x 28 days (>= 45 kg)";
-  return finiteOk({ ok: true, dailyMg, schedule, tableData: { columns: ["Miltefosine Dosing", "Value"], rows: [["Weight (kg)", wt.toFixed(1)], ["Daily total", `${String(dailyMg)} mg/day`], ["Schedule", schedule]] } });
+  return finiteOk({ ok: true, dailyMg, schedule, tableData: { columns: ["Miltefosine Dosing", "Value"], rows: [["Weight (kg)", String(wt)], ["Daily total", `${String(dailyMg)} mg/day`], ["Schedule", schedule]] } });
 }
 
 export function computeMltPregGate(input: { pregStatus?: string }): Result<{ pregStatus: string; status: string; tableData: TableData }> {

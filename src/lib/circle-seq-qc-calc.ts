@@ -2,13 +2,13 @@
 import { finiteOk } from "./finite-result";
 import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
-export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
+export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s || /^[+-]?0[xXbBoO]/.test(s)) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 
 export function computeCirLigMix(input: { nSamples?: number; overage?: number }): Result<{ totalUl: number; t4LigUl: number; tableData: TableData }> {
   const n = input?.nSamples ?? 4;
   const ov = input?.overage ?? 1.1;
-  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1 || !Number.isFinite(ov) || ov < 1) {
-    return { ok: false, error: "Require integer nSamples >= 1 and overage >= 1." };
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1 || n > 10000 || !Number.isFinite(ov) || ov < 1 || ov > 10) {
+    return { ok: false, error: "Require integer nSamples 1-10000 and overage 1-10." };
   }
   const f = n * ov;
   const t4LigUl = f * 4;
@@ -20,7 +20,7 @@ export function computeCirExoQc(input: { removalPct?: number }): Result<{ remova
   const pct = input?.removalPct ?? 95;
   if (!Number.isFinite(pct) || pct < 0 || pct > 100) return { ok: false, error: "Linear-DNA removal % must be finite in [0, 100]." };
   const status = pct >= 90 ? "PASS (>= 90% linear DNA degraded by Plasmid-Safe DNase)" : "LOW (< 90% — extend exonuclease digestion to cut background)";
-  return finiteOk({ ok: true, removalPct: pct, status, tableData: { columns: ["CIRCLE-seq Exonuclease QC", "Value"], rows: [["Linear DNA removal (%)", `${pct.toFixed(1)}%`], ["Status", status]] } });
+  return finiteOk({ ok: true, removalPct: pct, status, tableData: { columns: ["CIRCLE-seq Exonuclease QC", "Value"], rows: [["Linear DNA removal (%)", `${String(pct)}%`], ["Status", status]] } });
 }
 
 export function computeCirEnrichQc(input: { enrichFold?: number }): Result<{ enrichFold: number; status: string; tableData: TableData }> {

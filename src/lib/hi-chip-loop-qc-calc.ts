@@ -5,7 +5,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -28,9 +28,9 @@ export interface HiChipMixResult {
 export function computeHiChipMix(input: HiChipMixInput): Result<HiChipMixResult> {
   const { sampleCount, cellsPerRxnMillions, mboiUnitsPerRxn, antibodyUgPerRxn, overagePct } = input;
   if (!Number.isInteger(sampleCount) || sampleCount < 1 || sampleCount > 96) return { ok: false, error: "sampleCount must be an integer 1-96." };
-  if (!Number.isFinite(cellsPerRxnMillions) || cellsPerRxnMillions <= 0) return { ok: false, error: "cellsPerRxnMillions must be > 0." };
-  if (!Number.isFinite(mboiUnitsPerRxn) || mboiUnitsPerRxn <= 0) return { ok: false, error: "mboiUnitsPerRxn must be > 0." };
-  if (!Number.isFinite(antibodyUgPerRxn) || antibodyUgPerRxn <= 0) return { ok: false, error: "antibodyUgPerRxn must be > 0." };
+  if (!Number.isFinite(cellsPerRxnMillions) || cellsPerRxnMillions <= 0 || cellsPerRxnMillions > 500) return { ok: false, error: "cellsPerRxnMillions must be > 0 and <= 500." };
+  if (!Number.isFinite(mboiUnitsPerRxn) || mboiUnitsPerRxn <= 0 || mboiUnitsPerRxn > 5000) return { ok: false, error: "mboiUnitsPerRxn must be > 0 and <= 5000." };
+  if (!Number.isFinite(antibodyUgPerRxn) || antibodyUgPerRxn <= 0 || antibodyUgPerRxn > 500) return { ok: false, error: "antibodyUgPerRxn must be > 0 and <= 500." };
   if (!Number.isFinite(overagePct) || overagePct < 0 || overagePct > 50) return { ok: false, error: "overagePct must be 0-50." };
   const factor = sampleCount * (1 + overagePct / 100);
   const totalCellsMillions = sampleCount * cellsPerRxnMillions;
@@ -66,9 +66,9 @@ export interface HiChipEnrichQcResult {
 }
 export function computeHiChipEnrichQc(input: HiChipEnrichQcInput): Result<HiChipEnrichQcResult> {
   const { validPairsTotal, cisLongPairsGt20kb, anchorFripPct, minCisLongPct } = input;
-  if (!Number.isFinite(validPairsTotal) || validPairsTotal <= 0) return { ok: false, error: "validPairsTotal must be > 0." };
-  if (!Number.isFinite(cisLongPairsGt20kb) || cisLongPairsGt20kb < 0 || cisLongPairsGt20kb > validPairsTotal) {
-    return { ok: false, error: "cisLongPairsGt20kb must be in [0, validPairsTotal]." };
+  if (!Number.isInteger(validPairsTotal) || validPairsTotal <= 0) return { ok: false, error: "validPairsTotal must be an integer > 0." };
+  if (!Number.isInteger(cisLongPairsGt20kb) || cisLongPairsGt20kb < 0 || cisLongPairsGt20kb > validPairsTotal) {
+    return { ok: false, error: "cisLongPairsGt20kb must be an integer in [0, validPairsTotal]." };
   }
   if (!Number.isFinite(anchorFripPct) || anchorFripPct < 0 || anchorFripPct > 100) return { ok: false, error: "anchorFripPct must be 0-100." };
   if (!Number.isFinite(minCisLongPct) || minCisLongPct < 0 || minCisLongPct > 100) return { ok: false, error: "minCisLongPct must be 0-100." };
@@ -103,8 +103,8 @@ export interface HiChipArtifactQcResult {
 }
 export function computeHiChipArtifactQc(input: HiChipArtifactQcInput): Result<HiChipArtifactQcResult> {
   const { validPairs, danglingEndPairs, selfCirclePairs, pcrDupPct } = input;
-  if (![validPairs, danglingEndPairs, selfCirclePairs].every((v) => Number.isFinite(v) && v >= 0)) {
-    return { ok: false, error: "Pair counts must be finite and >= 0." };
+  if (![validPairs, danglingEndPairs, selfCirclePairs].every((v) => Number.isInteger(v) && v >= 0)) {
+    return { ok: false, error: "Pair counts must be integers >= 0." };
   }
   if (!Number.isFinite(pcrDupPct) || pcrDupPct < 0 || pcrDupPct > 100) return { ok: false, error: "pcrDupPct must be 0-100." };
   const scale = Math.max(validPairs, danglingEndPairs, selfCirclePairs, 1);

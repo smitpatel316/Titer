@@ -2,6 +2,9 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseHhiValuesText(raw: string): Result<{ values: number[] }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
@@ -9,7 +12,7 @@ export function parseHhiValuesText(raw: string): Result<{ values: number[] }> {
   if (tokens.length > 10000) return { ok: false, error: "At most 10000 entities supported." };
   const values: number[] = [];
   for (const tok of tokens) {
-    const v = Number(tok);
+    const v = strictNum(tok);
     if (!Number.isFinite(v) || v < 0) return { ok: false, error: "Every value must be a finite number >= 0." };
     values.push(v);
   }

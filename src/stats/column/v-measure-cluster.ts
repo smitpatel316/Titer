@@ -3,6 +3,13 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 
+// Sweep210 display: never render a small real result as 0.0000.
+const fmtSig = (v: number): string =>
+  v !== 0 && Math.abs(v) < 0.00005 ? v.toExponential(3) : Math.abs(v) >= 1000000 ? v.toExponential(4) : v.toFixed(4);
+
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 export interface VMeasureInput {
   counts: number[][];
   beta: number;
@@ -31,6 +38,7 @@ export type VMeasureOutput =
 export function parseVMeasureMatrixText(text: string): { ok: true; counts: number[][] } | { ok: false; error: string } {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length < 2) return { ok: false, error: "Provide at least 2 rows of non-negative counts." };
+  if (lines.length > 50) return { ok: false, error: "At most 50 rows supported (matrix at most 50x50)." };
   const counts: number[][] = [];
   let expectedCols = -1;
   for (let i = 0; i < lines.length; i++) {
@@ -40,8 +48,8 @@ export function parseVMeasureMatrixText(text: string): { ok: true; counts: numbe
     else if (tokens.length !== expectedCols) return { ok: false, error: `Row ${i + 1} has ${tokens.length} columns; expected ${expectedCols}.` };
     const row: number[] = [];
     for (const tok of tokens) {
-      const v = Number(tok);
-      if (!Number.isFinite(v) || v < 0) return { ok: false, error: `Row ${i + 1} has invalid count '${tok}'.` };
+      const v = strictNum(tok);
+      if (!Number.isInteger(v) || v < 0) return { ok: false, error: `Row ${i + 1} has invalid count '${tok}' (integer counts >= 0).` };
       row.push(v);
     }
     counts.push(row);
@@ -54,12 +62,12 @@ export function computeVMeasure(input: VMeasureInput): VMeasureOutput {
   if (!Number.isFinite(beta) || beta <= 0 || beta > 100) {
     return { ok: false, error: "beta must be finite, > 0, and <= 100." };
   }
-  if (!Array.isArray(counts) || counts.length < 2) {
-    return { ok: false, error: "counts must be a 2D matrix with at least 2 rows and 2 columns." };
+  if (!Array.isArray(counts) || counts.length < 2 || counts.length > 50) {
+    return { ok: false, error: "counts must be a 2D matrix with 2-50 rows and 2-50 columns." };
   }
   const rows = counts.length;
   const cols = Array.isArray(counts[0]) ? counts[0].length : 0;
-  if (cols < 2) return { ok: false, error: "counts must have at least 2 columns." };
+  if (cols < 2 || cols > 50) return { ok: false, error: "counts must have 2-50 columns (matrix at most 50x50)." };
 
   let maxCell = 0;
   for (let r = 0; r < rows; r++) {
@@ -68,7 +76,7 @@ export function computeVMeasure(input: VMeasureInput): VMeasureOutput {
     }
     for (let c = 0; c < cols; c++) {
       const v = counts[r][c];
-      if (!Number.isFinite(v) || v < 0) return { ok: false, error: "All counts must be finite and >= 0." };
+      if (!Number.isInteger(v) || v < 0) return { ok: false, error: "All counts must be integers >= 0." };
       if (v > maxCell) maxCell = v;
     }
   }
@@ -147,7 +155,7 @@ export function computeVMeasure(input: VMeasureInput): VMeasureOutput {
     tableData: {
       columns: ["V-Measure Clustering Metric", "Value", "Notes"],
       rows: [
-        ["V-Measure (V_beta)", vMeasure.toFixed(6), `beta = ${beta.toFixed(2)} (${band})`],
+        ["V-Measure (V_beta)", vMeasure.toFixed(6), `beta = ${fmtSig(beta)} (${band})`],
         ["Homogeneity (h)", homogeneity.toFixed(6), "1 - H(C|K)/H(C); each cluster contains a single class"],
         ["Completeness (c)", completeness.toFixed(6), "1 - H(K|C)/H(K); all members of a class share one cluster"],
         ["Arithmetic NMI", nmiArithmetic.toFixed(6), "2 * I(C;K) / (H(C) + H(K))"],

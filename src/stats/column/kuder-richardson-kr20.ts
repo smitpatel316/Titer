@@ -2,11 +2,18 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210 display: never render a small real result as 0.0000.
+const fmtSig = (v: number): string =>
+  v !== 0 && Math.abs(v) < 0.00005 ? v.toExponential(3) : Math.abs(v) >= 1000000 ? v.toExponential(4) : v.toFixed(4);
+
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseKr20ProbsText(raw: string): Result<{ itemProbs: number[] }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
   if (tokens.length < 2) return { ok: false, error: "Enter at least 2 item pass proportions p_i in [0, 1]." };
-  const itemProbs = tokens.map(Number);
+  const itemProbs = tokens.map(strictNum);
   if (!itemProbs.every((v) => Number.isFinite(v) && v >= 0 && v <= 1)) {
     return { ok: false, error: "Every item proportion p_i must be finite in [0, 1]." };
   }
@@ -38,10 +45,10 @@ export function computeKuderRichardson20(input: { itemProbs: number[]; totalVari
     tableData: {
       columns: ["KR-20 Reliability Metric", "Value", "Notes"],
       rows: [
-        ["KR-20 coefficient", kr20.toFixed(4), "(K / (K - 1)) * (1 - sum(p_i*q_i) / Var_total)"],
+        ["KR-20 coefficient", fmtSig(kr20), "(K / (K - 1)) * (1 - sum(p_i*q_i) / Var_total)"],
         ["Number of dichotomous items (K)", String(kItems), "Binary 0/1 scored items"],
-        ["Sum of item variances sum(p_i*q_i)", sumPQ.toFixed(4), "Sum of Bernoulli item variances"],
-        ["Total score variance", totalVariance.toFixed(4), "Observed variance of total scores"],
+        ["Sum of item variances sum(p_i*q_i)", fmtSig(sumPQ), "Sum of Bernoulli item variances"],
+        ["Total score variance", fmtSig(totalVariance), "Observed variance of total scores"],
       ],
     },
   });

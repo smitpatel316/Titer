@@ -2,6 +2,9 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseMinkowskiPairsText(raw: string): Result<{ x: number[]; y: number[] }> {
   const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
@@ -12,8 +15,8 @@ export function parseMinkowskiPairsText(raw: string): Result<{ x: number[]; y: n
   for (let i = 0; i < lines.length; i++) {
     const cols = lines[i].split(/[\s,;]+/).filter(Boolean);
     if (cols.length !== 2) return { ok: false, error: `Row ${i + 1} must have 2 numbers: x y.` };
-    const a = Number(cols[0]);
-    const b = Number(cols[1]);
+    const a = strictNum(cols[0]);
+    const b = strictNum(cols[1]);
     if (!Number.isFinite(a) || !Number.isFinite(b)) return { ok: false, error: `Row ${i + 1} contains a non-finite value.` };
     x.push(a);
     y.push(b);

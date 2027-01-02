@@ -2,11 +2,18 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210 display: never render a small real result as 0.0000.
+const fmtSig = (v: number): string =>
+  v !== 0 && Math.abs(v) < 0.00005 ? v.toExponential(3) : Math.abs(v) >= 1000000 ? v.toExponential(4) : v.toFixed(4);
+
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseFagerMcGowanText(raw: string): Result<{ a: number; b: number; c: number; d: number }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
   if (tokens.length !== 4) return { ok: false, error: "Enter 4 non-negative integers: a b c d (2x2 co-occurrence table)." };
-  const [a, b, c, d] = tokens.map(Number);
+  const [a, b, c, d] = tokens.map(strictNum);
   if (![a, b, c, d].every((v) => Number.isInteger(v) && v >= 0)) return { ok: false, error: "a, b, c, d must be non-negative integers." };
   return { ok: true, a, b, c, d };
 }
@@ -34,9 +41,9 @@ export function computeFagerMcGowan(input: { a: number; b: number; c: number; d:
     tableData: {
       columns: ["Fager-McGowan Metric", "Value", "Notes"],
       rows: [
-        ["Fager-McGowan affinity (FM)", fagerMcGowan.toFixed(4), "Ochiai - 1/(2*sqrt(max(a+b, a+c)))"],
-        ["Geometric mean overlap", ochiaiBase.toFixed(4), "a / sqrt((a+b)(a+c))"],
-        ["Sample-size correction", sizePenalty.toFixed(4), "1 / (2 * sqrt(max(a+b, a+c)))"],
+        ["Fager-McGowan affinity (FM)", fmtSig(fagerMcGowan), "Ochiai - 1/(2*sqrt(max(a+b, a+c)))"],
+        ["Geometric mean overlap", fmtSig(ochiaiBase), "a / sqrt((a+b)(a+c))"],
+        ["Sample-size correction", fmtSig(sizePenalty), "1 / (2 * sqrt(max(a+b, a+c)))"],
         ["2x2 Counts (a,b,c,d)", `${String(a)}, ${String(b)}, ${String(c)}, ${String(d)}`, "Affinity >= 0.5 recurrent group threshold"],
       ],
     },

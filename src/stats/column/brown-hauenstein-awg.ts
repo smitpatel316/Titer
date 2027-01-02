@@ -2,6 +2,9 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseBrownHauensteinRatingsText(raw: string): Result<{ ratings: number[] }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
@@ -9,7 +12,7 @@ export function parseBrownHauensteinRatingsText(raw: string): Result<{ ratings: 
   if (tokens.length > 5000) return { ok: false, error: "At most 5000 rater scores supported." };
   const ratings: number[] = [];
   for (const tok of tokens) {
-    const v = Number(tok);
+    const v = strictNum(tok);
     if (!Number.isFinite(v)) return { ok: false, error: "Every rater score must be a finite number." };
     ratings.push(v);
   }

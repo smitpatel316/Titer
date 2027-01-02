@@ -2,7 +2,7 @@
 import { finiteOk } from "./finite-result";
 import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
-export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
+export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s || /^[+-]?0[xXbBoO]/.test(s)) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 
 export function computeBnzWtDose(input: { weightKg?: number; mgPerKgDay?: number }): Result<{ dailyMg: number; bidMg: number; capHit: boolean; deliveredMgPerKg: number; warning: string; tableData: TableData }> {
   const wt = input?.weightKg ?? NaN;

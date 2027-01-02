@@ -3,6 +3,9 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 export interface SilhouetteClusterInput {
   groups: number[][];
 }
@@ -25,14 +28,14 @@ export type SilhouetteClusterOutput =
 
 export function parseSilhouetteGroupsText(text: string): { ok: true; groups: number[][] } | { ok: false; error: string } {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (lines.length < 2) return { ok: false, error: "Provide at least 2 cluster rows (one cluster of numbers per line)." };
+  if (lines.length < 2 || lines.length > 200) return { ok: false, error: "Provide 2-200 cluster rows (one cluster of numbers per line, at most 2000 total points)." };
   const groups: number[][] = [];
   for (let i = 0; i < lines.length; i++) {
     const tokens = lines[i].split(/[\s,;\t]+/).filter(Boolean);
     if (tokens.length < 1) return { ok: false, error: `Cluster row ${i + 1} is empty.` };
     const vals: number[] = [];
     for (const tok of tokens) {
-      const v = Number(tok);
+      const v = strictNum(tok);
       if (!Number.isFinite(v)) return { ok: false, error: `Cluster row ${i + 1} has non-finite value '${tok}'.` };
       vals.push(v);
     }
@@ -43,8 +46,8 @@ export function parseSilhouetteGroupsText(text: string): { ok: true; groups: num
 
 export function computeSilhouetteCluster(input: SilhouetteClusterInput): SilhouetteClusterOutput {
   const { groups } = input;
-  if (!Array.isArray(groups) || groups.length < 2) {
-    return { ok: false, error: "groups must contain at least 2 clusters." };
+  if (!Array.isArray(groups) || groups.length < 2 || groups.length > 200) {
+    return { ok: false, error: "groups must contain 2-200 clusters (at most 2000 total points)." };
   }
   const k = groups.length;
   let totalN = 0;
@@ -60,6 +63,7 @@ export function computeSilhouetteCluster(input: SilhouetteClusterInput): Silhoue
       totalN++;
     }
   }
+  if (totalN > 2000) return { ok: false, error: "At most 2000 total points supported." };
   if (totalN < 3) return { ok: false, error: "Provide at least 3 total observations across clusters." };
   const base = anchor as number;
 

@@ -2,6 +2,9 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 const Z_BY_CONF: Record<string, number> = {
   "0.90": 1.6448536269514722,
@@ -12,7 +15,7 @@ const Z_BY_CONF: Record<string, number> = {
 export function parseKelleyLineText(raw: string): Result<{ observedScore: number; groupMean: number; groupSd: number; reliability: number }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
   if (tokens.length !== 4) return { ok: false, error: "Enter 4 numbers: observedScore groupMean groupSd reliability (e.g. 118 100 15 0.88)." };
-  const [observedScore, groupMean, groupSd, reliability] = tokens.map(Number);
+  const [observedScore, groupMean, groupSd, reliability] = tokens.map(strictNum);
   if (![observedScore, groupMean, groupSd, reliability].every(Number.isFinite)) {
     return { ok: false, error: "All 4 values must be finite numbers." };
   }
@@ -52,10 +55,10 @@ export function computeKelleyTrueScore(input: KelleyTrueScoreInput): Result<Kell
   if (!Number.isFinite(groupSd) || groupSd <= 0) {
     return { ok: false, error: "groupSd must be a finite number > 0." };
   }
-  if (!Number.isFinite(reliability) || reliability <= 0 || reliability > 1) {
-    return { ok: false, error: "reliability (r_xx) must be in (0, 1]." };
+  if (!Number.isFinite(reliability) || reliability < 0 || reliability > 1) {
+    return { ok: false, error: "reliability (r_xx) must be in [0, 1]." };
   }
-  const z = Z_BY_CONF[confidenceLevel];
+  const z = Object.hasOwn(Z_BY_CONF, confidenceLevel) ? Z_BY_CONF[confidenceLevel] : undefined;
   if (z === undefined) {
     return { ok: false, error: "confidenceLevel must be '0.90', '0.95', or '0.99'." };
   }

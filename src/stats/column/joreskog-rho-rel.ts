@@ -2,11 +2,14 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseJoreskogLoadingsText(raw: string): Result<{ loadings: number[] }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
   if (tokens.length < 2) return { ok: false, error: "Enter at least 2 standardized factor loadings in (0, 1)." };
-  const loadings = tokens.map(Number);
+  const loadings = tokens.map(strictNum);
   if (!loadings.every((v) => Number.isFinite(v) && v > 0 && v < 1)) {
     return { ok: false, error: "All standardized loadings must be finite strictly inside (0, 1)." };
   }

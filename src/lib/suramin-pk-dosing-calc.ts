@@ -5,7 +5,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -147,7 +147,7 @@ export function computeSurOnchoGate(input: SurOnchoGateInput): Result<SurOnchoGa
       rows: [
         ["Action", action, "Composite safety verdict"],
         ["Mazzotti risk", mazzottiRisk, `Endemic: ${onchoEndemic}, Cleared: ${ivermectinCleared}`],
-        ["Morning cortisol (ug/dL)", morningCortisolUgDl.toFixed(1), adrenalStatus],
+        ["Morning cortisol (ug/dL)", String(morningCortisolUgDl), adrenalStatus],
       ],
     },
   });

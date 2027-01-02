@@ -2,6 +2,9 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 const Z_BY_CONF: Record<string, number> = {
   "0.90": 1.6448536269514722,
@@ -21,7 +24,7 @@ function erfcApprox(x: number): number {
 export function parseMengDepCorrText(raw: string): Result<{ rYx1: number; rYx2: number; rX1x2: number; n: number }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
   if (tokens.length !== 4) return { ok: false, error: "Enter 4 numbers: r_yx1 r_yx2 r_x1x2 n (e.g. 0.68 0.48 0.55 100)." };
-  const [rYx1, rYx2, rX1x2, n] = tokens.map(Number);
+  const [rYx1, rYx2, rX1x2, n] = tokens.map(strictNum);
   if (![rYx1, rYx2, rX1x2, n].every(Number.isFinite)) return { ok: false, error: "All 4 inputs must be finite numbers." };
   return { ok: true, rYx1, rYx2, rX1x2, n };
 }
@@ -61,7 +64,7 @@ export function computeMengDepCorr(input: MengDepCorrInput): Result<MengDepCorrR
   if (zCrit === undefined) return { ok: false, error: "confidenceLevel must be '0.90', '0.95', or '0.99'." };
 
   const corrMatrixDet = 1 + 2 * rYx1 * rYx2 * rX1x2 - rYx1 * rYx1 - rYx2 * rYx2 - rX1x2 * rX1x2;
-  if (corrMatrixDet <= 1e-12) {
+  if (corrMatrixDet <= 0) {
     return { ok: false, error: "Inconsistent 3x3 correlation triplet (matrix determinant <= 0)." };
   }
 

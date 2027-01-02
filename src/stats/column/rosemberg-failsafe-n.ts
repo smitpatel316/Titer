@@ -2,6 +2,13 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210 display: never render a small real result as 0.0000.
+const fmtSig = (v: number): string =>
+  v !== 0 && Math.abs(v) < 0.00005 ? v.toExponential(3) : Math.abs(v) >= 1000000 ? v.toExponential(4) : v.toFixed(4);
+
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 const Z_BY_ALPHA: Record<string, number> = {
   "0.05": 1.959963984540054,
@@ -22,8 +29,8 @@ export function parseRosenbergStudiesText(raw: string): Result<{ studies: StudyE
   for (let i = 0; i < lines.length; i++) {
     const cols = lines[i].split(/[\s,;]+/).filter(Boolean);
     if (cols.length !== 2) return { ok: false, error: `Row ${i + 1} must have 2 numbers: effect variance.` };
-    const effect = Number(cols[0]);
-    const variance = Number(cols[1]);
+    const effect = strictNum(cols[0]);
+    const variance = strictNum(cols[1]);
     if (!Number.isFinite(effect) || !Number.isFinite(variance) || variance <= 0) {
       return { ok: false, error: `Row ${i + 1} must have finite effect and variance > 0.` };
     }
@@ -55,7 +62,7 @@ export function computeRosenbergFailsafeN(input: RosenbergFailsafeNInput): Resul
   if (!Array.isArray(studies) || studies.length < 2 || studies.length > 2000) {
     return { ok: false, error: "studies must contain 2 to 2000 { effect, variance } items." };
   }
-  const zCrit = Z_BY_ALPHA[alpha];
+  const zCrit = Object.hasOwn(Z_BY_ALPHA, alpha) ? Z_BY_ALPHA[alpha] : undefined;
   if (zCrit === undefined) return { ok: false, error: "alpha must be '0.05', '0.01', or '0.001'." };
 
   let minVar = Infinity;
@@ -99,9 +106,9 @@ export function computeRosenbergFailsafeN(input: RosenbergFailsafeNInput): Resul
       columns: ["Rosenberg Weighted Fail-Safe N+ Metric", "Value", "Notes"],
       rows: [
         ["Studies (k) / Two-sided alpha", `${String(k)} / ${alpha}`, `z_crit = ${zCrit.toFixed(4)}`],
-        ["Fixed-effects weighted mean / SE", `${weightedMean.toFixed(4)} (SE ${summarySe.toFixed(4)})`, "Inverse-variance weights w_i = 1 / v_i"],
-        ["Summary Z", summaryZ.toFixed(4), "weightedMean / summarySe"],
-        ["Rosenberg N+ (exact)", failsafeNPlusExact.toFixed(2), "k * ((Z / z_crit)^2 - 1) for null avg-weight studies"],
+        ["Fixed-effects weighted mean / SE", `${fmtSig(weightedMean)} (SE ${fmtSig(summarySe)})`, "Inverse-variance weights w_i = 1 / v_i"],
+        ["Summary Z", fmtSig(summaryZ), "weightedMean / summarySe"],
+        ["Rosenberg N+ (exact)", Math.abs(failsafeNPlusExact) >= 1000000 ? failsafeNPlusExact.toExponential(4) : failsafeNPlusExact.toFixed(2), "k * ((Z / z_crit)^2 - 1) for null avg-weight studies"],
         ["Rosenberg N+ (ceil)", String(failsafeNPlusCeil), exceedsBenchmark ? `Exceeds 5k + 10 benchmark (${String(benchmark5kPlus10)})` : `Below 5k + 10 benchmark (${String(benchmark5kPlus10)})`],
       ],
     },

@@ -6,7 +6,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -54,7 +54,7 @@ export function computeAqWhoBand(input: AqWhoBandInput): Result<AqWhoBandResult>
     tableData: {
       columns: ["WHO ASAQ 3-Day Dosing", "Value", "Notes"],
       rows: [
-        ["Weight band", bandLabel, `Patient weight = ${weightKg.toFixed(1)} kg`],
+        ["Weight band", bandLabel, `Patient weight = ${String(weightKg)} kg`],
         ["Daily dose (AS / AQ base)", `${dailyArtesunateMg.toFixed(0)} mg / ${dailyAmodiaquineBaseMg.toFixed(1)} mg`, `${asMgPerKgDay.toFixed(2)} / ${aqMgPerKgDay.toFixed(2)} mg/kg/d`],
         ["Tablets (daily / 3-day total)", `${String(tabletsPerDay)} / ${String(totalTablets3Days)} (${tabletStrength})`, note],
       ],
@@ -88,7 +88,7 @@ export function computeAqSupply(input: AqSupplyInput): Result<AqSupplyResult> {
     "18-36": { perCourse: 3, strength: "100/270 mg" },
     "36+": { perCourse: 6, strength: "100/270 mg" },
   };
-  if (!(band in map)) return { ok: false, error: "band must be '4.5-9', '9-18', '18-36', or '36+'." };
+  if (!Object.hasOwn(map, band)) return { ok: false, error: "band must be '4.5-9', '9-18', '18-36', or '36+'." };
   const { perCourse, strength } = map[band];
   const totalTabletsWithBuffer = Math.ceil(patientCount * perCourse * (1 + bufferPct / 100) - 1e-12);
   return finiteOk({
@@ -125,8 +125,8 @@ export function computeAqSafetyGate(input: AqSafetyGateInput): Result<AqSafetyGa
   const flags: string[] = [];
   if (useForProphylaxis === "yes") flags.push("CONTRAINDICATED for chemoprophylaxis (fatal agranulocytosis & hepatotoxicity risk)");
   if (onEfavirenzOrZidovudine === "yes") flags.push("AVOID ASAQ with efavirenz (severe hepatotoxicity) or zidovudine (additive neutropenia): switch to artemether-lumefantrine");
-  if (baselineAltXuln >= 3) flags.push(`Baseline ALT ${baselineAltXuln.toFixed(1)}x ULN (>= 3x): avoid amodiaquine`);
-  if (ancPerUl < 1000) flags.push(`Baseline ANC ${ancPerUl.toFixed(0)}/uL (< 1000): avoid amodiaquine (neutropenia/agranulocytosis risk)`);
+  if (baselineAltXuln >= 3) flags.push(`Baseline ALT ${String(baselineAltXuln)}x ULN (>= 3x): avoid amodiaquine`);
+  if (ancPerUl < 1000) flags.push(`Baseline ANC ${String(ancPerUl)}/uL (< 1000): avoid amodiaquine (neutropenia/agranulocytosis risk)`);
   const action = flags.length > 0 ? "AVOID AMODIAQUINE — USE ALTERNATIVE ACT" : "CLEARED FOR 3-DAY ASAQ";
   const rationale = flags.length > 0 ? flags.join("; ") : "No prophylaxis misuse, HIV ART hepatotoxic/neutropenic DDI, transaminitis, or neutropenia flags.";
   return finiteOk({
@@ -134,7 +134,7 @@ export function computeAqSafetyGate(input: AqSafetyGateInput): Result<AqSafetyGa
     tableData: {
       columns: ["Amodiaquine Safety Gate", "Value", "Notes"],
       rows: [
-        ["ALT (x ULN) / ANC (/uL)", `${baselineAltXuln.toFixed(1)}x / ${ancPerUl.toFixed(0)}`, "Avoid if ALT >= 3x or ANC < 1000/uL"],
+        ["ALT (x ULN) / ANC (/uL)", `${String(baselineAltXuln)}x / ${String(ancPerUl)}`, "Avoid if ALT >= 3x or ANC < 1000/uL"],
         ["Action", action, rationale],
       ],
     },

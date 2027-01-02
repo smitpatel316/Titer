@@ -2,7 +2,7 @@
 import { finiteOk } from "./finite-result";
 import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
-export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
+export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s || /^[+-]?0[xXbBoO]/.test(s)) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 
 export function computeCptIndDose(input: { indication?: string }): Result<{ dailyMg: number; schedule: string; tableData: TableData }> {
   const ind = input?.indication ?? "absssi_cap";
@@ -18,7 +18,7 @@ export function computeCptRenalGate(input: { crClMlMin?: number }): Result<{ crC
   const crcl = input?.crClMlMin ?? 75;
   if (!Number.isFinite(crcl) || crcl < 1 || crcl > 200) return { ok: false, error: "CrCl must be finite in [1, 200] mL/min." };
   const regimen = crcl < 15 ? "ESRD/HD: 200 mg IV q12h (post-HD)" : crcl <= 30 ? "CrCl 15-30: 300 mg IV q12h" : crcl <= 50 ? "CrCl 31-50: 400 mg IV q12h" : "STANDARD: 600 mg IV q12h (CrCl > 50)";
-  return finiteOk({ ok: true, crClMlMin: crcl, regimen, tableData: { columns: ["Ceftaroline Renal Gate", "Value"], rows: [["CrCl (mL/min)", crcl.toFixed(1)], ["Regimen", regimen]] } });
+  return finiteOk({ ok: true, crClMlMin: crcl, regimen, tableData: { columns: ["Ceftaroline Renal Gate", "Value"], rows: [["CrCl (mL/min)", String(crcl)], ["Regimen", regimen]] } });
 }
 
 export function computeCptSafetyGate(input: { durationDays?: number; ancKUl?: number }): Result<{ durationDays: number; ancKUl: number; status: string; tableData: TableData }> {
@@ -27,5 +27,5 @@ export function computeCptSafetyGate(input: { durationDays?: number; ancKUl?: nu
   if (!Number.isFinite(days) || days < 1 || days > 180) return { ok: false, error: "Duration must be finite in [1, 180] days." };
   if (!Number.isFinite(anc) || anc < 0 || anc > 50) return { ok: false, error: "ANC must be finite in [0, 50] K/µL." };
   const status = anc < 1.0 ? "HOLD (neutropenia ANC < 1.0 K/µL)" : (days >= 14 || anc < 1.5) ? "MONITOR WEEKLY CBC & COOMBS (>= 14 d neutropenia risk)" : "CONTINUE (routine CBC monitoring)";
-  return finiteOk({ ok: true, durationDays: days, ancKUl: anc, status, tableData: { columns: ["Ceftaroline Safety Gate", "Value"], rows: [["Duration (days)", days.toFixed(0)], ["ANC (K/µL)", anc.toFixed(2)], ["Status", status]] } });
+  return finiteOk({ ok: true, durationDays: days, ancKUl: anc, status, tableData: { columns: ["Ceftaroline Safety Gate", "Value"], rows: [["Duration (days)", String(days)], ["ANC (K/µL)", anc.toFixed(2)], ["Status", status]] } });
 }

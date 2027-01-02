@@ -5,7 +5,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -29,9 +29,9 @@ export interface TagNucleofectionResult {
 }
 export function computeTagNucleofection(input: TagNucleofectionInput): Result<TagNucleofectionResult> {
   const { cas9Pmol, sgrnaToCas9Ratio, dsodnPmol, replicates, overagePct } = input;
-  if (!Number.isFinite(cas9Pmol) || cas9Pmol <= 0) return { ok: false, error: "cas9Pmol must be > 0." };
-  if (!Number.isFinite(sgrnaToCas9Ratio) || sgrnaToCas9Ratio <= 0) return { ok: false, error: "sgrnaToCas9Ratio must be > 0." };
-  if (!Number.isFinite(dsodnPmol) || dsodnPmol <= 0) return { ok: false, error: "dsodnPmol must be > 0." };
+  if (!Number.isFinite(cas9Pmol) || cas9Pmol <= 0 || cas9Pmol > 10000) return { ok: false, error: "cas9Pmol must be > 0 and <= 10000." };
+  if (!Number.isFinite(sgrnaToCas9Ratio) || sgrnaToCas9Ratio <= 0 || sgrnaToCas9Ratio > 1000) return { ok: false, error: "sgrnaToCas9Ratio must be > 0 and <= 1000." };
+  if (!Number.isFinite(dsodnPmol) || dsodnPmol <= 0 || dsodnPmol > 10000) return { ok: false, error: "dsodnPmol must be > 0 and <= 10000." };
   if (!Number.isInteger(replicates) || replicates < 1 || replicates > 384) return { ok: false, error: "replicates must be an integer 1-384." };
   if (!Number.isFinite(overagePct) || overagePct < 0 || overagePct > 50) return { ok: false, error: "overagePct must be 0-50." };
 
@@ -76,15 +76,15 @@ export interface TagSpecQcResult {
 }
 export function computeTagSpecQc(input: TagSpecQcInput): Result<TagSpecQcResult> {
   const { onTargetReads, offTargetReads, offTargetSites, minSpecPct } = input;
-  if (!Number.isFinite(onTargetReads) || onTargetReads < 0) return { ok: false, error: "onTargetReads must be >= 0." };
-  if (!Number.isFinite(offTargetReads) || offTargetReads < 0) return { ok: false, error: "offTargetReads must be >= 0." };
+  if (!Number.isInteger(onTargetReads) || onTargetReads < 0) return { ok: false, error: "onTargetReads must be an integer >= 0." };
+  if (!Number.isInteger(offTargetReads) || offTargetReads < 0) return { ok: false, error: "offTargetReads must be an integer >= 0." };
   if (!Number.isInteger(offTargetSites) || offTargetSites < 0) return { ok: false, error: "offTargetSites must be an integer >= 0." };
   if (offTargetSites === 0 && offTargetReads > 0) return { ok: false, error: "offTargetSites cannot be 0 when offTargetReads > 0." };
   if (!Number.isFinite(minSpecPct) || minSpecPct < 0 || minSpecPct > 100) return { ok: false, error: "minSpecPct must be 0-100." };
   const scale = Math.max(onTargetReads, offTargetReads, 1);
   const sumScaled = onTargetReads / scale + offTargetReads / scale;
   if (sumScaled <= 0) return { ok: false, error: "Total tagged reads must be > 0." };
-  const totalTaggedReads = sumScaled * scale;
+  const totalTaggedReads = Math.min(Number.MAX_VALUE, sumScaled * scale); // saturate auxiliary total; percentages stay exact
   const specificityIndexPct = ((onTargetReads / scale) / sumScaled) * 100;
   const offTargetBurdenPct = ((offTargetReads / scale) / sumScaled) * 100;
   const meanReadsPerOffTarget = offTargetSites === 0 ? 0 : offTargetReads / offTargetSites;
@@ -94,7 +94,7 @@ export function computeTagSpecQc(input: TagSpecQcInput): Result<TagSpecQcResult>
     tableData: {
       columns: ["TAG-seq Specificity Metric", "Value", "Notes"],
       rows: [
-        ["Total tagged reads", totalTaggedReads.toFixed(0), "On + off-target dsODN tags"],
+        ["Total tagged reads", String(totalTaggedReads), "On + off-target dsODN tags"],
         ["Specificity index (%)", specificityIndexPct.toFixed(2), verdict],
         ["Off-target burden (%)", offTargetBurdenPct.toFixed(2), "Off-target tagged fraction"],
         ["Off-target sites", String(offTargetSites), `Mean ${meanReadsPerOffTarget.toFixed(1)} reads/site`],
@@ -119,11 +119,11 @@ export interface TagStrandQcResult {
 }
 export function computeTagStrandQc(input: TagStrandQcInput): Result<TagStrandQcResult> {
   const { plusStrandReads, minusStrandReads, forwardTagReads, reverseTagReads, maxDeviationPct } = input;
-  if (![plusStrandReads, minusStrandReads, forwardTagReads, reverseTagReads].every((v) => Number.isFinite(v) && v >= 0)) {
-    return { ok: false, error: "Strand and tag-orientation read counts must be finite and >= 0." };
+  if (![plusStrandReads, minusStrandReads, forwardTagReads, reverseTagReads].every((v) => Number.isInteger(v) && v >= 0)) {
+    return { ok: false, error: "Strand and tag-orientation read counts must be integers >= 0." };
   }
-  if (!Number.isFinite(maxDeviationPct) || maxDeviationPct <= 0 || maxDeviationPct > 50) {
-    return { ok: false, error: "maxDeviationPct must be in (0, 50]." };
+  if (!Number.isFinite(maxDeviationPct) || maxDeviationPct < 0 || maxDeviationPct > 50) {
+    return { ok: false, error: "maxDeviationPct must be in [0, 50]." };
   }
   const sScale = Math.max(plusStrandReads, minusStrandReads, 1);
   const sSum = plusStrandReads / sScale + minusStrandReads / sScale;

@@ -2,13 +2,13 @@
 import { finiteOk } from "./finite-result";
 import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
-export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
+export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s || /^[+-]?0[xXbBoO]/.test(s)) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 
 export function computeUdiTn5Mix(input: { nSamples?: number; overage?: number }): Result<{ totalUl: number; tn5Ul: number; tableData: TableData }> {
   const n = input?.nSamples ?? NaN;
   const ov = input?.overage ?? 1.1;
-  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1 || !Number.isFinite(ov) || ov < 1) {
-    return { ok: false, error: "Require integer nSamples >= 1 and overage >= 1." };
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1 || n > 10000 || !Number.isFinite(ov) || ov < 1 || ov > 10) {
+    return { ok: false, error: "Require integer nSamples 1-10000 and overage 1-10." };
   }
   const f = n * ov;
   const tn5Ul = f * 2;
