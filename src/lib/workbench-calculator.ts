@@ -1095,6 +1095,10 @@ import { computeCohenQCorrDiff } from "../stats/column/cohen-q-corr-diff";
 import { computeMengDepCorr } from "../stats/column/meng-dep-corr";
 import { computeTtissBalanceQc, computeTtissGuideSpec, computeTtissPoolMix } from "./ttiss-offtarget-qc-calc";
 import { computePyrAntagGate, computePyrBaseDose, computePyrHouseholdGate } from "./pyrantel-pk-dosing-calc";
+import { computeZouCorrDiffCi } from "../stats/column/zou-corr-diff-ci";
+import { computeBrennanPhiDependability } from "../stats/column/brennan-phi-dependability";
+import { computeRhampEditQc, computeRhampPcrMix, computeRhampUniformityQc } from "./rhampseq-edit-qc-calc";
+import { computeEflHatDose, computeEflHemeNeuroGate, computeEflRenalGate } from "./eflornithine-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3269,6 +3273,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "meng-dep-corr": { rYx1: 0.68, rYx2: 0.48, rX1x2: 0.55, n: 100, confidenceLevel: "0.95" },
   "ttiss-offtarget-qc": { mode: "ttiss-pool-mix", guideCount: 24, ngPerGuidePlasmid: 50, cas9PlasmidNg: 1500, dsodnPmol: 25, replicates: 3, overagePct: 10 },
   "pyrantel-pk-dosing": { mode: "pyr-base-dose", indication: "enterobiasis", weightKg: 65, suspensionMgBasePerMl: 50 },
+  "zou-corr-diff-ci": { design: "independent", r1: 0.68, r2: 0.42, n1: 90, n2: 85, confidenceLevel: "0.95" },
+  "brennan-phi-dependability": { varPerson: 2.4, varItem: 0.8, varResidual: 3.6, dStudyItems: 10, cutOffset: 0.5 },
+  "rhampseq-edit-qc": { mode: "rhamp-pcr-mix", sampleCount: 24, pcr1VolUl: 20, gdnaNgPerSample: 20, overagePct: 10 },
+  "eflornithine-pk-dosing": { mode: "efl-hat-dose", regimen: "nect", weightKg: 60, vialGrams: 20 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -7164,6 +7172,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "pyr-antag-gate") return computePyrAntagGate(input as never);
         if (mode === "pyr-household-gate") return computePyrHouseholdGate(input as never);
         return computePyrBaseDose(input as never);
+      }
+      case "zou-corr-diff-ci": return computeZouCorrDiffCi(input as never);
+      case "brennan-phi-dependability": return computeBrennanPhiDependability(input as never);
+      case "rhampseq-edit-qc": {
+        const mode = modeOf(input, ["rhamp-pcr-mix", "rhamp-edit-qc", "rhamp-uniformity-qc"], "rhamp-pcr-mix");
+        if (mode === "rhamp-edit-qc") return computeRhampEditQc(input as never);
+        if (mode === "rhamp-uniformity-qc") return computeRhampUniformityQc(input as never);
+        return computeRhampPcrMix(input as never);
+      }
+      case "eflornithine-pk-dosing": {
+        const mode = modeOf(input, ["efl-hat-dose", "efl-renal-gate", "efl-heme-neuro-gate"], "efl-hat-dose");
+        if (mode === "efl-renal-gate") return computeEflRenalGate(input as never);
+        if (mode === "efl-heme-neuro-gate") return computeEflHemeNeuroGate(input as never);
+        return computeEflHatDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

@@ -8530,6 +8530,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Pyrantel pamoate base-equivalent dosing (11 mg/kg capped at 1 g), piperazine antagonism gate, and household repeat/age gate.",
     keywords: ["pyrantel", "pamoate", "anthelmintic", "enterobiasis", "hookworm", "ascariasis", "piperazine", "pk"],
   },
+  {
+    id: "zou-corr-diff-ci",
+    title: "Zou Correlation-Difference Hybrid CI",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Zou (2007) asymptotic hybrid confidence interval for independent and overlapping dependent correlation differences.",
+    keywords: ["zou", "mover", "correlation", "difference", "confidence-interval", "independent", "dependent"],
+  },
+  {
+    id: "brennan-phi-dependability",
+    title: "Brennan G/D-Study Phi Dependability",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Brennan & Kane (1977) one-facet G/D-study generalizability E*rho^2, dependability Phi, and domain-referenced Phi(lambda).",
+    keywords: ["brennan", "kane", "generalizability", "dependability", "phi", "g-study", "d-study", "psychometrics"],
+  },
+  {
+    id: "rhampseq-edit-qc",
+    title: "rhAmpSeq Multiplex Editing QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "rhAmpSeq multiplexed RNase H2 PCR1 planner, background-subtracted editing allele QC, and amplicon panel uniformity QC.",
+    keywords: ["rhampseq", "rnase-h2", "multiplex", "amplicon", "crispr", "editing", "uniformity", "qc"],
+  },
+  {
+    id: "eflornithine-pk-dosing",
+    title: "Eflornithine (DFMO) Stage-2 HAT PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Eflornithine NECT vs monotherapy stage-2 HAT dosing, CrCl renal dose-scaling gate, and myelosuppression/seizure safety gate.",
+    keywords: ["eflornithine", "dfmo", "nect", "hat", "trypanosomiasis", "renal", "myelosuppression", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
