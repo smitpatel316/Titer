@@ -1139,6 +1139,10 @@ import { computeSilhouetteCluster } from "../stats/column/silhouette-cluster-sco
 import { computeCopheneticCorr } from "../stats/column/cophenetic-corr-tree";
 import { computeThreeCBacNorm, computeThreeCDigestQc, computeThreeCLoopFold } from "./three-c-qpcr-loop-qc-calc";
 import { computeQnIvSevere, computeQnOralUncomp, computeQnSafetyGate } from "./quinine-pk-dosing-calc";
+import { computeDunnCluster } from "../stats/column/dunn-cluster-index";
+import { computeClarkEvans } from "../stats/column/clark-evans-nn-index";
+import { computeGamLdQc, computeGamNpPlan, computeGamWindowQc } from "./gam-3d-cryosection-qc-calc";
+import { computeAqSafetyGate, computeAqSupply, computeAqWhoBand } from "./amodiaquine-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3357,6 +3361,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "cophenetic-corr-tree": { originalDistances: [0.12, 0.45, 0.82, 0.36, 0.78, 0.65], copheneticDistances: [0.14, 0.48, 0.79, 0.4, 0.79, 0.62] },
   "three-c-qpcr-loop-qc": { mode: "3c-digest-qc", ctCutSiteDigested: 27.5, ctCutSiteUndigested: 24.0, ctControlDigested: 23.2, ctControlUndigested: 23.0 },
   "quinine-pk-dosing": { mode: "qn-iv-severe", weightKg: 65, priorQuinineOrMefloquine24h: "no", after48hWithRenalOrSevereDysfunction: "no" },
+  "dunn-cluster-index": { groups: [[1.0, 1.3, 1.1, 1.4], [5.1, 5.5, 5.2, 5.3], [9.2, 8.9, 9.4, 9.1]], linkageMode: "single" },
+  "clark-evans-nn-index": { meanObservedDist: 4.2, pointCount: 64, studyArea: 10000, perimeter: 400 },
+  "gam-3d-cryosection-qc": { mode: "gam-np-plan", npCount: 480, sliceThicknessNm: 220, nuclearDiameterUm: 9, readsPerNpThousands: 500 },
+  "amodiaquine-pk-dosing": { mode: "aq-who-band", weightKg: 60 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -7409,6 +7417,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "qn-oral-uncomp") return computeQnOralUncomp(input as never);
         if (mode === "qn-safety-gate") return computeQnSafetyGate(input as never);
         return computeQnIvSevere(input as never);
+      }
+      case "dunn-cluster-index": return computeDunnCluster(input as never);
+      case "clark-evans-nn-index": return computeClarkEvans(input as never);
+      case "gam-3d-cryosection-qc": {
+        const mode = modeOf(input, ["gam-np-plan", "gam-window-qc", "gam-ld-qc"], "gam-np-plan");
+        if (mode === "gam-window-qc") return computeGamWindowQc(input as never);
+        if (mode === "gam-ld-qc") return computeGamLdQc(input as never);
+        return computeGamNpPlan(input as never);
+      }
+      case "amodiaquine-pk-dosing": {
+        const mode = modeOf(input, ["aq-who-band", "aq-tablet-supply", "aq-safety-gate"], "aq-who-band");
+        if (mode === "aq-tablet-supply") return computeAqSupply(input as never);
+        if (mode === "aq-safety-gate") return computeAqSafetyGate(input as never);
+        return computeAqWhoBand(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
