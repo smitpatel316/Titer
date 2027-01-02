@@ -7922,6 +7922,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Atovaquone PCP/babesiosis suspension dosing, high-fat meal check, and DDI/LFT gate.",
     keywords: ["atovaquone", "pcp", "pjp", "babesiosis", "rifampin", "meal", "pk"],
   },
+  {
+    id: "scott-pi-binary",
+    title: "Scott's Pi Inter-Rater Agreement",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Scott's Pi inter-rater reliability (P_o - P_e)/(1 - P_e) with pooled marginals for 2x2 counts.",
+    keywords: ["scott", "pi", "inter-rater", "agreement", "reliability", "2x2"],
+  },
+  {
+    id: "bennett-s-agreement",
+    title: "Bennett S-Score Agreement",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Bennett, Alpert & Goldstein k-category S-score (k*P_o - 1)/(k - 1) from matches and total.",
+    keywords: ["bennett", "s-score", "agreement", "inter-rater", "categories"],
+  },
+  {
+    id: "bless-dsb-qc",
+    title: "BLESS DNA DSB Mapping QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "BLESS DNA DSB blunting mix, streptavidin capture fold QC, and DSB SNR QC.",
+    keywords: ["bless", "dsb", "dna-break", "blunting", "streptavidin", "qc"],
+  },
+  {
+    id: "pyrimethamine-pk-dosing",
+    title: "Pyrimethamine PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Pyrimethamine weight-tiered toxoplasmosis dosing, leucovorin pairing check, and CBC gate.",
+    keywords: ["pyrimethamine", "toxoplasmosis", "leucovorin", "cytopenia", "cbc", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

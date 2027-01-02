@@ -1019,6 +1019,10 @@ import { computeHammingBinary } from "../stats/column/hamming-binary-dist";
 import { computeHolleyGuilford } from "../stats/column/holley-guilford-g";
 import { computeHicLigMix, computeHicHybQc, computeHicUvQc } from "./hiclip-rna-qc-calc";
 import { computeAtqIndDose, computeAtqMealGate, computeAtqDdiGate } from "./atovaquone-pk-dosing-calc";
+import { computeScottPi } from "../stats/column/scott-pi-binary";
+import { computeBennettS } from "../stats/column/bennett-s-agreement";
+import { computeBlsBluntMix, computeBlsCapQc, computeBlsSnrQc } from "./bless-dsb-qc-calc";
+import { computePyrWeightDose, computePyrLeucoCheck, computePyrCbcGate } from "./pyrimethamine-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3117,6 +3121,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "holley-guilford-g": { a: 18, b: 2, c: 2, d: 18 },
   "hiclip-rna-qc": { mode: "hic-lig-mix", nSamples: 4 },
   "atovaquone-pk-dosing": { mode: "atq-ind-dose", indication: "pcp_tx" },
+  "scott-pi-binary": { a: 18, b: 2, c: 2, d: 18 },
+  "bennett-s-agreement": { matches: 36, total: 40, categories: 2 },
+  "bless-dsb-qc": { mode: "bls-blunt-mix", nSamples: 4 },
+  "pyrimethamine-pk-dosing": { mode: "pyr-weight-dose", weightKg: 65 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6746,6 +6754,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "atq-meal-gate") return computeAtqMealGate(input as never);
         if (mode === "atq-ddi-gate") return computeAtqDdiGate(input as never);
         return computeAtqIndDose(input as never);
+      }
+      case "scott-pi-binary": return computeScottPi(input as never);
+      case "bennett-s-agreement": return computeBennettS(input as never);
+      case "bless-dsb-qc": {
+        const mode = modeOf(input, ["bls-blunt-mix", "bls-cap-qc", "bls-snr-qc"], "bls-blunt-mix");
+        if (mode === "bls-cap-qc") return computeBlsCapQc(input as never);
+        if (mode === "bls-snr-qc") return computeBlsSnrQc(input as never);
+        return computeBlsBluntMix(input as never);
+      }
+      case "pyrimethamine-pk-dosing": {
+        const mode = modeOf(input, ["pyr-weight-dose", "pyr-leuco-check", "pyr-cbc-gate"], "pyr-weight-dose");
+        if (mode === "pyr-leuco-check") return computePyrLeucoCheck(input as never);
+        if (mode === "pyr-cbc-gate") return computePyrCbcGate(input as never);
+        return computePyrWeightDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

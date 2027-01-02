@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computePyrCbcGate, computePyrLeucoCheck, computePyrWeightDose } from "../src/lib/pyrimethamine-pk-dosing-calc";
+const d = computePyrWeightDose({ weightKg: 65 });
+assert.equal(d.ok, true); assert.equal(d.maintMg, 75);
+const l = computePyrLeucoCheck({ leucovorinMg: 15 });
+assert.equal(l.ok, true); assert.ok(l.status.startsWith("ADEQUATE"));
+const c = computePyrCbcGate({ ancKUl: 2.6, pltKUl: 180 });
+assert.equal(c.ok, true); assert.ok(c.status.startsWith("CONTINUE"));
+assert.equal(computePyrCbcGate({ ancKUl: 100 }).ok, false);
+console.log("ok   pyrimethamine-pk-dosing-calc tests passed");
