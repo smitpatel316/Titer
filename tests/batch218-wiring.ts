@@ -18,7 +18,7 @@ const NEW_TOOLS = [
 ];
 
 assert.equal(WORKBENCH_TOOLS.length, 1088);
-assert.equal(1068 + 4, WORKBENCH_TOOLS.length);
+assert.equal(1084 + 4, WORKBENCH_TOOLS.length);
 const ids = WORKBENCH_TOOLS.map((t) => t.id);
 assert.equal(new Set(ids).size, 1088);
 const hub = readFileSync("src/components/lab-workbench-dialog.tsx", "utf8");

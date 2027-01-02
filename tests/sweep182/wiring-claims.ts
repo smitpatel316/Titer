@@ -45,10 +45,10 @@ check("12 suites #799-#810 are registered, hub-dispatched and MCP-adapted (1088 
   for (const tool of WORKBENCH_TOOLS) {
     byCategory.set(tool.category, (byCategory.get(tool.category) ?? 0) + 1);
   }
-  assert.equal(byCategory.get("Pharmacology & Assays"), 234);
-  assert.equal(byCategory.get("Molecular & Wet Lab"), 282);
-  assert.equal(byCategory.get("Clinical & Method Comparison"), 189);
-  assert.equal(byCategory.get("Statistics & Power"), 311);
+  assert.equal(byCategory.get("Pharmacology & Assays"), 238);
+  assert.equal(byCategory.get("Molecular & Wet Lab"), 286);
+  assert.equal(byCategory.get("Clinical & Method Comparison"), 193);
+  assert.equal(byCategory.get("Statistics & Power"), 315);
   assert.equal(byCategory.get("Publishing & QC"), 56);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const calc = src("src/lib/workbench-calculator.ts");

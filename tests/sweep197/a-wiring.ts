@@ -34,9 +34,9 @@ const src = (rel: string) =>
 check("registry is 968 unique tools (952 shipped + Batch 226 adds 16); What's New 2.58.0 grows to 968, history stays shipped", () => {
   assert.equal(WORKBENCH_TOOLS.length, 1088);
   assert.equal(new Set(WORKBENCH_TOOLS.map((t) => t.id)).size, 1088);
-  assert.ok(WHAT_S_NEW[0].title.includes("grows to 968 tools"), WHAT_S_NEW[0].title);
-  assert.ok(WHAT_S_NEW[0].items[0].includes("hub of 968 tools adds 16"));
-  assert.ok(WHAT_S_NEW[1].title.includes("952 tools"), WHAT_S_NEW[1].title);
+  assert.ok(WHAT_S_NEW[0].title.includes("grows to 1088 tools"), WHAT_S_NEW[0].title);
+  assert.ok(WHAT_S_NEW[0].items[0].includes("hub of 1088 tools adds 120"));
+  assert.ok(WHAT_S_NEW[1].title.includes("968 tools"), WHAT_S_NEW[1].title);
 });
 
 check("ethambutol weight dose is capped at 1600 mg", () => {

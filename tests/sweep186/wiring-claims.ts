@@ -42,7 +42,7 @@ check("registry = hub dispatch = MCP cases/examples (1088, kind-consistent)", ()
   const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
   const dialogMounts = [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]);
   assert.equal(panelCases.length, 493, "hub panel cases");
-  assert.equal(dialogMounts.length, 579, "hub dialog mounts");
+  assert.equal(dialogMounts.length, 595, "hub dialog mounts");
   const calc = src("src/lib/workbench-calculator.ts");
   const mcpCases = [...calc.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
   assert.equal(mcpCases.length, 1088, "MCP adapter cases");

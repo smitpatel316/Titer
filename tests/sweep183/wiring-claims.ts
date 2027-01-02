@@ -29,16 +29,16 @@ check("registry = hub dispatch = MCP cases/examples (1088, kind-consistent)", ()
   for (const tool of WORKBENCH_TOOLS) {
     byCategory.set(tool.category, (byCategory.get(tool.category) ?? 0) + 1);
   }
-  assert.equal(byCategory.get("Pharmacology & Assays"), 234);
-  assert.equal(byCategory.get("Molecular & Wet Lab"), 282);
-  assert.equal(byCategory.get("Clinical & Method Comparison"), 189);
-  assert.equal(byCategory.get("Statistics & Power"), 311);
+  assert.equal(byCategory.get("Pharmacology & Assays"), 238);
+  assert.equal(byCategory.get("Molecular & Wet Lab"), 286);
+  assert.equal(byCategory.get("Clinical & Method Comparison"), 193);
+  assert.equal(byCategory.get("Statistics & Power"), 315);
   assert.equal(byCategory.get("Publishing & QC"), 56);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
   const dialogMounts = [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]);
   assert.equal(panelCases.length, 493, "hub panel cases");
-  assert.equal(dialogMounts.length, 579, "hub dialog mounts");
+  assert.equal(dialogMounts.length, 595, "hub dialog mounts");
   const calc = src("src/lib/workbench-calculator.ts");
   const mcpCases = [...calc.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
   assert.equal(mcpCases.length, 1088, "MCP adapter cases");
