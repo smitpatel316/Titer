@@ -6,7 +6,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -80,8 +80,8 @@ export interface ChiaPetPetQcResult {
 }
 export function computeChiaPetPetQc(input: ChiaPetPetQcInput): Result<ChiaPetPetQcResult> {
   const { linkerValidPets, selfLigationPets, intraLongPetsGt8kb, interChromPets } = input;
-  if (![linkerValidPets, selfLigationPets, intraLongPetsGt8kb, interChromPets].every((v) => Number.isFinite(v) && v >= 0)) {
-    return { ok: false, error: "All PET counts must be finite and >= 0." };
+  if (![linkerValidPets, selfLigationPets, intraLongPetsGt8kb, interChromPets].every((v) => Number.isInteger(v) && v >= 0)) {
+    return { ok: false, error: "All PET counts must be integers >= 0." };
   }
   if (linkerValidPets <= 0) return { ok: false, error: "linkerValidPets must be > 0." };
   if (selfLigationPets + intraLongPetsGt8kb + interChromPets > linkerValidPets * (1 + 1e-9)) {

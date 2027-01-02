@@ -2,11 +2,14 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseFlanaganRulonText(raw: string): Result<{ varDiff: number; varTotal: number }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
   if (tokens.length !== 2) return { ok: false, error: "Enter 2 numbers: varDiff varTotal (e.g. 4 25)." };
-  const [varDiff, varTotal] = tokens.map(Number);
+  const [varDiff, varTotal] = tokens.map(strictNum);
   if (![varDiff, varTotal].every(Number.isFinite)) return { ok: false, error: "Both variances must be finite numbers." };
   return { ok: true, varDiff, varTotal };
 }

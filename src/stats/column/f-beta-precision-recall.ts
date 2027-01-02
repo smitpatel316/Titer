@@ -3,6 +3,10 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 
+// Sweep210 display: never render a small real result as 0.0000.
+const fmtSig = (v: number): string =>
+  v !== 0 && Math.abs(v) < 0.00005 ? v.toExponential(3) : Math.abs(v) >= 1000000 ? v.toExponential(4) : v.toFixed(4);
+
 export interface FBetaInput {
   tp: number;
   fp: number;
@@ -33,15 +37,15 @@ export type FBetaOutput =
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
 
 export function computeFBetaScore(input: FBetaInput): FBetaOutput {
   const { tp, fp, fn, tn, beta } = input;
-  if (![tp, fp, fn, tn].every((v) => Number.isFinite(v) && v >= 0)) {
-    return { ok: false, error: "TP, FP, FN, and TN must be finite numbers >= 0." };
+  if (![tp, fp, fn, tn].every((v) => Number.isInteger(v) && v >= 0)) {
+    return { ok: false, error: "TP, FP, FN, and TN must be integer counts >= 0." };
   }
   if (!Number.isFinite(beta) || beta <= 0 || beta > 100) {
     return { ok: false, error: "beta must be finite, > 0, and <= 100." };
@@ -84,7 +88,7 @@ export function computeFBetaScore(input: FBetaInput): FBetaOutput {
     tableData: {
       columns: ["F_beta Classification Metric", "Value", "Notes"],
       rows: [
-        [`F_beta (beta = ${beta.toFixed(2)})`, fBeta.toFixed(6), beta > 1 ? "Recall-weighted harmonic mean" : beta < 1 ? "Precision-weighted harmonic mean" : "Balanced F_1"],
+        [`F_beta (beta = ${fmtSig(beta)})`, fBeta.toFixed(6), beta > 1 ? "Recall-weighted harmonic mean" : beta < 1 ? "Precision-weighted harmonic mean" : "Balanced F_1"],
         ["Balanced F_1 score", f1.toFixed(6), "2 * TP / (2*TP + FP + FN)"],
         ["Precision (PPV) / Recall (TPR)", `${precision.toFixed(6)} / ${recall.toFixed(6)}`, `TP=${String(tp)}, FP=${String(fp)}, FN=${String(fn)}`],
         ["Specificity (TNR) / Informedness (J)", specificity === null ? "NA (TN+FP=0)" : `${specificity.toFixed(6)} / ${(informednessJ as number).toFixed(6)}`, `TN=${String(tn)}`],

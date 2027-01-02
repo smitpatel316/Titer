@@ -2,6 +2,9 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseJamesDemareeVarsText(raw: string): Result<{ itemVariances: number[] }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
@@ -9,7 +12,7 @@ export function parseJamesDemareeVarsText(raw: string): Result<{ itemVariances: 
   if (tokens.length > 500) return { ok: false, error: "At most 500 item variances supported." };
   const itemVariances: number[] = [];
   for (const tok of tokens) {
-    const v = Number(tok);
+    const v = strictNum(tok);
     if (!Number.isFinite(v) || v < 0) return { ok: false, error: "Every item variance must be a finite number >= 0." };
     itemVariances.push(v);
   }
@@ -53,7 +56,7 @@ export function computeJamesDemareeRwg(input: JamesDemareeRwgInput): Result<Jame
     ? 0
     : maxV * (itemVariances.reduce((acc, v) => acc + v / maxV, 0) / j);
   const nullUniformVariance = (scalePoints * scalePoints - 1) / 12;
-  const varianceRatio = meanObservedVariance / nullUniformVariance;
+  const varianceRatio = Math.min(Number.MAX_VALUE, meanObservedVariance / nullUniformVariance); // saturate auxiliary ratio; truncated rWG stays exact
   const rwgRaw = 1 - varianceRatio;
   const exceedsNullVariance = varianceRatio > 1;
   const rwgTruncated = exceedsNullVariance ? 0 : rwgRaw;
@@ -89,9 +92,9 @@ export function computeJamesDemareeRwg(input: JamesDemareeRwgInput): Result<Jame
         ["Items (J)", String(j), "Number of items averaged"],
         ["Scale points (A)", String(scalePoints), "Discrete Likert/rating categories"],
         ["Uniform null variance (sigma_EU^2)", nullUniformVariance.toFixed(4), "(A^2 - 1) / 12"],
-        ["Mean observed variance (s_x^2)", meanObservedVariance.toFixed(4), "Mean of item variances"],
-        ["Variance ratio (s_x^2 / sigma_EU^2)", varianceRatio.toFixed(4), exceedsNullVariance ? "Exceeds uniform null (truncated to 0)" : "Within uniform null"],
-        ["r_WG (raw)", rwgRaw.toFixed(4), "1 - s_x^2 / sigma_EU^2"],
+        ["Mean observed variance (s_x^2)", meanObservedVariance >= 1000000 || meanObservedVariance <= -1000000 ? meanObservedVariance.toExponential(4) : meanObservedVariance.toFixed(4), "Mean of item variances"],
+        ["Variance ratio (s_x^2 / sigma_EU^2)", varianceRatio >= 1000000 || varianceRatio <= -1000000 ? varianceRatio.toExponential(4) : varianceRatio.toFixed(4), exceedsNullVariance ? "Exceeds uniform null (truncated to 0)" : "Within uniform null"],
+        ["r_WG (raw)", rwgRaw >= 1000000 || rwgRaw <= -1000000 ? rwgRaw.toExponential(4) : rwgRaw.toFixed(4), "1 - s_x^2 / sigma_EU^2"],
         ["r_WG (truncated [0,1])", rwgTruncated.toFixed(4), "max(0, r_WG)"],
         ["r_WG(J) multi-item", rwgJ.toFixed(4), agreementBand],
       ],

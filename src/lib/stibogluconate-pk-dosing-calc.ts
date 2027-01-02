@@ -5,7 +5,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -36,7 +36,7 @@ export function computeSsgSbvDose(input: SsgSbvDoseInput): Result<SsgSbvDoseResu
     "mucosal-28d": 28,
     "visceral-combo-17d": 17,
   };
-  const durationDays = daysMap[indication];
+  const durationDays = Object.hasOwn(daysMap, indication) ? daysMap[indication] : undefined;
   if (durationDays === undefined) return { ok: false, error: "Invalid SSG indication." };
   if (applyWho850MgCap !== "no" && applyWho850MgCap !== "yes") return { ok: false, error: "applyWho850MgCap must be 'no' or 'yes'." };
   if (!Number.isFinite(weightKg) || weightKg <= 0 || weightKg > 250) return { ok: false, error: "weightKg must be > 0 and <= 250." };
@@ -87,7 +87,7 @@ export function computeSsgEcgGate(input: SsgEcgGateInput): Result<SsgEcgGateResu
         columns: ["SSG Cardiac ECG Gate", "Value", "Notes"],
         rows: [
           ["Action", "HOLD IMMEDIATELY", "QTc > 500 ms or arrhythmia"],
-          ["QTc (ms)", qtcMs.toFixed(0), `T-wave/ST change: ${tWaveInversionOrStChange}, Arrhythmia: ${arrhythmiaPresent}`],
+          ["QTc (ms)", String(qtcMs), `T-wave/ST change: ${tWaveInversionOrStChange}, Arrhythmia: ${arrhythmiaPresent}`],
         ],
       },
     });
@@ -97,14 +97,14 @@ export function computeSsgEcgGate(input: SsgEcgGateInput): Result<SsgEcgGateResu
     : tWaveInversionOrStChange === "yes"
       ? "CONTINUE WITH WEEKLY ECG (isolated benign T-wave flattening/inversion common on SSG)"
       : "PROCEED WITH WEEKLY ECG MONITORING";
-  const rationale = `QTc ${qtcMs.toFixed(0)} ms; T-wave/ST change: ${tWaveInversionOrStChange}.`;
+  const rationale = `QTc ${String(qtcMs)} ms; T-wave/ST change: ${tWaveInversionOrStChange}.`;
   return finiteOk({
     ok: true, action, rationale,
     tableData: {
       columns: ["SSG Cardiac ECG Gate", "Value", "Notes"],
       rows: [
         ["Action", action, rationale],
-        ["QTc (ms)", qtcMs.toFixed(0), "Hold threshold > 500 ms"],
+        ["QTc (ms)", String(qtcMs), "Hold threshold > 500 ms"],
       ],
     },
   });
@@ -131,14 +131,14 @@ export function computeSsgPancreasGate(input: SsgPancreasGateInput): Result<SsgP
     : amylaseUlnMultiple >= 2 || altUlnMultiple >= 3
       ? "MONITOR TWICE WEEKLY (asymptomatic biochemical elevation)"
       : "CONTINUE WITH WEEKLY LABS";
-  const rationale = `Amylase ${amylaseUlnMultiple.toFixed(1)}x ULN, symptoms: ${abdominalPainOrVomiting}, ALT ${altUlnMultiple.toFixed(1)}x ULN.`;
+  const rationale = `Amylase ${String(amylaseUlnMultiple)}x ULN, symptoms: ${abdominalPainOrVomiting}, ALT ${String(altUlnMultiple)}x ULN.`;
   return finiteOk({
     ok: true, action, rationale,
     tableData: {
       columns: ["SSG Pancreas/Hepatic Gate", "Value", "Notes"],
       rows: [
         ["Action", action, rationale],
-        ["Amylase / ALT (x ULN)", `${amylaseUlnMultiple.toFixed(1)}x / ${altUlnMultiple.toFixed(1)}x`, "Hold if amylase >=4x ULN, symptomatic >=2x, or ALT >=5x"],
+        ["Amylase / ALT (x ULN)", `${String(amylaseUlnMultiple)}x / ${String(altUlnMultiple)}x`, "Hold if amylase >=4x ULN, symptomatic >=2x, or ALT >=5x"],
       ],
     },
   });

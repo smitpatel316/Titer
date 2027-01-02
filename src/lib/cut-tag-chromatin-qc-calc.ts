@@ -2,10 +2,14 @@
 import { finiteOk } from "./finite-result";
 import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210 display: never render a small real result as 0.0000.
+const fmtSig = (v: number): string =>
+  v !== 0 && Math.abs(v) < 0.00005 ? v.toExponential(3) : Math.abs(v) >= 1000000 ? v.toExponential(4) : v.toFixed(4);
+
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -28,7 +32,7 @@ export interface CutTagMixResult {
 export function computeCutTagMix(input: CutTagMixInput): Result<CutTagMixResult> {
   const { sampleCount, cellsPerRxn, conABeadsUlPerRxn, paTn5MixUlPerRxn, overagePct } = input;
   if (!Number.isInteger(sampleCount) || sampleCount < 1 || sampleCount > 384) return { ok: false, error: "sampleCount must be an integer 1-384." };
-  if (!Number.isFinite(cellsPerRxn) || cellsPerRxn < 100) return { ok: false, error: "cellsPerRxn must be >= 100." };
+  if (!Number.isInteger(cellsPerRxn) || cellsPerRxn < 100) return { ok: false, error: "cellsPerRxn must be an integer >= 100." };
   if (!Number.isFinite(conABeadsUlPerRxn) || conABeadsUlPerRxn <= 0) return { ok: false, error: "conABeadsUlPerRxn must be > 0." };
   if (!Number.isFinite(paTn5MixUlPerRxn) || paTn5MixUlPerRxn <= 0) return { ok: false, error: "paTn5MixUlPerRxn must be > 0." };
   if (!Number.isFinite(overagePct) || overagePct < 0 || overagePct > 50) return { ok: false, error: "overagePct must be 0-50." };
@@ -45,7 +49,7 @@ export function computeCutTagMix(input: CutTagMixInput): Result<CutTagMixResult>
       columns: ["CUT&Tag Tagmentation Parameter", "Value", "Notes"],
       rows: [
         ["Samples", String(sampleCount), `Overage ${overagePct.toFixed(1)}%`],
-        ["Total cells / nuclei", totalCells.toFixed(0), verdict],
+        ["Total cells / nuclei", String(totalCells), verdict],
         ["Total ConA beads (uL)", totalConABeadsUl.toFixed(1), `${conABeadsUlPerRxn.toFixed(1)} uL/rxn`],
         ["Total pA-Tn5 300-wash mix (uL)", totalPaTn5MixUl.toFixed(1), `${paTn5MixUlPerRxn.toFixed(1)} uL/rxn`],
       ],
@@ -68,9 +72,9 @@ export interface CutTagFripQcResult {
 }
 export function computeCutTagFripQc(input: CutTagFripQcInput): Result<CutTagFripQcResult> {
   const { readsInPeaks, mappedReads, targetPeakSignal, iggControlSignal, minFripPct } = input;
-  if (!Number.isFinite(mappedReads) || mappedReads <= 0) return { ok: false, error: "mappedReads must be > 0." };
-  if (!Number.isFinite(readsInPeaks) || readsInPeaks < 0 || readsInPeaks > mappedReads) {
-    return { ok: false, error: "readsInPeaks must be in [0, mappedReads]." };
+  if (!Number.isInteger(mappedReads) || mappedReads <= 0) return { ok: false, error: "mappedReads must be an integer > 0." };
+  if (!Number.isInteger(readsInPeaks) || readsInPeaks < 0 || readsInPeaks > mappedReads) {
+    return { ok: false, error: "readsInPeaks must be an integer in [0, mappedReads]." };
   }
   if (!Number.isFinite(targetPeakSignal) || targetPeakSignal < 0) return { ok: false, error: "targetPeakSignal must be >= 0." };
   if (!Number.isFinite(iggControlSignal) || iggControlSignal <= 0) return { ok: false, error: "iggControlSignal must be > 0." };
@@ -107,8 +111,8 @@ export interface CutTagSpikeQcResult {
 }
 export function computeCutTagSpikeQc(input: CutTagSpikeQcInput): Result<CutTagSpikeQcResult> {
   const { targetAlignedReads, ecoliSpikeInReads, scaleConstant, duplicateReadsPct } = input;
-  if (!Number.isFinite(targetAlignedReads) || targetAlignedReads <= 0) return { ok: false, error: "targetAlignedReads must be > 0." };
-  if (!Number.isFinite(ecoliSpikeInReads) || ecoliSpikeInReads <= 0) return { ok: false, error: "ecoliSpikeInReads must be > 0." };
+  if (!Number.isInteger(targetAlignedReads) || targetAlignedReads <= 0) return { ok: false, error: "targetAlignedReads must be an integer > 0." };
+  if (!Number.isInteger(ecoliSpikeInReads) || ecoliSpikeInReads <= 0) return { ok: false, error: "ecoliSpikeInReads must be an integer > 0." };
   if (!Number.isFinite(scaleConstant) || scaleConstant <= 0) return { ok: false, error: "scaleConstant must be > 0." };
   if (!Number.isFinite(duplicateReadsPct) || duplicateReadsPct < 0 || duplicateReadsPct > 100) {
     return { ok: false, error: "duplicateReadsPct must be 0-100." };
@@ -126,7 +130,7 @@ export function computeCutTagSpikeQc(input: CutTagSpikeQcInput): Result<CutTagSp
     tableData: {
       columns: ["CUT&Tag Spike-In Normalization", "Value", "Notes"],
       rows: [
-        ["Spike-in scale factor (C / E. coli)", spikeInScaleFactor.toFixed(4), `C = ${scaleConstant.toFixed(0)} (bedtools genomecov -scale)`],
+        ["Spike-in scale factor (C / E. coli)", fmtSig(spikeInScaleFactor), `C = ${String(scaleConstant)} (bedtools genomecov -scale)`],
         ["E. coli carry-over share (%)", spikeInFractionPct.toFixed(3), "Carry-over DNA from pA-Tn5 prep"],
         ["PCR duplication (%)", duplicateReadsPct.toFixed(1), verdict],
       ],

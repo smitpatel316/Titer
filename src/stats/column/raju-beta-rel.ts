@@ -2,11 +2,14 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseRajuNumbersText(raw: string): Result<{ values: number[] }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
   if (tokens.length < 2) return { ok: false, error: "Enter at least 2 numeric values." };
-  const values = tokens.map(Number);
+  const values = tokens.map(strictNum);
   if (!values.every(Number.isFinite)) return { ok: false, error: "All values must be finite numbers." };
   return { ok: true, values };
 }

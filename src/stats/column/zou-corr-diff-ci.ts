@@ -11,7 +11,7 @@ const Z_BY_CONF: Record<string, number> = {
 
 export function parseZouNum(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -63,7 +63,7 @@ export function computeZouCorrDiffCi(input: ZouCorrDiffCiInput): Result<ZouCorrD
       return { ok: false, error: "r23 (inter-predictor correlation) must be strictly in (-1, 1) for dependent overlapping design." };
     }
     const det = 1 + 2 * r1 * r2 * r23 - r1 * r1 - r2 * r2 - r23 * r23;
-    if (det <= 1e-12) {
+    if (det <= 0) {
       return { ok: false, error: "Inconsistent 3x3 correlation triplet (matrix determinant <= 0)." };
     }
     const num = (r23 - 0.5 * r1 * r2) * (1 - r1 * r1 - r2 * r2 - r23 * r23) + r23 * r23 * r23;

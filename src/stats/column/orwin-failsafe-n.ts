@@ -2,11 +2,14 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseOrwinText(raw: string): Result<{ studyCount: number; observedMeanEffect: number; criterionEffect: number; missingStudyEffect: number }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
   if (tokens.length !== 4) return { ok: false, error: "Enter 4 numbers: k d_obs d_crit d_missing (e.g. 18 0.55 0.20 0)." };
-  const [studyCount, observedMeanEffect, criterionEffect, missingStudyEffect] = tokens.map(Number);
+  const [studyCount, observedMeanEffect, criterionEffect, missingStudyEffect] = tokens.map(strictNum);
   if (![studyCount, observedMeanEffect, criterionEffect, missingStudyEffect].every(Number.isFinite)) {
     return { ok: false, error: "All 4 Orwin parameters must be finite numbers." };
   }

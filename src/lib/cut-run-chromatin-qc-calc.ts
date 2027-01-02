@@ -2,10 +2,14 @@
 import { finiteOk } from "./finite-result";
 import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210 display: never render a small real result as 0.0000.
+const fmtSig = (v: number): string =>
+  v !== 0 && Math.abs(v) < 0.00005 ? v.toExponential(3) : Math.abs(v) >= 1000000 ? v.toExponential(4) : v.toFixed(4);
+
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -28,7 +32,7 @@ export interface CutRunDigestMixResult {
 export function computeCutRunDigestMix(input: CutRunDigestMixInput): Result<CutRunDigestMixResult> {
   const { sampleCount, cellsPerRxn, pagMnaseUlPerRxn, cacl2VolUlPerRxn, overagePct } = input;
   if (!Number.isInteger(sampleCount) || sampleCount < 1 || sampleCount > 384) return { ok: false, error: "sampleCount must be an integer 1-384." };
-  if (!Number.isFinite(cellsPerRxn) || cellsPerRxn < 100) return { ok: false, error: "cellsPerRxn must be >= 100." };
+  if (!Number.isInteger(cellsPerRxn) || cellsPerRxn < 100) return { ok: false, error: "cellsPerRxn must be an integer >= 100." };
   if (!Number.isFinite(pagMnaseUlPerRxn) || pagMnaseUlPerRxn <= 0) return { ok: false, error: "pagMnaseUlPerRxn must be > 0." };
   if (!Number.isFinite(cacl2VolUlPerRxn) || cacl2VolUlPerRxn <= 0) return { ok: false, error: "cacl2VolUlPerRxn must be > 0." };
   if (!Number.isFinite(overagePct) || overagePct < 0 || overagePct > 50) return { ok: false, error: "overagePct must be 0-50." };
@@ -45,7 +49,7 @@ export function computeCutRunDigestMix(input: CutRunDigestMixInput): Result<CutR
       columns: ["CUT&RUN Digestion Parameter", "Value", "Notes"],
       rows: [
         ["Samples", String(sampleCount), `Overage ${overagePct.toFixed(1)}%`],
-        ["Total cells / nuclei", totalCells.toFixed(0), verdict],
+        ["Total cells / nuclei", String(totalCells), verdict],
         ["Total pAG-MNase (uL)", totalPagMnaseUl.toFixed(1), `${pagMnaseUlPerRxn.toFixed(2)} uL/rxn`],
         ["Total 100 mM CaCl2 trigger (uL)", totalCaCl2Ul.toFixed(1), "Chill on wet ice (0 C) for 30 min digestion"],
       ],
@@ -69,12 +73,12 @@ export interface CutRunFragQcResult {
 }
 export function computeCutRunFragQc(input: CutRunFragQcInput): Result<CutRunFragQcResult> {
   const { shortTfFragments, mononucleosomeFragments, longFragments, readsInPeaks, totalMappedReads } = input;
-  if (![shortTfFragments, mononucleosomeFragments, longFragments].every((v) => Number.isFinite(v) && v >= 0)) {
-    return { ok: false, error: "Fragment counts must be finite and >= 0." };
+  if (![shortTfFragments, mononucleosomeFragments, longFragments].every((v) => Number.isInteger(v) && v >= 0)) {
+    return { ok: false, error: "Fragment counts must be integers >= 0." };
   }
-  if (!Number.isFinite(totalMappedReads) || totalMappedReads <= 0) return { ok: false, error: "totalMappedReads must be > 0." };
-  if (!Number.isFinite(readsInPeaks) || readsInPeaks < 0 || readsInPeaks > totalMappedReads) {
-    return { ok: false, error: "readsInPeaks must be in [0, totalMappedReads]." };
+  if (!Number.isInteger(totalMappedReads) || totalMappedReads <= 0) return { ok: false, error: "totalMappedReads must be an integer > 0." };
+  if (!Number.isInteger(readsInPeaks) || readsInPeaks < 0 || readsInPeaks > totalMappedReads) {
+    return { ok: false, error: "readsInPeaks must be an integer in [0, totalMappedReads]." };
   }
   const scale = Math.max(shortTfFragments, mononucleosomeFragments, longFragments, 1);
   const fSum = shortTfFragments / scale + mononucleosomeFragments / scale + longFragments / scale;
@@ -113,9 +117,9 @@ export interface CutRunSpikeQcResult {
 }
 export function computeCutRunSpikeQc(input: CutRunSpikeQcInput): Result<CutRunSpikeQcResult> {
   const { targetMappedReads, spikeInMappedReads, iggMappedReads, scaleConstant } = input;
-  if (!Number.isFinite(targetMappedReads) || targetMappedReads <= 0) return { ok: false, error: "targetMappedReads must be > 0." };
-  if (!Number.isFinite(spikeInMappedReads) || spikeInMappedReads <= 0) return { ok: false, error: "spikeInMappedReads must be > 0." };
-  if (!Number.isFinite(iggMappedReads) || iggMappedReads <= 0) return { ok: false, error: "iggMappedReads must be > 0." };
+  if (!Number.isInteger(targetMappedReads) || targetMappedReads <= 0) return { ok: false, error: "targetMappedReads must be an integer > 0." };
+  if (!Number.isInteger(spikeInMappedReads) || spikeInMappedReads <= 0) return { ok: false, error: "spikeInMappedReads must be an integer > 0." };
+  if (!Number.isInteger(iggMappedReads) || iggMappedReads <= 0) return { ok: false, error: "iggMappedReads must be an integer > 0." };
   if (!Number.isFinite(scaleConstant) || scaleConstant <= 0) return { ok: false, error: "scaleConstant must be > 0." };
   const calibrationScaleFactor = scaleConstant / spikeInMappedReads;
   const targetToIggRatio = targetMappedReads / iggMappedReads;
@@ -129,7 +133,7 @@ export function computeCutRunSpikeQc(input: CutRunSpikeQcInput): Result<CutRunSp
     tableData: {
       columns: ["CUT&RUN Spike-In & IgG QC", "Value", "Notes"],
       rows: [
-        ["Calibration factor (C / spike-in)", calibrationScaleFactor.toFixed(4), `C = ${scaleConstant.toFixed(0)} (heterologous yeast/E. coli DNA)`],
+        ["Calibration factor (C / spike-in)", fmtSig(calibrationScaleFactor), `C = ${String(scaleConstant)} (heterologous yeast/E. coli DNA)`],
         ["Target / IgG yield ratio", `${targetToIggRatio.toFixed(2)}x`, verdict],
         ["Spike-in fraction (%)", spikeInPct.toFixed(3), "Target ~0.1-5% for quantitative scaling"],
       ],

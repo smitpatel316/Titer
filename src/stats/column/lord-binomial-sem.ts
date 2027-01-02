@@ -2,6 +2,9 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 const Z_BY_CONF: Record<string, number> = {
   "0.90": 1.6448536269514722,
@@ -12,7 +15,7 @@ const Z_BY_CONF: Record<string, number> = {
 export function parseLordBinomialText(raw: string): Result<{ rawScore: number; itemCount: number }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
   if (tokens.length !== 2) return { ok: false, error: "Enter 2 numbers: rawScore itemCount (e.g. 38 50)." };
-  const [rawScore, itemCount] = tokens.map(Number);
+  const [rawScore, itemCount] = tokens.map(strictNum);
   if (!Number.isFinite(rawScore) || !Number.isFinite(itemCount)) {
     return { ok: false, error: "rawScore and itemCount must be finite numbers." };
   }
@@ -43,10 +46,10 @@ export function computeLordBinomialSem(input: LordBinomialSemInput): Result<Lord
   if (!Number.isInteger(itemCount) || itemCount < 2 || itemCount > 100000) {
     return { ok: false, error: "itemCount (n) must be an integer between 2 and 100000." };
   }
-  if (!Number.isFinite(rawScore) || rawScore < 0 || rawScore > itemCount) {
-    return { ok: false, error: "rawScore (X) must be finite and within [0, itemCount]." };
+  if (!Number.isInteger(rawScore) || rawScore < 0 || rawScore > itemCount) {
+    return { ok: false, error: "rawScore (X) must be an integer within [0, itemCount]." };
   }
-  const z = Z_BY_CONF[confidenceLevel];
+  const z = Object.hasOwn(Z_BY_CONF, confidenceLevel) ? Z_BY_CONF[confidenceLevel] : undefined;
   if (z === undefined) {
     return { ok: false, error: "confidenceLevel must be '0.90', '0.95', or '0.99'." };
   }

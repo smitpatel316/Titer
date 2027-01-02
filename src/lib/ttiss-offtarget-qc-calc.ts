@@ -5,7 +5,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -70,8 +70,8 @@ export interface TtissGuideSpecResult {
 }
 export function computeTtissGuideSpec(input: TtissGuideSpecInput): Result<TtissGuideSpecResult> {
   const { onTargetReads, offTargetReads, topOffTargetReads, minSpecPct } = input;
-  if (![onTargetReads, offTargetReads, topOffTargetReads].every((v) => Number.isFinite(v) && v >= 0)) {
-    return { ok: false, error: "Read counts must be finite and >= 0." };
+  if (![onTargetReads, offTargetReads, topOffTargetReads].every((v) => Number.isInteger(v) && v >= 0)) {
+    return { ok: false, error: "Read counts must be integers >= 0." };
   }
   if (topOffTargetReads > offTargetReads) return { ok: false, error: "topOffTargetReads cannot exceed total offTargetReads." };
   if (!Number.isFinite(minSpecPct) || minSpecPct < 0 || minSpecPct > 100) return { ok: false, error: "minSpecPct must be 0-100." };
@@ -113,8 +113,8 @@ export function computeTtissBalanceQc(input: TtissBalanceQcInput): Result<TtissB
   if (!Number.isInteger(guidesDetected) || guidesDetected < 1 || guidesDetected > guidesExpected) {
     return { ok: false, error: "guidesDetected must be an integer in [1, guidesExpected]." };
   }
-  if (!Number.isFinite(maxGuideReads) || maxGuideReads <= 0 || !Number.isFinite(minGuideReads) || minGuideReads <= 0 || maxGuideReads < minGuideReads) {
-    return { ok: false, error: "maxGuideReads and minGuideReads must be > 0 with max >= min." };
+  if (!Number.isInteger(maxGuideReads) || maxGuideReads <= 0 || !Number.isInteger(minGuideReads) || minGuideReads <= 0 || maxGuideReads < minGuideReads) {
+    return { ok: false, error: "maxGuideReads and minGuideReads must be integers > 0 with max >= min." };
   }
   if (!Number.isFinite(maxFoldSpread) || maxFoldSpread < 1) return { ok: false, error: "maxFoldSpread must be >= 1." };
   const guideRecoveryPct = (guidesDetected / guidesExpected) * 100;

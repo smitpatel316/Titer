@@ -24,14 +24,14 @@ export type TuckerCongruenceOutput =
 
 export function parseTuckerPairsText(text: string): { ok: true; x: number[]; y: number[] } | { ok: false; error: string } {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (lines.length < 2) return { ok: false, error: "Provide at least 2 loading pairs (one 'x, y' pair per line)." };
+  if (lines.length < 2 || lines.length > 2000) return { ok: false, error: "Provide 2-2000 loading pairs (one 'x, y' pair per line)." };
   const x: number[] = [];
   const y: number[] = [];
   for (let i = 0; i < lines.length; i++) {
     const parts = lines[i].split(/[\s,;\t]+/).filter(Boolean);
     if (parts.length !== 2) return { ok: false, error: `Line ${i + 1} must contain exactly 2 finite numbers.` };
-    const a = Number(parts[0]);
-    const b = Number(parts[1]);
+    const a = /^[+-]?0[xXbBoO]/.test(parts[0]) ? NaN : Number(parts[0]);
+    const b = /^[+-]?0[xXbBoO]/.test(parts[1]) ? NaN : Number(parts[1]);
     if (!Number.isFinite(a) || !Number.isFinite(b)) return { ok: false, error: `Line ${i + 1} has a non-finite number.` };
     x.push(a);
     y.push(b);
@@ -41,8 +41,8 @@ export function parseTuckerPairsText(text: string): { ok: true; x: number[]; y: 
 
 export function computeTuckerCongruence(input: TuckerCongruenceInput): TuckerCongruenceOutput {
   const { x, y } = input;
-  if (!Array.isArray(x) || !Array.isArray(y) || x.length !== y.length || x.length < 2) {
-    return { ok: false, error: "x and y must be equal-length arrays with at least 2 factor loadings." };
+  if (!Array.isArray(x) || !Array.isArray(y) || x.length !== y.length || x.length < 2 || x.length > 2000) {
+    return { ok: false, error: "x and y must be equal-length arrays with 2-2000 factor loadings." };
   }
   const n = x.length;
   let maxX = 0;

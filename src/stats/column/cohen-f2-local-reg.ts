@@ -2,11 +2,14 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseCohenF2BlockText(raw: string): Result<{ r2Reduced: number; r2Full: number; basePredictors: number; addedPredictors: number; totalN: number }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
   if (tokens.length !== 5) return { ok: false, error: "Enter 5 numbers: r2Reduced r2Full basePredictors addedPredictors totalN (e.g. 0.22 0.36 3 2 120)." };
-  const [r2Reduced, r2Full, basePredictors, addedPredictors, totalN] = tokens.map(Number);
+  const [r2Reduced, r2Full, basePredictors, addedPredictors, totalN] = tokens.map(strictNum);
   if (![r2Reduced, r2Full, basePredictors, addedPredictors, totalN].every(Number.isFinite)) {
     return { ok: false, error: "All 5 hierarchical regression parameters must be finite numbers." };
   }
@@ -39,8 +42,8 @@ export function computeCohenF2LocalReg(input: CohenF2LocalRegInput): Result<Cohe
   if (!Number.isInteger(basePredictors) || basePredictors < 0 || basePredictors > 1000) return { ok: false, error: "basePredictors (p_A) must be an integer 0-1000." };
   if (!Number.isInteger(addedPredictors) || addedPredictors < 1 || addedPredictors > 1000) return { ok: false, error: "addedPredictors (u) must be an integer 1-1000." };
   const dfDen = totalN - basePredictors - addedPredictors - 1;
-  if (!Number.isInteger(totalN) || dfDen < 1) {
-    return { ok: false, error: "totalN must be an integer > basePredictors + addedPredictors + 1 (df2 >= 1)." };
+  if (!Number.isInteger(totalN) || totalN > 10000000 || dfDen < 1) {
+    return { ok: false, error: "totalN must be an integer <= 10000000 and > basePredictors + addedPredictors + 1 (df2 >= 1)." };
   }
 
   const deltaR2 = r2Full - r2Reduced;

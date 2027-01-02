@@ -2,11 +2,18 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210 display: never render a small real result as 0.0000.
+const fmtSig = (v: number): string =>
+  v !== 0 && Math.abs(v) < 0.00005 ? v.toExponential(3) : Math.abs(v) >= 1000000 ? v.toExponential(4) : v.toFixed(4);
+
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseKr21SummaryText(raw: string): Result<{ kItems: number; meanScore: number; totalVariance: number }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
   if (tokens.length !== 3) return { ok: false, error: "Enter 3 numbers: K meanScore totalVariance (e.g. 10 5 10)." };
-  const [kItems, meanScore, totalVariance] = tokens.map(Number);
+  const [kItems, meanScore, totalVariance] = tokens.map(strictNum);
   if (![kItems, meanScore, totalVariance].every(Number.isFinite)) return { ok: false, error: "All 3 inputs must be finite numbers." };
   return { ok: true, kItems, meanScore, totalVariance };
 }
@@ -33,10 +40,10 @@ export function computeKuderRichardson21(input: { kItems: number; meanScore: num
     tableData: {
       columns: ["KR-21 Reliability Metric", "Value", "Notes"],
       rows: [
-        ["KR-21 coefficient", kr21.toFixed(4), "(K / (K - 1)) * (1 - M*(K - M) / (K * Var_total))"],
+        ["KR-21 coefficient", fmtSig(kr21), "(K / (K - 1)) * (1 - M*(K - M) / (K * Var_total))"],
         ["Items (K)", String(kItems), "Assumes equal item difficulty p_bar = M/K"],
         ["Mean score (M) / Mean p", `${meanScore.toFixed(2)} (p=${meanP.toFixed(4)})`, "Lower bound on KR-20"],
-        ["Total score variance", totalVariance.toFixed(4), "Observed variance of total scores"],
+        ["Total score variance", fmtSig(totalVariance), "Observed variance of total scores"],
       ],
     },
   });

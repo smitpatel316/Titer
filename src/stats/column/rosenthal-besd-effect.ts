@@ -5,7 +5,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 export function parseBesdNum(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -56,7 +56,7 @@ export function computeRosenthalBesd(input: RosenthalBesdInput): Result<Rosentha
   const riskDiffPct = r * 100;
   const relativeRisk = pT / pC;
   const oddsRatio = relativeRisk * relativeRisk;
-  const impliedNnt = Math.abs(r) > 1e-12 ? 1 / Math.abs(r) : null;
+  const impliedNnt = r !== 0 ? 1 / Math.abs(r) : null;
 
   return finiteOk({
     ok: true,
@@ -70,7 +70,7 @@ export function computeRosenthalBesd(input: RosenthalBesdInput): Result<Rosentha
         ["Absolute risk difference (p_T - p_C)", `${riskDiffPct.toFixed(2)} pp`, "Equals r * 100%"],
         ["BESD Relative Risk (RR)", relativeRisk.toFixed(4), "(1 + r) / (1 - r)"],
         ["BESD Odds Ratio (OR)", oddsRatio.toFixed(4), "((1 + r) / (1 - r))^2"],
-        ["Implied NNT (1 / |r|)", impliedNnt === null ? "Undefined (r = 0)" : impliedNnt.toFixed(2), "Under 50% base rate"],
+        [r < 0 ? "Implied NNH (1 / |r|)" : "Implied NNT (1 / |r|)", impliedNnt === null ? "Undefined (r = 0)" : impliedNnt >= 1000000 ? impliedNnt.toExponential(4) : impliedNnt.toFixed(2), r < 0 ? "Negative r: number needed to harm, 50% base rate" : "Under 50% base rate"],
       ],
     },
   });

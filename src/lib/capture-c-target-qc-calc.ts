@@ -3,10 +3,13 @@ import { finiteOk } from "./finite-result";
 import type { TableData } from "../store/types";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210 display: a 0.4x fold must not render as 0x.
+const fmtFold = (v: number): string => (v !== 0 && v < 0.005 ? v.toExponential(3) : v < 10 ? v.toFixed(2) : v.toFixed(1));
+
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -79,8 +82,8 @@ export interface CaptureCOnTargetResult {
 }
 export function computeCaptureCOnTarget(input: CaptureCOnTargetInput): Result<CaptureCOnTargetResult> {
   const { mappedPairsTotal, onTargetCapturePairs, cisReporterPairs, transReporterPairs, viewpointCount } = input;
-  if (![mappedPairsTotal, onTargetCapturePairs, cisReporterPairs, transReporterPairs].every((v) => Number.isFinite(v) && v >= 0)) {
-    return { ok: false, error: "Read pair counts must be finite and >= 0." };
+  if (![mappedPairsTotal, onTargetCapturePairs, cisReporterPairs, transReporterPairs].every((v) => Number.isInteger(v) && v >= 0)) {
+    return { ok: false, error: "Read pair counts must be integers >= 0." };
   }
   if (mappedPairsTotal <= 0) return { ok: false, error: "mappedPairsTotal must be > 0." };
   if (onTargetCapturePairs > mappedPairsTotal) return { ok: false, error: "onTargetCapturePairs cannot exceed mappedPairsTotal." };
@@ -125,8 +128,8 @@ export function computeCaptureCDupQc(input: CaptureCDupQcInput): Result<CaptureC
   const { pcrDupPct, uninformativePct, foldEnrichment, minFoldEnrichment } = input;
   if (!Number.isFinite(pcrDupPct) || pcrDupPct < 0 || pcrDupPct > 100) return { ok: false, error: "pcrDupPct must be 0-100." };
   if (!Number.isFinite(uninformativePct) || uninformativePct < 0 || uninformativePct > 100) return { ok: false, error: "uninformativePct must be 0-100." };
-  if (!Number.isFinite(foldEnrichment) || foldEnrichment <= 0) return { ok: false, error: "foldEnrichment must be > 0." };
-  if (!Number.isFinite(minFoldEnrichment) || minFoldEnrichment <= 0) return { ok: false, error: "minFoldEnrichment must be > 0." };
+  if (!Number.isFinite(foldEnrichment) || foldEnrichment <= 0 || foldEnrichment > 1000000) return { ok: false, error: "foldEnrichment must be > 0 and <= 1000000." };
+  if (!Number.isFinite(minFoldEnrichment) || minFoldEnrichment <= 0 || minFoldEnrichment > 1000000) return { ok: false, error: "minFoldEnrichment must be > 0 and <= 1000000." };
   const verdict = foldEnrichment >= minFoldEnrichment && pcrDupPct <= 60 && uninformativePct <= 30
     ? "PASS (strong target fold-enrichment & acceptable PCR complexity)"
     : "WARN (low capture enrichment or excessive PCR duplication / undigested reads)";
@@ -135,7 +138,7 @@ export function computeCaptureCDupQc(input: CaptureCDupQcInput): Result<CaptureC
     tableData: {
       columns: ["Capture-C Enrichment & Dup QC", "Value", "Notes"],
       rows: [
-        ["Target fold-enrichment", `${foldEnrichment.toFixed(0)}x`, `Threshold >= ${minFoldEnrichment.toFixed(0)}x`],
+        ["Target fold-enrichment", `${fmtFold(foldEnrichment)}x`, `Threshold >= ${fmtFold(minFoldEnrichment)}x`],
         ["PCR duplication (%)", pcrDupPct.toFixed(1), "Double-capture target <= 60%"],
         ["Uninformative / self-ligation (%)", uninformativePct.toFixed(1), verdict],
       ],

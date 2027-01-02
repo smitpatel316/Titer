@@ -6,7 +6,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 export function parseStrictFinite(raw: string): number | null {
   const t = raw.trim();
-  if (!t) return null;
+  if (!t || /^[+-]?0[xXbBoO]/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }
@@ -113,8 +113,11 @@ export interface ThreeCLoopFoldResult {
 }
 export function computeThreeCLoopFold(input: ThreeCLoopFoldInput): Result<ThreeCLoopFoldResult> {
   const { peakCrosslinkFreq, flankingBaselineFreq, unligatedControlFreq } = input;
-  if (![peakCrosslinkFreq, flankingBaselineFreq, unligatedControlFreq].every((v) => Number.isFinite(v) && v > 0)) {
-    return { ok: false, error: "All crosslinking frequencies must be finite and > 0." };
+  if (!Number.isFinite(peakCrosslinkFreq) || peakCrosslinkFreq < 0 || peakCrosslinkFreq > 1000000) {
+    return { ok: false, error: "peakCrosslinkFreq must be in [0, 1000000]." };
+  }
+  if (![flankingBaselineFreq, unligatedControlFreq].every((v) => Number.isFinite(v) && v > 0 && v <= 1000000)) {
+    return { ok: false, error: "flankingBaselineFreq and unligatedControlFreq must be in (0, 1000000]." };
   }
   const foldOverFlank = peakCrosslinkFreq / flankingBaselineFreq;
   const signalToUnligatedRatio = peakCrosslinkFreq / unligatedControlFreq;

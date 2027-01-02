@@ -2,7 +2,7 @@
 import { finiteOk } from "./finite-result";
 import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
-export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
+export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s || /^[+-]?0[xXbBoO]/.test(s)) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 
 export function computeMefIndDose(input: { indication?: string }): Result<{ saltMg: number; schedule: string; tableData: TableData }> {
   const ind = input?.indication ?? "ppx";
@@ -25,5 +25,5 @@ export function computeMefQtcGate(input: { qtcMs?: number }): Result<{ qtcMs: nu
   const qtc = input?.qtcMs ?? 420;
   if (!Number.isFinite(qtc) || qtc < 300 || qtc > 700) return { ok: false, error: "QTc must be finite in [300, 700] ms." };
   const status = qtc >= 500 ? "CONTRAINDICATED (QTc >= 500 ms — torsades risk)" : qtc >= 470 ? "AVOID / USE ALTERNATIVE (QTc 470-499 ms)" : "PROCEED (QTc < 470 ms; avoid co-administered halofantrine/quinidine)";
-  return finiteOk({ ok: true, qtcMs: qtc, status, tableData: { columns: ["Mefloquine QTc Gate", "Value"], rows: [["Baseline QTc (ms)", qtc.toFixed(0)], ["Status", status]] } });
+  return finiteOk({ ok: true, qtcMs: qtc, status, tableData: { columns: ["Mefloquine QTc Gate", "Value"], rows: [["Baseline QTc (ms)", String(qtc)], ["Status", status]] } });
 }

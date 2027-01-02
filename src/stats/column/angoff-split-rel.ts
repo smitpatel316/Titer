@@ -2,11 +2,14 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseAngoffSplitText(raw: string): Result<{ var1: number; var2: number; cov12: number }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
   if (tokens.length !== 3) return { ok: false, error: "Enter 3 numbers: var1 var2 cov12 (e.g. 9 16 10)." };
-  const [var1, var2, cov12] = tokens.map(Number);
+  const [var1, var2, cov12] = tokens.map(strictNum);
   if (![var1, var2, cov12].every(Number.isFinite)) return { ok: false, error: "var1, var2, cov12 must be finite numbers." };
   return { ok: true, var1, var2, cov12 };
 }

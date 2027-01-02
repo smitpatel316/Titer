@@ -2,11 +2,14 @@
 import { finiteOk } from "../../lib/finite-result";
 import type { TableData } from "../../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+// Sweep210: reject hex/binary/octal tokens Number() would silently parse ("0x10" -> 16).
+const strictNum = (t: string): number => (/^[+-]?0[xXbBoO]/.test(t.trim()) ? NaN : Number(t));
+
 
 export function parseSwaminathanText(raw: string): Result<{ mm: number; mn: number; nm: number; nn: number }> {
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
   if (tokens.length !== 4) return { ok: false, error: "Enter 4 non-negative integers: mm mn nm nn (test-retest mastery table)." };
-  const [mm, mn, nm, nn] = tokens.map(Number);
+  const [mm, mn, nm, nn] = tokens.map(strictNum);
   if (![mm, mn, nm, nn].every((v) => Number.isInteger(v) && v >= 0)) return { ok: false, error: "mm, mn, nm, nn must be non-negative integers." };
   return { ok: true, mm, mn, nm, nn };
 }
