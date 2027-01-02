@@ -842,6 +842,10 @@ import { MeanFromTotalCheckDialog } from "./mean-from-total-check-dialog";
 import { ConfidenceIntervalWidthCheckDialog } from "./confidence-interval-width-check-dialog";
 import { ResidualValueCheckDialog } from "./residual-value-check-dialog";
 import { SlopeRiseRunCheckDialog } from "./slope-rise-run-check-dialog";
+import { FaithBinarySimPanel } from "./faith-binary-sim-panel";
+import { DennisAssocIndexPanel } from "./dennis-assoc-index-panel";
+import { DmsMapseqQcDialog } from "./dms-mapseq-qc-dialog";
+import { CefoxitinNtmPkDosingDialog } from "./cefoxitin-ntm-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1714,6 +1718,10 @@ export function LabWorkbenchDialog({
         return <DoolittleSkillIndexPanel onCreateTable={createTable("Doolittle Skill")} />;
       case "sokal-sneath3-sim":
         return <SokalSneath3SimPanel onCreateTable={createTable("Sokal-Sneath-3")} />;
+      case "faith-binary-sim":
+        return <FaithBinarySimPanel onCreateTable={createTable("Faith Binary")} />;
+      case "dennis-assoc-index":
+        return <DennisAssocIndexPanel onCreateTable={createTable("Dennis Index")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -4684,6 +4692,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "slope-rise-run-check"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Slope from Rise and Run")}
+      />
+      <DmsMapseqQcDialog
+        open={openDialogId === "dms-mapseq-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DMS-MaPseq QC")}
+      />
+      <CefoxitinNtmPkDosingDialog
+        open={openDialogId === "cefoxitin-ntm-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cefoxitin NTM PK")}
       />
     </>
   );

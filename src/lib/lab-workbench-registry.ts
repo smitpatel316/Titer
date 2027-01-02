@@ -7794,6 +7794,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Slope from rise and run, plus rise from slope and run.",
     keywords: ["slope", "rise", "run", "gradient"],
   },
+  {
+    id: "faith-binary-sim",
+    title: "Faith Binary Similarity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Faith (1983) binary similarity (a + 0.5*d)/(a+b+c+d) and distance from 2x2 counts.",
+    keywords: ["faith", "binary", "similarity", "distance", "contingency"],
+  },
+  {
+    id: "dennis-assoc-index",
+    title: "Dennis Association Index",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Dennis (1965) binary association (ad - bc)/sqrt(N*(a+b)*(a+c)) from 2x2 counts.",
+    keywords: ["dennis", "association", "binary", "contingency", "qc"],
+  },
+  {
+    id: "dms-mapseq-qc",
+    title: "DMS-MaPseq RNA Probing QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "DMS-MaPseq probing mix, A/C mutation rate % QC, and G/U background rate QC.",
+    keywords: ["dms-mapseq", "dms", "rna-structure", "tgirt", "mutation", "qc"],
+  },
+  {
+    id: "cefoxitin-ntm-pk-dosing",
+    title: "Cefoxitin NTM PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Cefoxitin NTM 200 mg/kg/day (cap 12 g) dosing, CrCl renal interval gate, and CBC/LFT gate.",
+    keywords: ["cefoxitin", "cephamycin", "ntm", "abscessus", "renal", "anc", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
