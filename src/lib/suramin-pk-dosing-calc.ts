@@ -45,17 +45,17 @@ export function computeSurStage1Dose(input: SurStage1DoseInput): Result<SurStage
   const cumulativeCourseMg = testDoseMg + weeklyDoseCappedMg * weeklyDoseCount;
   const vialsPerCourse = Math.ceil(cumulativeCourseMg / vialStrengthMg);
   const note = capHit
-    ? "20 mg/kg capped at 1000 mg/dose x 5 weekly IV doses after Day-1 test dose"
-    : "20 mg/kg IV weekly x 5 doses after Day-1 test dose (uncapped)";
+    ? "20 mg/kg capped at 1000 mg/dose x 5 IV doses on Days 1, 3, 7, 14, 21 after the Day-0 test dose"
+    : "20 mg/kg IV x 5 doses on Days 1, 3, 7, 14, 21 after the Day-0 test dose (uncapped)";
   return finiteOk({
     ok: true, testDoseMg, weeklyDoseUncappedMg, weeklyDoseCappedMg, capHit, weeklyDoseCount, cumulativeCourseMg, vialsPerCourse, note,
     tableData: {
       columns: ["Suramin Stage-1 HAT Dosing", "Value", "Notes"],
       rows: [
-        ["Day-1 test dose (mg)", testDoseMg.toFixed(1), "Slow IV test dose for idiosyncratic shock"],
-        ["Weekly uncapped (mg)", weeklyDoseUncappedMg.toFixed(1), "20 mg/kg IV"],
-        ["Weekly capped (mg)", weeklyDoseCappedMg.toFixed(1), capHit ? "1000 mg/dose cap hit" : "Uncapped"],
-        ["Weekly doses", String(weeklyDoseCount), "Days 1/3, 7, 14, 21, 28"],
+        ["Day-0 test dose (mg)", testDoseMg.toFixed(1), "Slow IV test dose for idiosyncratic shock"],
+        ["Per-dose uncapped (mg)", weeklyDoseUncappedMg.toFixed(1), "20 mg/kg IV"],
+        ["Per-dose capped (mg)", weeklyDoseCappedMg.toFixed(1), capHit ? "1000 mg/dose cap hit" : "Uncapped"],
+        ["Scheduled doses", String(weeklyDoseCount), "Days 1, 3, 7, 14, 21 (+ Day-0 test dose)"],
         ["Cumulative course (mg)", cumulativeCourseMg.toFixed(1), note],
         ["Whole vials needed", String(vialsPerCourse), `At ${vialStrengthMg.toFixed(0)} mg/vial`],
       ],

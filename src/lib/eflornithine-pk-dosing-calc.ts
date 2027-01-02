@@ -1,4 +1,4 @@
-// Eflornithine (DFMO) NECT vs monotherapy stage-2 HAT dosing, CrCl renal scaling, and heme/seizure gate (Roadmap D4-433).
+// Eflornithine (DFMO) NECT vs monotherapy stage-2 HAT dosing, CrCl renal gate (no established label renal scaling), and heme/seizure gate (Roadmap D4-433).
 import { finiteOk } from "./finite-result";
 import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
@@ -71,8 +71,10 @@ export interface EflRenalGateInput {
   baselineInfusionMg: number;
 }
 export interface EflRenalGateResult {
-  doseScalePct: number;
-  adjustedInfusionMg: number;
+  // Null when CrCl < 60: there is no established label renal dose
+  // adjustment, so no numeric scale/adjusted dose is presented.
+  doseScalePct: number | null;
+  adjustedInfusionMg: number | null;
   verdict: string;
   tableData: TableData;
 }
@@ -80,26 +82,26 @@ export function computeEflRenalGate(input: EflRenalGateInput): Result<EflRenalGa
   const { crclMlMin, baselineInfusionMg } = input;
   if (!Number.isFinite(crclMlMin) || crclMlMin < 0 || crclMlMin > 300) return { ok: false, error: "crclMlMin must be 0-300." };
   if (!Number.isFinite(baselineInfusionMg) || baselineInfusionMg <= 0) return { ok: false, error: "baselineInfusionMg must be > 0." };
-  let doseScalePct = 100;
+  let doseScalePct: number | null = 100;
   let verdict = "FULL DOSE (CrCl >= 60 mL/min; ~80% renal elimination unchanged)";
   if (crclMlMin < 10) {
-    doseScalePct = 0;
-    verdict = "HOLD / SPECIALIST CONSULT (CrCl < 10 mL/min — extreme accumulation risk)";
+    doseScalePct = null;
+    verdict = "HOLD / SPECIALIST CONSULT (CrCl < 10 mL/min — extreme accumulation risk; no established label renal dose adjustment)";
   } else if (crclMlMin < 30) {
-    doseScalePct = 25;
-    verdict = "REDUCE TO 25% (CrCl 10-29 mL/min — severe renal impairment)";
+    doseScalePct = null;
+    verdict = "SPECIALIST CONSULT / CLOSE MONITORING (CrCl 10-29 mL/min, severe renal impairment — no established label renal dose adjustment; do NOT apply an invented percentage reduction)";
   } else if (crclMlMin < 60) {
-    doseScalePct = 50;
-    verdict = "REDUCE TO 50% (CrCl 30-59 mL/min — moderate renal impairment)";
+    doseScalePct = null;
+    verdict = "SPECIALIST CONSULT / CLOSE MONITORING (CrCl 30-59 mL/min, moderate renal impairment — no established label renal dose adjustment; do NOT apply an invented percentage reduction)";
   }
-  const adjustedInfusionMg = (baselineInfusionMg * doseScalePct) / 100;
+  const adjustedInfusionMg = doseScalePct === null ? null : (baselineInfusionMg * doseScalePct) / 100;
   return finiteOk({
     ok: true, doseScalePct, adjustedInfusionMg, verdict,
     tableData: {
       columns: ["Eflornithine Renal Gate", "Value", "Notes"],
       rows: [
         ["CrCl (mL/min)", crclMlMin.toFixed(1), verdict],
-        ["Adjusted infusion dose (mg)", adjustedInfusionMg.toFixed(1), `${String(doseScalePct)}% of ${baselineInfusionMg.toFixed(1)} mg`],
+        ["Adjusted infusion dose (mg)", adjustedInfusionMg === null ? "No label adjusted dose — specialist consult" : adjustedInfusionMg.toFixed(1), doseScalePct === null ? `Baseline ${baselineInfusionMg.toFixed(1)} mg shown unadjusted for reference only; not a recommended renal dose` : `${String(doseScalePct)}% of ${baselineInfusionMg.toFixed(1)} mg`],
       ],
     },
   });

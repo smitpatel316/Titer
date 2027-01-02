@@ -7,9 +7,9 @@ export function parseStrictFinite(raw: string): number | null { const s = raw.tr
 export function computePtmIvDose(input: { weightKg?: number }): Result<{ doseMg: number; capped: boolean; tableData: TableData }> {
   const wt = input?.weightKg ?? 65;
   if (!Number.isFinite(wt) || wt < 20 || wt > 200) return { ok: false, error: "Weight must be finite in [20, 200] kg." };
-  const raw = Math.round(wt * 4);
-  const capped = raw > 300;
-  const doseMg = Math.min(300, raw);
+  const rawUnrounded = wt * 4;
+  const capped = rawUnrounded > 300;
+  const doseMg = Math.min(300, Math.round(rawUnrounded));
   return finiteOk({ ok: true, doseMg, capped, tableData: { columns: ["Pentamidine IV Dosing", "Value"], rows: [["Weight (kg)", wt.toFixed(1)], ["Dose (4 mg/kg, max 300 mg)", `${String(doseMg)} mg IV q24h`], ["Cap applied", capped ? "Yes (300 mg ceiling)" : "No"]] } });
 }
 

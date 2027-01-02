@@ -18,7 +18,9 @@ export interface QnIvSevereInput {
 }
 export interface QnIvSevereResult {
   loadingDoseSaltMg: number;
+  loadingCapHit: boolean;
   maintenanceDoseSaltMg: number;
+  maintenanceCapHit: boolean;
   maintenanceIntervalHours: number;
   note: string;
   tableData: TableData;
@@ -31,19 +33,24 @@ export function computeQnIvSevere(input: QnIvSevereInput): Result<QnIvSevereResu
   if ((priorQuinineOrMefloquine24h !== "no" && priorQuinineOrMefloquine24h !== "yes") || (after48hWithRenalOrSevereDysfunction !== "no" && after48hWithRenalOrSevereDysfunction !== "yes")) {
     return { ok: false, error: "Flag fields must be 'no' or 'yes'." };
   }
-  // WHO severe malaria IV quinine dihydrochloride: 20 mg salt/kg over 4 h (omit if prior quinine/mefloquine within 24h), then 10 mg salt/kg over 4 h q8h (reduce by 1/3 or extend to q12h after 48h if acute renal failure / persistent severe disease)
-  const loadingDoseSaltMg = priorQuinineOrMefloquine24h === "yes" ? 0 : 20 * weightKg;
+  // WHO severe malaria IV quinine dihydrochloride: 20 mg salt/kg over 4 h (max 1400 mg; omit if prior quinine/mefloquine within 24h), then 10 mg salt/kg over 4 h q8h (max 700 mg). After 48h with acute renal failure / persistent severe disease, reduce the maintenance dose by 1/3 OR extend the interval to q12h — never stack both; this calculator applies the 1/3 reduction and keeps q8h.
+  const uncappedLoadingMg = 20 * weightKg;
+  const loadingCapHit = priorQuinineOrMefloquine24h !== "yes" && uncappedLoadingMg > 1400;
+  const loadingDoseSaltMg = priorQuinineOrMefloquine24h === "yes" ? 0 : Math.min(1400, uncappedLoadingMg);
   const baseMaint = 10 * weightKg;
-  const maintenanceDoseSaltMg = after48hWithRenalOrSevereDysfunction === "yes" ? baseMaint * (2 / 3) : baseMaint;
-  const maintenanceIntervalHours = after48hWithRenalOrSevereDysfunction === "yes" ? 12 : 8;
-  const note = "IV artesunate is first-line for severe malaria; use IV quinine dihydrochloride (infuse over 4 h in 5% dextrose — NEVER bolus!) only when artesunate is unavailable.";
+  const reducedMaint = after48hWithRenalOrSevereDysfunction === "yes" ? baseMaint * (2 / 3) : baseMaint;
+  const maintenanceCapHit = reducedMaint > 700;
+  const maintenanceDoseSaltMg = Math.min(700, reducedMaint);
+  const maintenanceIntervalHours = 8;
+  const note = "IV artesunate is first-line for severe malaria; use IV quinine dihydrochloride (infuse over 4 h in 5% dextrose — NEVER bolus!) only when artesunate is unavailable. Loading capped at 1400 mg and maintenance at 700 mg."
+    + (after48hWithRenalOrSevereDysfunction === "yes" ? " Renal/severe dysfunction >48h: maintenance reduced by 1/3 keeping q8h (alternative: extend to q12h at the full dose — do NOT stack both adjustments)." : "");
   return finiteOk({
-    ok: true, loadingDoseSaltMg, maintenanceDoseSaltMg, maintenanceIntervalHours, note,
+    ok: true, loadingDoseSaltMg, loadingCapHit, maintenanceDoseSaltMg, maintenanceCapHit, maintenanceIntervalHours, note,
     tableData: {
       columns: ["IV Quinine Dihydrochloride Regimen", "Value", "Notes"],
       rows: [
-        ["Loading dose (mg salt over 4 h)", loadingDoseSaltMg.toFixed(0), priorQuinineOrMefloquine24h === "yes" ? "OMIT loading (prior quinine/mefloquine in 24h)" : "20 mg salt/kg in 5% dextrose over 4 h"],
-        ["Maintenance dose (mg salt over 4 h)", `${maintenanceDoseSaltMg.toFixed(0)} mg q${String(maintenanceIntervalHours)}h`, after48hWithRenalOrSevereDysfunction === "yes" ? "Reduced 1/3 & extended interval >48h renal/severe" : "10 mg salt/kg q8h starting 8 h after loading start"],
+        ["Loading dose (mg salt over 4 h)", loadingDoseSaltMg.toFixed(0), priorQuinineOrMefloquine24h === "yes" ? "OMIT loading (prior quinine/mefloquine in 24h)" : loadingCapHit ? `1400 mg cap hit (uncapped ${uncappedLoadingMg.toFixed(0)} mg) in 5% dextrose over 4 h` : "20 mg salt/kg (max 1400 mg) in 5% dextrose over 4 h"],
+        ["Maintenance dose (mg salt over 4 h)", `${maintenanceDoseSaltMg.toFixed(0)} mg q${String(maintenanceIntervalHours)}h`, (after48hWithRenalOrSevereDysfunction === "yes" ? "Reduced by 1/3, keeping q8h (>48h renal/severe; alternative q12h full dose — never both)" : "10 mg salt/kg q8h starting 8 h after loading start") + (maintenanceCapHit ? `; 700 mg cap hit (uncapped ${reducedMaint.toFixed(0)} mg)` : "; max 700 mg")],
         ["Clinical priority", "Second-line to IV artesunate", note],
       ],
     },
@@ -99,8 +106,8 @@ export interface QnSafetyGateResult {
 }
 export function computeQnSafetyGate(input: QnSafetyGateInput): Result<QnSafetyGateResult> {
   const { bloodGlucoseMgDl, qtcfMs, g6pdOrBlackwaterFever } = input;
-  if (!Number.isFinite(bloodGlucoseMgDl) || bloodGlucoseMgDl <= 0 || bloodGlucoseMgDl > 1000) {
-    return { ok: false, error: "bloodGlucoseMgDl must be > 0 and <= 1000." };
+  if (!Number.isFinite(bloodGlucoseMgDl) || bloodGlucoseMgDl < 0 || bloodGlucoseMgDl > 1000) {
+    return { ok: false, error: "bloodGlucoseMgDl must be >= 0 and <= 1000." };
   }
   if (!Number.isFinite(qtcfMs) || qtcfMs < 250 || qtcfMs > 800) {
     return { ok: false, error: "qtcfMs must be 250-800." };

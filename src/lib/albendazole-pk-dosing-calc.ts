@@ -6,7 +6,7 @@ export function parseStrictFinite(raw: string): number | null { const s = raw.tr
 
 export function computeAlbWtDose(input: { weightKg?: number }): Result<{ dailyMg: number; bidMg: number; schedule: string; tableData: TableData }> {
   const wt = input?.weightKg ?? 65;
-  if (!Number.isFinite(wt) || wt < 10 || wt > 200) return { ok: false, error: "Weight must be finite in [10, 200] kg." };
+  if (!Number.isFinite(wt) || wt <= 0 || wt > 200) return { ok: false, error: "Weight must be finite in (0, 200] kg." };
   const dailyMg = wt >= 60 ? 800 : Math.min(800, wt * 15);
   const bidMg = dailyMg / 2;
   const schedule = wt >= 60 ? "400 mg PO BID with fatty meal (>= 60 kg standard tier)" : `${bidMg.toFixed(0)} mg PO BID (15 mg/kg/day divided q12h, cap 800 mg/day)`;

@@ -80,6 +80,9 @@ export function computeAlFoodVomitGate(input: AlFoodVomitGateInput): Result<AlFo
     action = vomitedMinutesAfterDose <= 60
       ? "REPEAT FULL DOSE IMMEDIATELY (vomited within 1 hour of administration); if unable to tolerate oral, switch to IV artesunate"
       : "DO NOT REPEAT DOSE (>60 min post-dose); continue next scheduled dose with food";
+    if (takenWithFatOrMilk === "no") {
+      action += " — WARNING: this dose was taken FASTED, so lumefantrine exposure may be SUBTHERAPEUTIC (fasted dosing sharply lowers Day-7 lumefantrine levels and increases recrudescence); give the repeat/remaining doses with milk or fat-containing food and monitor for recrudescence.";
+    }
   }
   return finiteOk({
     ok: true, action, lumefantrineAbsorptionNote,

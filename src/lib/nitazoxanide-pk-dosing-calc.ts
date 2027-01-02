@@ -6,13 +6,15 @@ export function parseStrictFinite(raw: string): number | null { const s = raw.tr
 
 export function computeNtzAgeDose(input: { ageYears?: number }): Result<{ doseMgQ12h: number; formulation: string; schedule: string; tableData: TableData }> {
   const age = input?.ageYears ?? 30;
-  if (!Number.isFinite(age) || !Number.isInteger(age) || age < 1 || age > 120) {
-    return { ok: false, error: "Age must be an integer in [1, 120] years (labeled >= 1 yr)." };
+  // Fractional ages floor to completed years (11.5 yr -> 11-year band).
+  const ageYears = Number.isFinite(age) ? Math.floor(age) : NaN;
+  if (!Number.isFinite(age) || ageYears < 1 || ageYears > 120) {
+    return { ok: false, error: "Age must be in [1, 120] completed years (fractional ages are floored; labeled >= 1 yr)." };
   }
-  const doseMgQ12h = age <= 3 ? 100 : age <= 11 ? 200 : 500;
-  const formulation = age <= 11 ? "Oral suspension (100 mg/5 mL)" : "500 mg film-coated tablet";
+  const doseMgQ12h = ageYears <= 3 ? 100 : ageYears <= 11 ? 200 : 500;
+  const formulation = ageYears <= 11 ? "Oral suspension (100 mg/5 mL)" : "500 mg film-coated tablet";
   const schedule = `${String(doseMgQ12h)} mg PO q12h x 3 days with food (${formulation})`;
-  return finiteOk({ ok: true, doseMgQ12h, formulation, schedule, tableData: { columns: ["Nitazoxanide Dosing", "Value"], rows: [["Age (years)", String(age)], ["Dose q12h", `${String(doseMgQ12h)} mg`], ["Formulation", formulation], ["Schedule", schedule]] } });
+  return finiteOk({ ok: true, doseMgQ12h, formulation, schedule, tableData: { columns: ["Nitazoxanide Dosing", "Value"], rows: [["Age (years)", age === ageYears ? String(ageYears) : `${String(age)} (floored to ${String(ageYears)} completed years)`], ["Dose q12h", `${String(doseMgQ12h)} mg`], ["Formulation", formulation], ["Schedule", schedule]] } });
 }
 
 export function computeNtzFoodQc(input: { withFood?: string }): Result<{ withFood: string; status: string; tableData: TableData }> {

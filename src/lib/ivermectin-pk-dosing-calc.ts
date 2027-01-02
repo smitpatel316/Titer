@@ -11,8 +11,15 @@ export function computeIvmWtDose(input: { weightKg?: number; indication?: string
   if (ind !== "strongyloidiasis" && ind !== "onchocerciasis") return { ok: false, error: "Indication must be 'strongyloidiasis' or 'onchocerciasis'." };
   const ugPerKg = ind === "strongyloidiasis" ? 200 : 150;
   const doseMg = (wt * ugPerKg) / 1000;
-  const tablets3Mg = Math.max(1, Math.round(doseMg / 3));
-  return finiteOk({ ok: true, doseMg, tablets3Mg, ugPerKg, tableData: { columns: ["Ivermectin Dosing", "Value"], rows: [["Weight (kg)", wt.toFixed(1)], ["Indication", `${ind} (${String(ugPerKg)} µg/kg)`], ["Calculated dose", `${doseMg.toFixed(2)} mg`], ["3 mg tablets (rounded)", `${String(tablets3Mg)} tab (${String(tablets3Mg * 3)} mg)`]] } });
+  // Stromectol label weight bands (not nearest rounding) below the top band;
+  // at/above the top band the label directs the nearest 3 mg tablet count.
+  const tablets3Mg = ind === "strongyloidiasis"
+    ? wt < 25 ? 1 : wt < 36 ? 2 : wt < 51 ? 3 : wt < 66 ? 4 : wt < 80 ? 5 : Math.max(1, Math.round(doseMg / 3))
+    : wt < 26 ? 1 : wt < 45 ? 2 : wt < 65 ? 3 : wt < 85 ? 4 : Math.max(1, Math.round(doseMg / 3));
+  const bandNote = ind === "strongyloidiasis"
+    ? "Stromectol strongyloidiasis bands: 15-24 kg 1, 25-35 kg 2, 36-50 kg 3, 51-65 kg 4, 66-79 kg 5, >=80 kg nearest"
+    : "Stromectol onchocerciasis bands: 15-25 kg 1, 26-44 kg 2, 45-64 kg 3, 65-84 kg 4, >=85 kg nearest";
+  return finiteOk({ ok: true, doseMg, tablets3Mg, ugPerKg, tableData: { columns: ["Ivermectin Dosing", "Value"], rows: [["Weight (kg)", wt.toFixed(1)], ["Indication", `${ind} (${String(ugPerKg)} µg/kg)`], ["Calculated dose", `${doseMg.toFixed(2)} mg`], ["3 mg tablets (label weight band)", `${String(tablets3Mg)} tab (${String(tablets3Mg * 3)} mg) — ${bandNote}`]] } });
 }
 
 export function computeIvmLoaGate(input: { loaMfPerMl?: number }): Result<{ loaMfPerMl: number; status: string; tableData: TableData }> {

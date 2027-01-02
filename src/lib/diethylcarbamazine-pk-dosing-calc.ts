@@ -34,25 +34,30 @@ export function computeDecFilariaDose(input: DecFilariaDoseInput): Result<DecFil
     "lymphatic-filariasis-12d": { mgKg: 6, days: 12, note: "6 mg/kg/day divided TID x 12 days (individual clinical LF course)" },
     "lymphatic-filariasis-1d": { mgKg: 6, days: 1, note: "6 mg/kg single oral dose (MDA / single-day regimen)" },
     "tpe-21d": { mgKg: 6, days: 21, note: "Tropical pulmonary eosinophilia: 6 mg/kg/day divided TID x 21 days" },
-    "loiasis-21d": { mgKg: 9, days: 21, note: "Loiasis (ONLY after ruling out Loa loa >8000 mf/mL): escalate Days 1-3 then 8-10 mg/kg/day TID to Day 21" },
+    "loiasis-21d": { mgKg: 9, days: 21, note: "Loiasis (ONLY after ruling out Loa loa >8000 mf/mL): titration Day 1 50 mg, Day 2 150 mg, Day 3 300 mg, then 8-10 mg/kg/day TID Days 4-21; cumulative includes the titration days" },
   };
   const cfg = spec[indication];
   if (!cfg) return { ok: false, error: "Invalid DEC indication." };
   if (!Number.isFinite(weightKg) || weightKg <= 0 || weightKg > 250) return { ok: false, error: "weightKg must be > 0 and <= 250." };
   if (!Number.isFinite(tabletStrengthMg) || tabletStrengthMg <= 0) return { ok: false, error: "tabletStrengthMg must be > 0." };
   const dailyDoseMg = cfg.mgKg * weightKg;
-  const cumulativeCourseMg = dailyDoseMg * cfg.days;
+  // Loiasis cumulative reflects the Days 1-3 escalation (50 + 150 + 300 mg)
+  // followed by the full daily dose on Days 4-21 (18 days).
+  const cumulativeCourseMg = indication === "loiasis-21d" ? 50 + 150 + 300 + dailyDoseMg * 18 : dailyDoseMg * cfg.days;
   const exactTabletsPerDay = dailyDoseMg / tabletStrengthMg;
-  const nearestHalfTabletsPerDay = Math.round(exactTabletsPerDay * 2) / 2;
+  const nearestHalfTabletsPerDay = Math.max(0.5, Math.round(exactTabletsPerDay * 2) / 2);
+  const tabletWarning = exactTabletsPerDay < 0.25
+    ? ` WARNING: exact dose is ${exactTabletsPerDay.toFixed(2)} tablets/day (< 0.25); the 0.5-tablet floor shown would overdose — verify weight/tablet strength or use an alternative formulation.`
+    : "";
   return finiteOk({
-    ok: true, indication, mgPerKgDay: cfg.mgKg, dailyDoseMg, durationDays: cfg.days, cumulativeCourseMg, exactTabletsPerDay, nearestHalfTabletsPerDay, note: cfg.note,
+    ok: true, indication, mgPerKgDay: cfg.mgKg, dailyDoseMg, durationDays: cfg.days, cumulativeCourseMg, exactTabletsPerDay, nearestHalfTabletsPerDay, note: cfg.note + tabletWarning,
     tableData: {
       columns: ["DEC Filariasis Dosing Parameter", "Value", "Notes"],
       rows: [
         ["Indication", indication, cfg.note],
         ["Daily dose (mg)", dailyDoseMg.toFixed(1), `${String(cfg.mgKg)} mg/kg/day`],
-        ["Duration (days) / Cumulative (mg)", `${String(cfg.days)} d / ${cumulativeCourseMg.toFixed(1)} mg`, "Take after meals"],
-        ["Tablets / day (exact / nearest 0.5)", `${exactTabletsPerDay.toFixed(2)} / ${nearestHalfTabletsPerDay.toFixed(1)}`, `At ${tabletStrengthMg.toFixed(0)} mg/tablet`],
+        ["Duration (days) / Cumulative (mg)", `${String(cfg.days)} d / ${cumulativeCourseMg.toFixed(1)} mg`, indication === "loiasis-21d" ? "Includes Days 1-3 titration (50 + 150 + 300 mg) then full dose Days 4-21; take after meals" : "Take after meals"],
+        ["Tablets / day (exact / nearest 0.5, floor 0.5)", `${exactTabletsPerDay.toFixed(2)} / ${nearestHalfTabletsPerDay.toFixed(1)}`, `At ${tabletStrengthMg.toFixed(0)} mg/tablet${tabletWarning}`],
       ],
     },
   });
