@@ -8402,6 +8402,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Suramin stage-1 HAT test-dose & weekly dosing schedule, urinalysis proteinuria/cast renal gate, and onchocerciasis/optic-adrenal gate.",
     keywords: ["suramin", "hat", "trypanosomiasis", "rhodesiense", "proteinuria", "mazzotti", "onchocerciasis", "adrenal", "pk"],
   },
+  {
+    id: "kelley-true-score",
+    title: "Kelley Regressed True Score & SEE",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Kelley (1927) regressed true score, SEM, SEE, and normal confidence interval around true score.",
+    keywords: ["kelley", "true-score", "regressed", "see", "sem", "psychometrics", "reliability", "ci"],
+  },
+  {
+    id: "lord-binomial-sem",
+    title: "Lord Conditional Binomial SEM",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Lord (1955) conditional binomial score-level SEM and clamped precision band for dichotomous tests.",
+    keywords: ["lord", "binomial", "sem", "conditional", "dichotomous", "psychometrics", "precision"],
+  },
+  {
+    id: "tag-seq-offtarget-qc",
+    title: "TAG-seq Off-Target Assay QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "TAG-seq dsODN/RNP nucleofection planner, off-target tag specificity index QC, and strand/orientation balance QC.",
+    keywords: ["tag-seq", "dsodn", "rnp", "off-target", "crispr", "strand-bias", "specificity", "qc"],
+  },
+  {
+    id: "tinidazole-pk-dosing",
+    title: "Tinidazole Nitroimidazole PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Tinidazole indication-specific dosing, 72h ethanol disulfiram-window & CYP3A4 gate, and hemodialysis/hepatic gate.",
+    keywords: ["tinidazole", "nitroimidazole", "giardiasis", "amebiasis", "disulfiram", "hemodialysis", "pk", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(

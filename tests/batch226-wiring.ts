@@ -37,17 +37,17 @@ const WHOLE_OUTPUTS: [string, number, string][] = [
   ["exercise-session-total-duration-check", 1, "sessionCount"]
 ];
 
-assert.equal(WORKBENCH_TOOLS.length, 1044);
-assert.equal(1040 + 4, WORKBENCH_TOOLS.length);
+assert.equal(WORKBENCH_TOOLS.length, 1048);
+assert.equal(1044 + 4, WORKBENCH_TOOLS.length);
 const ids = WORKBENCH_TOOLS.map((t) => t.id);
-assert.equal(new Set(ids).size, 1044);
+assert.equal(new Set(ids).size, 1048);
 const hub = readFileSync("src/components/lab-workbench-dialog.tsx", "utf8");
 const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
 const dialogMounts = [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]);
 const calc = readFileSync("src/lib/workbench-calculator.ts", "utf8");
 const mcpCases = [...calc.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
-assert.equal(mcpCases.length, 1044, "MCP adapter cases");
-assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 1044, "MCP examples");
+assert.equal(mcpCases.length, 1048, "MCP adapter cases");
+assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 1048, "MCP examples");
 const panelIds = WORKBENCH_TOOLS.filter((t) => t.kind === "panel").map((t) => t.id);
 const dialogIds = WORKBENCH_TOOLS.filter((t) => t.kind === "dialog").map((t) => t.id);
 assert.deepEqual([...panelCases].sort(), [...panelIds].sort(), "hub panels set-equal registry panels");
