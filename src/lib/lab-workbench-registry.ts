@@ -8562,6 +8562,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Eflornithine NECT vs monotherapy stage-2 HAT dosing, CrCl renal dose-scaling gate, and myelosuppression/seizure safety gate.",
     keywords: ["eflornithine", "dfmo", "nect", "hat", "trypanosomiasis", "renal", "myelosuppression", "pk"],
   },
+  {
+    id: "tschuprow-t-contingency",
+    title: "Tschuprow's T & Sakoda C* Contingency",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Tschuprow's T, Cramer's V, Pearson's C, and Sakoda's adjusted C* for rectangular R x C contingency tables.",
+    keywords: ["tschuprow", "sakoda", "contingency", "chi-square", "cramer", "association", "rectangular"],
+  },
+  {
+    id: "orwin-failsafe-n",
+    title: "Orwin Effect-Size Fail-Safe N",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Orwin (1983) fail-safe N estimating missing studies needed to reduce an observed meta-analytic effect size to a trivial criterion.",
+    keywords: ["orwin", "failsafe", "file-drawer", "meta-analysis", "publication-bias", "effect-size"],
+  },
+  {
+    id: "end-seq-dsb-qc",
+    title: "END-seq Agarose-Plug DSB Resection QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "END-seq agarose-plug DSB blunting mix planner, resection-length enrichment QC, and two-ended strand-symmetry QC.",
+    keywords: ["end-seq", "dsb", "resection", "agarose-plug", "blunting", "chromatin", "strand-symmetry", "qc"],
+  },
+  {
+    id: "fexinidazole-pk-dosing",
+    title: "Fexinidazole Oral HAT PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Fexinidazole 10-day weight-tiered oral HAT dosing, solid-meal/emesis bioavailability gate, and QTcF/CSF-WBC/hepatic gate.",
+    keywords: ["fexinidazole", "hat", "trypanosomiasis", "qtcf", "csf", "oral", "meal", "pk", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(

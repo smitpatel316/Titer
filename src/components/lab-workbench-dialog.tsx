@@ -938,6 +938,10 @@ import { ZouCorrDiffCiPanel } from "./zou-corr-diff-ci-panel";
 import { BrennanPhiDependabilityPanel } from "./brennan-phi-dependability-panel";
 import { RhampseqEditQcDialog } from "./rhampseq-edit-qc-dialog";
 import { EflornithinePkDosingDialog } from "./eflornithine-pk-dosing-dialog";
+import { TschuprowTContingencyPanel } from "./tschuprow-t-contingency-panel";
+import { OrwinFailsafeNPanel } from "./orwin-failsafe-n-panel";
+import { EndSeqDsbQcDialog } from "./end-seq-dsb-qc-dialog";
+import { FexinidazolePkDosingDialog } from "./fexinidazole-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1906,6 +1910,10 @@ export function LabWorkbenchDialog({
         return <ZouCorrDiffCiPanel onCreateTable={createTable("Zou Correlation-Diff CI")} />;
       case "brennan-phi-dependability":
         return <BrennanPhiDependabilityPanel onCreateTable={createTable("Brennan Phi Dependability")} />;
+      case "tschuprow-t-contingency":
+        return <TschuprowTContingencyPanel onCreateTable={createTable("Tschuprow T Contingency")} />;
+      case "orwin-failsafe-n":
+        return <OrwinFailsafeNPanel onCreateTable={createTable("Orwin Fail-Safe N")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -5116,6 +5124,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "eflornithine-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Eflornithine PK")}
+      />
+      <EndSeqDsbQcDialog
+        open={openDialogId === "end-seq-dsb-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("END-seq QC")}
+      />
+      <FexinidazolePkDosingDialog
+        open={openDialogId === "fexinidazole-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Fexinidazole PK")}
       />
     </>
   );

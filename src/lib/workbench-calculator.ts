@@ -1099,6 +1099,10 @@ import { computeZouCorrDiffCi } from "../stats/column/zou-corr-diff-ci";
 import { computeBrennanPhiDependability } from "../stats/column/brennan-phi-dependability";
 import { computeRhampEditQc, computeRhampPcrMix, computeRhampUniformityQc } from "./rhampseq-edit-qc-calc";
 import { computeEflHatDose, computeEflHemeNeuroGate, computeEflRenalGate } from "./eflornithine-pk-dosing-calc";
+import { computeTschuprowT } from "../stats/column/tschuprow-t-contingency";
+import { computeOrwinFailsafeN } from "../stats/column/orwin-failsafe-n";
+import { computeEndPlugMix, computeEndResectionQc, computeEndStrandQc } from "./end-seq-dsb-qc-calc";
+import { computeFexMealVomitGate, computeFexQtcCsfGate, computeFexTierDose } from "./fexinidazole-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3277,6 +3281,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "brennan-phi-dependability": { varPerson: 2.4, varItem: 0.8, varResidual: 3.6, dStudyItems: 10, cutOffset: 0.5 },
   "rhampseq-edit-qc": { mode: "rhamp-pcr-mix", sampleCount: 24, pcr1VolUl: 20, gdnaNgPerSample: 20, overagePct: 10 },
   "eflornithine-pk-dosing": { mode: "efl-hat-dose", regimen: "nect", weightKg: 60, vialGrams: 20 },
+  "tschuprow-t-contingency": { counts: [[30, 12, 8], [10, 28, 22]] },
+  "orwin-failsafe-n": { studyCount: 18, observedMeanEffect: 0.55, criterionEffect: 0.20, missingStudyEffect: 0 },
+  "end-seq-dsb-qc": { mode: "end-plug-mix", plugCount: 6, cellsPerPlugMillions: 10, plugVolUl: 100, bluntingRxnUl: 150, overagePct: 10 },
+  "fexinidazole-pk-dosing": { mode: "fex-tier-dose", weightKg: 55, ageYears: 24 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -7186,6 +7194,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "efl-renal-gate") return computeEflRenalGate(input as never);
         if (mode === "efl-heme-neuro-gate") return computeEflHemeNeuroGate(input as never);
         return computeEflHatDose(input as never);
+      }
+      case "tschuprow-t-contingency": return computeTschuprowT(input as never);
+      case "orwin-failsafe-n": return computeOrwinFailsafeN(input as never);
+      case "end-seq-dsb-qc": {
+        const mode = modeOf(input, ["end-plug-mix", "end-resection-qc", "end-strand-qc"], "end-plug-mix");
+        if (mode === "end-resection-qc") return computeEndResectionQc(input as never);
+        if (mode === "end-strand-qc") return computeEndStrandQc(input as never);
+        return computeEndPlugMix(input as never);
+      }
+      case "fexinidazole-pk-dosing": {
+        const mode = modeOf(input, ["fex-tier-dose", "fex-meal-gate", "fex-qtc-csf-gate"], "fex-tier-dose");
+        if (mode === "fex-meal-gate") return computeFexMealVomitGate(input as never);
+        if (mode === "fex-qtc-csf-gate") return computeFexQtcCsfGate(input as never);
+        return computeFexTierDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
