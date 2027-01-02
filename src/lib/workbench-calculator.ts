@@ -1123,6 +1123,10 @@ import { computeMinkowskiLp } from "../stats/column/minkowski-lp-dist";
 import { computeCohenF2LocalReg } from "../stats/column/cohen-f2-local-reg";
 import { computeHiChipArtifactQc, computeHiChipEnrichQc, computeHiChipMix } from "./hi-chip-loop-qc-calc";
 import { computeMel10dDose, computeMelEncephGate, computeMelSteroidPlan } from "./melarsoprol-pk-dosing-calc";
+import { computeTuckerCongruence } from "../stats/column/tucker-congruence-phi";
+import { computeFowlkesMallows } from "../stats/column/fowlkes-mallows-index";
+import { computeChiaPetAnchorQc, computeChiaPetMix, computeChiaPetPetQc } from "./chia-pet-loop-qc-calc";
+import { computeMaOrganGate, computeMaQtcGate, computeMaSbvDose } from "./meglumine-antimoniate-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3325,6 +3329,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "cohen-f2-local-reg": { r2Reduced: 0.22, r2Full: 0.36, basePredictors: 3, addedPredictors: 2, totalN: 120 },
   "hi-chip-loop-qc": { mode: "hc-ligation-mix", sampleCount: 4, cellsPerRxnMillions: 5, mboiUnitsPerRxn: 375, antibodyUgPerRxn: 7.5, overagePct: 10 },
   "melarsoprol-pk-dosing": { mode: "mel-10d-dose", weightKg: 65 },
+  "tucker-congruence-phi": { x: [0.82, 0.75, 0.68, 0.15, -0.1, 0.61], y: [0.79, 0.72, 0.7, 0.12, -0.08, 0.65] },
+  "fowlkes-mallows-index": { counts: [[42, 3, 1], [2, 38, 4], [1, 5, 44]] },
+  "chia-pet-loop-qc": { mode: "cp-ligation-mix", sampleCount: 2, cellsPerRxnMillions: 20, bridgeLinkerPmolPerRxn: 200, antibodyUgPerRxn: 20, overagePct: 10 },
+  "meglumine-antimoniate-pk": { mode: "ma-sbv-dose", indication: "visceral-28d", weightKg: 65, applyWho850MgCap: "no" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -7321,6 +7329,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "mel-steroid-plan") return computeMelSteroidPlan(input as never);
         if (mode === "mel-enceph-gate") return computeMelEncephGate(input as never);
         return computeMel10dDose(input as never);
+      }
+      case "tucker-congruence-phi": return computeTuckerCongruence(input as never);
+      case "fowlkes-mallows-index": return computeFowlkesMallows(input as never);
+      case "chia-pet-loop-qc": {
+        const mode = modeOf(input, ["cp-ligation-mix", "cp-pet-qc", "cp-anchor-qc"], "cp-ligation-mix");
+        if (mode === "cp-pet-qc") return computeChiaPetPetQc(input as never);
+        if (mode === "cp-anchor-qc") return computeChiaPetAnchorQc(input as never);
+        return computeChiaPetMix(input as never);
+      }
+      case "meglumine-antimoniate-pk": {
+        const mode = modeOf(input, ["ma-sbv-dose", "ma-qtc-gate", "ma-organ-gate"], "ma-sbv-dose");
+        if (mode === "ma-qtc-gate") return computeMaQtcGate(input as never);
+        if (mode === "ma-organ-gate") return computeMaOrganGate(input as never);
+        return computeMaSbvDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
