@@ -1123,6 +1123,42 @@ import { computeFreemanTheta } from "../stats/column/freeman-theta-ordinal";
 import { computeRosenthalBesd } from "../stats/column/rosenthal-besd-effect";
 import { computeT7e1DigestMix, computeT7e1IndelCalc, computeT7e1WtQc } from "./t7e1-mismatch-qc-calc";
 import { computeDecFilariaDose, computeDecLoaloaGate, computeDecOnchoUrineGate } from "./diethylcarbamazine-pk-dosing-calc";
+import { computeCohenWChiEffect } from "../stats/column/cohen-w-chi-effect";
+import { computeHerfindahlHhi } from "../stats/column/herfindahl-hhi-conc";
+import { computeCutTagFripQc, computeCutTagMix, computeCutTagSpikeQc } from "./cut-tag-chromatin-qc-calc";
+import { computeNicCestodeDose, computeNicCounselGate, computeNicCysticercosisGate } from "./niclosamide-pk-dosing-calc";
+import { computeTheilU } from "../stats/column/theil-u-uncertainty";
+import { computeCohenFAnova } from "../stats/column/cohen-f-anova-effect";
+import { computeCutRunDigestMix, computeCutRunFragQc, computeCutRunSpikeQc } from "./cut-run-chromatin-qc-calc";
+import { computeAlFoodVomitGate, computeAlQtcDdiGate, computeAlWeightBand } from "./artemether-lumefantrine-pk-dosing-calc";
+import { computeGoodmanKruskalTau } from "../stats/column/goodman-kruskal-tau-nom";
+import { computeRosenbergFailsafeN } from "../stats/column/rosemberg-failsafe-n";
+import { computeMicroCContactQc, computeMicroCDinucQc, computeMicroCMix } from "./micro-c-chromatin-qc-calc";
+import { computeSsgEcgGate, computeSsgPancreasGate, computeSsgSbvDose } from "./stibogluconate-pk-dosing-calc";
+import { computeMinkowskiLp } from "../stats/column/minkowski-lp-dist";
+import { computeCohenF2LocalReg } from "../stats/column/cohen-f2-local-reg";
+import { computeHiChipArtifactQc, computeHiChipEnrichQc, computeHiChipMix } from "./hi-chip-loop-qc-calc";
+import { computeMel10dDose, computeMelEncephGate, computeMelSteroidPlan } from "./melarsoprol-pk-dosing-calc";
+import { computeTuckerCongruence } from "../stats/column/tucker-congruence-phi";
+import { computeFowlkesMallows } from "../stats/column/fowlkes-mallows-index";
+import { computeChiaPetAnchorQc, computeChiaPetMix, computeChiaPetPetQc } from "./chia-pet-loop-qc-calc";
+import { computeMaOrganGate, computeMaQtcGate, computeMaSbvDose } from "./meglumine-antimoniate-pk-calc";
+import { computeCalinskiHarabasz } from "../stats/column/calinski-harabasz-idx";
+import { computeVMeasure } from "../stats/column/v-measure-cluster";
+import { computePlacCisQc, computePlacDupQc, computePlacMix } from "./plac-seq-loop-qc-calc";
+import { computeCqMalariaDose, computeCqProphylaxis, computeCqSafetyGate } from "./chloroquine-pk-dosing-calc";
+import { computeDaviesBouldin } from "../stats/column/davies-bouldin-index";
+import { computeFBetaScore } from "../stats/column/f-beta-precision-recall";
+import { computeCaptureCDupQc, computeCaptureCOligoMix, computeCaptureCOnTarget } from "./capture-c-target-qc-calc";
+import { computeTqG6pdGate, computeTqProphylaxis, computeTqRadicalCure } from "./tafenoquine-pk-dosing-calc";
+import { computeSilhouetteCluster } from "../stats/column/silhouette-cluster-score";
+import { computeCopheneticCorr } from "../stats/column/cophenetic-corr-tree";
+import { computeThreeCBacNorm, computeThreeCDigestQc, computeThreeCLoopFold } from "./three-c-qpcr-loop-qc-calc";
+import { computeQnIvSevere, computeQnOralUncomp, computeQnSafetyGate } from "./quinine-pk-dosing-calc";
+import { computeDunnCluster } from "../stats/column/dunn-cluster-index";
+import { computeClarkEvans } from "../stats/column/clark-evans-nn-index";
+import { computeGamLdQc, computeGamNpPlan, computeGamWindowQc } from "./gam-3d-cryosection-qc-calc";
+import { computeAqSafetyGate, computeAqSupply, computeAqWhoBand } from "./amodiaquine-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3325,6 +3361,42 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "rosenthal-besd-effect": { inputType: "pearson-r", value: 0.32 },
   "t7e1-mismatch-qc": { mode: "t7e1-indel-calc", uncutBandIntensity: 6400, cutBand1Intensity: 2200, cutBand2Intensity: 1400 },
   "diethylcarbamazine-pk-dosing": { mode: "dec-filaria-dose", indication: "lymphatic-filariasis-12d", weightKg: 65, tabletStrengthMg: 50 },
+  "cohen-w-chi-effect": { p0: [0.25, 0.25, 0.25, 0.25], p1: [0.40, 0.25, 0.20, 0.15], sampleSizeN: 120 },
+  "herfindahl-hhi-conc": { values: [420, 280, 150, 90, 60] },
+  "cut-tag-chromatin-qc": { mode: "ct-mix", sampleCount: 12, cellsPerRxn: 100000, conABeadsUlPerRxn: 10, paTn5MixUlPerRxn: 100, overagePct: 10 },
+  "niclosamide-pk-dosing": { mode: "nic-cestode-dose", species: "taenia-saginata", weightKg: 65, patientGroup: "adult" },
+  "theil-u-uncertainty": { counts: [[40, 8, 2], [5, 32, 13], [1, 6, 38]] },
+  "cohen-f-anova-effect": { mode: "from-eta2", partialEtaSq: 0.14, totalN: 80 },
+  "cut-run-chromatin-qc": { mode: "cr-digest-mix", sampleCount: 10, cellsPerRxn: 250000, pagMnaseUlPerRxn: 2.5, cacl2VolUlPerRxn: 2, overagePct: 10 },
+  "artemether-lumefantrine-pk-dosing": { mode: "al-weight-band", weightKg: 65 },
+  "goodman-kruskal-tau-nom": { counts: [[35, 10, 5], [8, 30, 12], [2, 10, 38]] },
+  "rosemberg-failsafe-n": { studies: [{ effect: 0.45, variance: 0.04 }, { effect: 0.32, variance: 0.05 }, { effect: 0.58, variance: 0.06 }], alpha: "0.05" },
+  "micro-c-chromatin-qc": { mode: "mc-crosslink-mix", sampleCount: 4, cellsPerSampleMillions: 5, dsgFinalMm: 3, rxnVolMl: 1, overagePct: 10 },
+  "stibogluconate-pk-dosing": { mode: "ssg-sbv-dose", indication: "visceral-28d", weightKg: 65, applyWho850MgCap: "no" },
+  "minkowski-lp-dist": { x: [1, 2.5, 8, 0], y: [4, 6.5, 3, 2], p: 3 },
+  "cohen-f2-local-reg": { r2Reduced: 0.22, r2Full: 0.36, basePredictors: 3, addedPredictors: 2, totalN: 120 },
+  "hi-chip-loop-qc": { mode: "hc-ligation-mix", sampleCount: 4, cellsPerRxnMillions: 5, mboiUnitsPerRxn: 375, antibodyUgPerRxn: 7.5, overagePct: 10 },
+  "melarsoprol-pk-dosing": { mode: "mel-10d-dose", weightKg: 65 },
+  "tucker-congruence-phi": { x: [0.82, 0.75, 0.68, 0.15, -0.1, 0.61], y: [0.79, 0.72, 0.7, 0.12, -0.08, 0.65] },
+  "fowlkes-mallows-index": { counts: [[42, 3, 1], [2, 38, 4], [1, 5, 44]] },
+  "chia-pet-loop-qc": { mode: "cp-ligation-mix", sampleCount: 2, cellsPerRxnMillions: 20, bridgeLinkerPmolPerRxn: 200, antibodyUgPerRxn: 20, overagePct: 10 },
+  "meglumine-antimoniate-pk": { mode: "ma-sbv-dose", indication: "visceral-28d", weightKg: 65, applyWho850MgCap: "no" },
+  "calinski-harabasz-idx": { groups: [[1.2, 1.5, 1.1, 1.4, 1.3], [5.1, 5.4, 4.9, 5.2, 5.0], [9.3, 8.9, 9.5, 9.1, 9.2]] },
+  "v-measure-cluster": { counts: [[40, 2, 0], [1, 35, 3], [0, 2, 42]], beta: 1 },
+  "plac-seq-loop-qc": { mode: "ps-ligation-mix", sampleCount: 4, cellsPerRxnMillions: 2, mboiUnitsPerRxn: 100, antibodyUgPerRxn: 5, overagePct: 10 },
+  "chloroquine-pk-dosing": { mode: "cq-malaria-dose", weightKg: 65, applyAdultCaps: "yes" },
+  "davies-bouldin-index": { groups: [[1.0, 1.3, 1.1, 1.4, 1.2], [5.1, 5.4, 4.9, 5.2, 5.0], [9.2, 8.9, 9.4, 9.1, 9.0]], scatterMode: "mad" },
+  "f-beta-precision-recall": { tp: 84, fp: 12, fn: 16, tn: 188, beta: 2 },
+  "capture-c-target-qc": { mode: "cc-oligo-mix", viewpointCount: 40, probesPerViewpoint: 2, libraryCount: 6, libUgPerHyb: 2, overagePct: 10 },
+  "tafenoquine-pk-dosing": { mode: "tq-radical-cure", weightKg: 65, ageYears: 30 },
+  "silhouette-cluster-score": { groups: [[1.0, 1.2, 1.4, 1.1], [5.0, 5.3, 5.1, 5.2], [9.2, 9.0, 9.4, 9.1]] },
+  "cophenetic-corr-tree": { originalDistances: [0.12, 0.45, 0.82, 0.36, 0.78, 0.65], copheneticDistances: [0.14, 0.48, 0.79, 0.4, 0.79, 0.62] },
+  "three-c-qpcr-loop-qc": { mode: "3c-digest-qc", ctCutSiteDigested: 27.5, ctCutSiteUndigested: 24.0, ctControlDigested: 23.2, ctControlUndigested: 23.0 },
+  "quinine-pk-dosing": { mode: "qn-iv-severe", weightKg: 65, priorQuinineOrMefloquine24h: "no", after48hWithRenalOrSevereDysfunction: "no" },
+  "dunn-cluster-index": { groups: [[1.0, 1.3, 1.1, 1.4], [5.1, 5.5, 5.2, 5.3], [9.2, 8.9, 9.4, 9.1]], linkageMode: "single" },
+  "clark-evans-nn-index": { meanObservedDist: 4.2, pointCount: 64, studyArea: 10000, perimeter: 400 },
+  "gam-3d-cryosection-qc": { mode: "gam-np-plan", npCount: 480, sliceThicknessNm: 220, nuclearDiameterUm: 9, readsPerNpThousands: 500 },
+  "amodiaquine-pk-dosing": { mode: "aq-who-band", weightKg: 60 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -7342,6 +7414,135 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "dec-loaloa-gate") return computeDecLoaloaGate(input as never);
         if (mode === "dec-oncho-urine-gate") return computeDecOnchoUrineGate(input as never);
         return computeDecFilariaDose(input as never);
+      }
+      case "cohen-w-chi-effect": return computeCohenWChiEffect(input as never);
+      case "herfindahl-hhi-conc": return computeHerfindahlHhi(input as never);
+      case "cut-tag-chromatin-qc": {
+        const mode = modeOf(input, ["ct-mix", "ct-frip-qc", "ct-spike-qc"], "ct-mix");
+        if (mode === "ct-frip-qc") return computeCutTagFripQc(input as never);
+        if (mode === "ct-spike-qc") return computeCutTagSpikeQc(input as never);
+        return computeCutTagMix(input as never);
+      }
+      case "niclosamide-pk-dosing": {
+        const mode = modeOf(input, ["nic-cestode-dose", "nic-cyst-gate", "nic-counsel-gate"], "nic-cestode-dose");
+        if (mode === "nic-cyst-gate") return computeNicCysticercosisGate(input as never);
+        if (mode === "nic-counsel-gate") return computeNicCounselGate(input as never);
+        return computeNicCestodeDose(input as never);
+      }
+      case "theil-u-uncertainty": return computeTheilU(input as never);
+      case "cohen-f-anova-effect": {
+        const mode = modeOf(input, ["from-eta2", "from-f-stat"], "from-eta2");
+        return computeCohenFAnova({ ...(input as never as Record<string, unknown>), mode } as never);
+      }
+      case "cut-run-chromatin-qc": {
+        const mode = modeOf(input, ["cr-digest-mix", "cr-frag-qc", "cr-spike-qc"], "cr-digest-mix");
+        if (mode === "cr-frag-qc") return computeCutRunFragQc(input as never);
+        if (mode === "cr-spike-qc") return computeCutRunSpikeQc(input as never);
+        return computeCutRunDigestMix(input as never);
+      }
+      case "artemether-lumefantrine-pk-dosing": {
+        const mode = modeOf(input, ["al-weight-band", "al-food-gate", "al-qtc-ddi-gate"], "al-weight-band");
+        if (mode === "al-food-gate") return computeAlFoodVomitGate(input as never);
+        if (mode === "al-qtc-ddi-gate") return computeAlQtcDdiGate(input as never);
+        return computeAlWeightBand(input as never);
+      }
+      case "goodman-kruskal-tau-nom": return computeGoodmanKruskalTau(input as never);
+      case "rosemberg-failsafe-n": return computeRosenbergFailsafeN(input as never);
+      case "micro-c-chromatin-qc": {
+        const mode = modeOf(input, ["mc-crosslink-mix", "mc-contact-qc", "mc-dinuc-qc"], "mc-crosslink-mix");
+        if (mode === "mc-contact-qc") return computeMicroCContactQc(input as never);
+        if (mode === "mc-dinuc-qc") return computeMicroCDinucQc(input as never);
+        return computeMicroCMix(input as never);
+      }
+      case "stibogluconate-pk-dosing": {
+        const mode = modeOf(input, ["ssg-sbv-dose", "ssg-ecg-gate", "ssg-pancreas-gate"], "ssg-sbv-dose");
+        if (mode === "ssg-ecg-gate") return computeSsgEcgGate(input as never);
+        if (mode === "ssg-pancreas-gate") return computeSsgPancreasGate(input as never);
+        return computeSsgSbvDose(input as never);
+      }
+      case "minkowski-lp-dist": return computeMinkowskiLp(input as never);
+      case "cohen-f2-local-reg": return computeCohenF2LocalReg(input as never);
+      case "hi-chip-loop-qc": {
+        const mode = modeOf(input, ["hc-ligation-mix", "hc-enrich-qc", "hc-artifact-qc"], "hc-ligation-mix");
+        if (mode === "hc-enrich-qc") return computeHiChipEnrichQc(input as never);
+        if (mode === "hc-artifact-qc") return computeHiChipArtifactQc(input as never);
+        return computeHiChipMix(input as never);
+      }
+      case "melarsoprol-pk-dosing": {
+        const mode = modeOf(input, ["mel-10d-dose", "mel-steroid-plan", "mel-enceph-gate"], "mel-10d-dose");
+        if (mode === "mel-steroid-plan") return computeMelSteroidPlan(input as never);
+        if (mode === "mel-enceph-gate") return computeMelEncephGate(input as never);
+        return computeMel10dDose(input as never);
+      }
+      case "tucker-congruence-phi": return computeTuckerCongruence(input as never);
+      case "fowlkes-mallows-index": return computeFowlkesMallows(input as never);
+      case "chia-pet-loop-qc": {
+        const mode = modeOf(input, ["cp-ligation-mix", "cp-pet-qc", "cp-anchor-qc"], "cp-ligation-mix");
+        if (mode === "cp-pet-qc") return computeChiaPetPetQc(input as never);
+        if (mode === "cp-anchor-qc") return computeChiaPetAnchorQc(input as never);
+        return computeChiaPetMix(input as never);
+      }
+      case "meglumine-antimoniate-pk": {
+        const mode = modeOf(input, ["ma-sbv-dose", "ma-qtc-gate", "ma-organ-gate"], "ma-sbv-dose");
+        if (mode === "ma-qtc-gate") return computeMaQtcGate(input as never);
+        if (mode === "ma-organ-gate") return computeMaOrganGate(input as never);
+        return computeMaSbvDose(input as never);
+      }
+      case "calinski-harabasz-idx": return computeCalinskiHarabasz(input as never);
+      case "v-measure-cluster": return computeVMeasure(input as never);
+      case "plac-seq-loop-qc": {
+        const mode = modeOf(input, ["ps-ligation-mix", "ps-cis-qc", "ps-dup-qc"], "ps-ligation-mix");
+        if (mode === "ps-cis-qc") return computePlacCisQc(input as never);
+        if (mode === "ps-dup-qc") return computePlacDupQc(input as never);
+        return computePlacMix(input as never);
+      }
+      case "chloroquine-pk-dosing": {
+        const mode = modeOf(input, ["cq-malaria-dose", "cq-prophylaxis", "cq-safety-gate"], "cq-malaria-dose");
+        if (mode === "cq-prophylaxis") return computeCqProphylaxis(input as never);
+        if (mode === "cq-safety-gate") return computeCqSafetyGate(input as never);
+        return computeCqMalariaDose(input as never);
+      }
+      case "davies-bouldin-index": return computeDaviesBouldin(input as never);
+      case "f-beta-precision-recall": return computeFBetaScore(input as never);
+      case "capture-c-target-qc": {
+        const mode = modeOf(input, ["cc-oligo-mix", "cc-ontarget-qc", "cc-dup-qc"], "cc-oligo-mix");
+        if (mode === "cc-ontarget-qc") return computeCaptureCOnTarget(input as never);
+        if (mode === "cc-dup-qc") return computeCaptureCDupQc(input as never);
+        return computeCaptureCOligoMix(input as never);
+      }
+      case "tafenoquine-pk-dosing": {
+        const mode = modeOf(input, ["tq-radical-cure", "tq-prophylaxis", "tq-g6pd-gate"], "tq-radical-cure");
+        if (mode === "tq-prophylaxis") return computeTqProphylaxis(input as never);
+        if (mode === "tq-g6pd-gate") return computeTqG6pdGate(input as never);
+        return computeTqRadicalCure(input as never);
+      }
+      case "silhouette-cluster-score": return computeSilhouetteCluster(input as never);
+      case "cophenetic-corr-tree": return computeCopheneticCorr(input as never);
+      case "three-c-qpcr-loop-qc": {
+        const mode = modeOf(input, ["3c-digest-qc", "3c-bac-norm", "3c-loop-fold"], "3c-digest-qc");
+        if (mode === "3c-bac-norm") return computeThreeCBacNorm(input as never);
+        if (mode === "3c-loop-fold") return computeThreeCLoopFold(input as never);
+        return computeThreeCDigestQc(input as never);
+      }
+      case "quinine-pk-dosing": {
+        const mode = modeOf(input, ["qn-iv-severe", "qn-oral-uncomp", "qn-safety-gate"], "qn-iv-severe");
+        if (mode === "qn-oral-uncomp") return computeQnOralUncomp(input as never);
+        if (mode === "qn-safety-gate") return computeQnSafetyGate(input as never);
+        return computeQnIvSevere(input as never);
+      }
+      case "dunn-cluster-index": return computeDunnCluster(input as never);
+      case "clark-evans-nn-index": return computeClarkEvans(input as never);
+      case "gam-3d-cryosection-qc": {
+        const mode = modeOf(input, ["gam-np-plan", "gam-window-qc", "gam-ld-qc"], "gam-np-plan");
+        if (mode === "gam-window-qc") return computeGamWindowQc(input as never);
+        if (mode === "gam-ld-qc") return computeGamLdQc(input as never);
+        return computeGamNpPlan(input as never);
+      }
+      case "amodiaquine-pk-dosing": {
+        const mode = modeOf(input, ["aq-who-band", "aq-tablet-supply", "aq-safety-gate"], "aq-who-band");
+        if (mode === "aq-tablet-supply") return computeAqSupply(input as never);
+        if (mode === "aq-safety-gate") return computeAqSafetyGate(input as never);
+        return computeAqWhoBand(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

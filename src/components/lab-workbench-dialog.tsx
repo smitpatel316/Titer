@@ -962,6 +962,42 @@ import { FreemanThetaOrdinalPanel } from "./freeman-theta-ordinal-panel";
 import { RosenthalBesdEffectPanel } from "./rosenthal-besd-effect-panel";
 import { T7e1MismatchQcDialog } from "./t7e1-mismatch-qc-dialog";
 import { DiethylcarbamazinePkDosingDialog } from "./diethylcarbamazine-pk-dosing-dialog";
+import { CohenWChiEffectPanel } from "./cohen-w-chi-effect-panel";
+import { HerfindahlHhiConcPanel } from "./herfindahl-hhi-conc-panel";
+import { CutTagChromatinQcDialog } from "./cut-tag-chromatin-qc-dialog";
+import { NiclosamidePkDosingDialog } from "./niclosamide-pk-dosing-dialog";
+import { TheilUUncertaintyPanel } from "./theil-u-uncertainty-panel";
+import { CohenFAnovaEffectPanel } from "./cohen-f-anova-effect-panel";
+import { CutRunChromatinQcDialog } from "./cut-run-chromatin-qc-dialog";
+import { ArtemetherLumefantrinePkDosingDialog } from "./artemether-lumefantrine-pk-dosing-dialog";
+import { GoodmanKruskalTauNomPanel } from "./goodman-kruskal-tau-nom-panel";
+import { RosembergFailsafeNPanel } from "./rosemberg-failsafe-n-panel";
+import { MicroCChromatinQcDialog } from "./micro-c-chromatin-qc-dialog";
+import { StibogluconatePkDosingDialog } from "./stibogluconate-pk-dosing-dialog";
+import { MinkowskiLpDistPanel } from "./minkowski-lp-dist-panel";
+import { CohenF2LocalRegPanel } from "./cohen-f2-local-reg-panel";
+import { HiChipLoopQcDialog } from "./hi-chip-loop-qc-dialog";
+import { MelarsoprolPkDosingDialog } from "./melarsoprol-pk-dosing-dialog";
+import { TuckerCongruencePhiPanel } from "./tucker-congruence-phi-panel";
+import { FowlkesMallowsIndexPanel } from "./fowlkes-mallows-index-panel";
+import { ChiaPetLoopQcDialog } from "./chia-pet-loop-qc-dialog";
+import { MeglumineAntimoniatePkDialog } from "./meglumine-antimoniate-pk-dialog";
+import { CalinskiHarabaszIdxPanel } from "./calinski-harabasz-idx-panel";
+import { VMeasureClusterPanel } from "./v-measure-cluster-panel";
+import { PlacSeqLoopQcDialog } from "./plac-seq-loop-qc-dialog";
+import { ChloroquinePkDosingDialog } from "./chloroquine-pk-dosing-dialog";
+import { DaviesBouldinIndexPanel } from "./davies-bouldin-index-panel";
+import { FBetaPrecisionRecallPanel } from "./f-beta-precision-recall-panel";
+import { CaptureCTargetQcDialog } from "./capture-c-target-qc-dialog";
+import { TafenoquinePkDosingDialog } from "./tafenoquine-pk-dosing-dialog";
+import { SilhouetteClusterScorePanel } from "./silhouette-cluster-score-panel";
+import { CopheneticCorrTreePanel } from "./cophenetic-corr-tree-panel";
+import { ThreeCQpcrLoopQcDialog } from "./three-c-qpcr-loop-qc-dialog";
+import { QuininePkDosingDialog } from "./quinine-pk-dosing-dialog";
+import { DunnClusterIndexPanel } from "./dunn-cluster-index-panel";
+import { ClarkEvansNnIndexPanel } from "./clark-evans-nn-index-panel";
+import { Gam3dCryosectionQcDialog } from "./gam-3d-cryosection-qc-dialog";
+import { AmodiaquinePkDosingDialog } from "./amodiaquine-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1938,6 +1974,42 @@ export function LabWorkbenchDialog({
         return <FreemanThetaOrdinalPanel onCreateTable={createTable("Freeman theta")} />;
       case "rosenthal-besd-effect":
         return <RosenthalBesdEffectPanel onCreateTable={createTable("Rosenthal BESD")} />;
+      case "cohen-w-chi-effect":
+        return <CohenWChiEffectPanel onCreateTable={createTable("Cohen w Effect Size")} />;
+      case "herfindahl-hhi-conc":
+        return <HerfindahlHhiConcPanel onCreateTable={createTable("Herfindahl HHI")} />;
+      case "theil-u-uncertainty":
+        return <TheilUUncertaintyPanel onCreateTable={createTable("Theil U Uncertainty")} />;
+      case "cohen-f-anova-effect":
+        return <CohenFAnovaEffectPanel onCreateTable={createTable("Cohen f Effect Size")} />;
+      case "goodman-kruskal-tau-nom":
+        return <GoodmanKruskalTauNomPanel onCreateTable={createTable("Goodman-Kruskal tau")} />;
+      case "rosemberg-failsafe-n":
+        return <RosembergFailsafeNPanel onCreateTable={createTable("Rosenberg Fail-Safe N+")} />;
+      case "minkowski-lp-dist":
+        return <MinkowskiLpDistPanel onCreateTable={createTable("Minkowski L_p Distance")} />;
+      case "cohen-f2-local-reg":
+        return <CohenF2LocalRegPanel onCreateTable={createTable("Cohen Local f^2")} />;
+      case "tucker-congruence-phi":
+        return <TuckerCongruencePhiPanel onCreateTable={createTable("Tucker Congruence phi")} />;
+      case "fowlkes-mallows-index":
+        return <FowlkesMallowsIndexPanel onCreateTable={createTable("Fowlkes-Mallows & ARI")} />;
+      case "calinski-harabasz-idx":
+        return <CalinskiHarabaszIdxPanel onCreateTable={createTable("Calinski-Harabasz CH")} />;
+      case "v-measure-cluster":
+        return <VMeasureClusterPanel onCreateTable={createTable("V-Measure Clustering")} />;
+      case "davies-bouldin-index":
+        return <DaviesBouldinIndexPanel onCreateTable={createTable("Davies-Bouldin DB")} />;
+      case "f-beta-precision-recall":
+        return <FBetaPrecisionRecallPanel onCreateTable={createTable("F_beta Score")} />;
+      case "silhouette-cluster-score":
+        return <SilhouetteClusterScorePanel onCreateTable={createTable("Cluster Silhouette")} />;
+      case "cophenetic-corr-tree":
+        return <CopheneticCorrTreePanel onCreateTable={createTable("Cophenetic Correlation")} />;
+      case "dunn-cluster-index":
+        return <DunnClusterIndexPanel onCreateTable={createTable("Dunn Cluster Index")} />;
+      case "clark-evans-nn-index":
+        return <ClarkEvansNnIndexPanel onCreateTable={createTable("Clark-Evans NN Index")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -5248,6 +5320,96 @@ export function LabWorkbenchDialog({
         open={openDialogId === "diethylcarbamazine-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("DEC PK")}
+      />
+      <CutTagChromatinQcDialog
+        open={openDialogId === "cut-tag-chromatin-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CUT&Tag QC")}
+      />
+      <NiclosamidePkDosingDialog
+        open={openDialogId === "niclosamide-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Niclosamide PK")}
+      />
+      <CutRunChromatinQcDialog
+        open={openDialogId === "cut-run-chromatin-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CUT&RUN QC")}
+      />
+      <ArtemetherLumefantrinePkDosingDialog
+        open={openDialogId === "artemether-lumefantrine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Artemether-Lumefantrine PK")}
+      />
+      <MicroCChromatinQcDialog
+        open={openDialogId === "micro-c-chromatin-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Micro-C QC")}
+      />
+      <StibogluconatePkDosingDialog
+        open={openDialogId === "stibogluconate-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Stibogluconate PK")}
+      />
+      <HiChipLoopQcDialog
+        open={openDialogId === "hi-chip-loop-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("HiChIP QC")}
+      />
+      <MelarsoprolPkDosingDialog
+        open={openDialogId === "melarsoprol-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Melarsoprol PK")}
+      />
+      <ChiaPetLoopQcDialog
+        open={openDialogId === "chia-pet-loop-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ChIA-PET QC")}
+      />
+      <MeglumineAntimoniatePkDialog
+        open={openDialogId === "meglumine-antimoniate-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Meglumine Antimoniate PK")}
+      />
+      <PlacSeqLoopQcDialog
+        open={openDialogId === "plac-seq-loop-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("PLAC-Seq QC")}
+      />
+      <ChloroquinePkDosingDialog
+        open={openDialogId === "chloroquine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Chloroquine PK")}
+      />
+      <CaptureCTargetQcDialog
+        open={openDialogId === "capture-c-target-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Capture-C QC")}
+      />
+      <TafenoquinePkDosingDialog
+        open={openDialogId === "tafenoquine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Tafenoquine PK")}
+      />
+      <ThreeCQpcrLoopQcDialog
+        open={openDialogId === "three-c-qpcr-loop-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("3C-qPCR QC")}
+      />
+      <QuininePkDosingDialog
+        open={openDialogId === "quinine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Quinine PK")}
+      />
+      <Gam3dCryosectionQcDialog
+        open={openDialogId === "gam-3d-cryosection-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("GAM 3D QC")}
+      />
+      <AmodiaquinePkDosingDialog
+        open={openDialogId === "amodiaquine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Amodiaquine PK")}
       />
     </>
   );
