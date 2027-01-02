@@ -8146,6 +8146,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Albendazole echinococcosis/neurocysticercosis dosing, fatty-meal bioavailability check, and LFT/ANC gate.",
     keywords: ["albendazole", "echinococcosis", "neurocysticercosis", "fatty-meal", "lft", "pk"],
   },
+  {
+    id: "gower-legendre-sim",
+    title: "Gower-Legendre Parametric Similarity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Gower & Legendre (1986) parametric binary similarity (a+d)/(a+d + theta*(b+c)) with mismatch weight theta.",
+    keywords: ["gower", "legendre", "parametric", "binary", "similarity", "2x2"],
+  },
+  {
+    id: "cicchetti-feinstein-ppos",
+    title: "Cicchetti-Feinstein Specific Agreement",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Cicchetti & Feinstein (1990) positive/negative specific agreement (P_pos, P_neg) with prevalence and bias indices.",
+    keywords: ["cicchetti", "feinstein", "specific-agreement", "prevalence", "bias", "kappa"],
+  },
+  {
+    id: "htgts-transloc-qc",
+    title: "LAM-HTGTS Translocation QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "LAM-HTGTS bait-primer linear amplification mix, junction capture % QC, and unique translocation complexity QC.",
+    keywords: ["htgts", "lam-htgts", "translocation", "dsb", "crispr", "qc"],
+  },
+  {
+    id: "ivermectin-pk-dosing",
+    title: "Ivermectin PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Ivermectin strongyloidiasis/onchocerciasis weight-based dosing, Loa loa gate, and weight/pregnancy eligibility gate.",
+    keywords: ["ivermectin", "strongyloidiasis", "onchocerciasis", "loa", "antiparasitic", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

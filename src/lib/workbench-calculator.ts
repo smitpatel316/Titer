@@ -1047,6 +1047,10 @@ import { computeRogotGoldberg } from "../stats/column/rogot-goldberg-agreement";
 import { computeKuderRichardson21 } from "../stats/column/kuder-richardson-kr21";
 import { computeSblLinkMix, computeSblIvtQc, computeSblUmiQc } from "./sbliss-dsb-qc-calc";
 import { computeAlbWtDose, computeAlbMealQc, computeAlbLabGate } from "./albendazole-pk-dosing-calc";
+import { computeGowerLegendre } from "../stats/column/gower-legendre-sim";
+import { computeCicchettiFeinstein } from "../stats/column/cicchetti-feinstein-ppos";
+import { computeHtgLamMix, computeHtgJuncQc, computeHtgCompQc } from "./htgts-transloc-qc-calc";
+import { computeIvmWtDose, computeIvmLoaGate, computeIvmWtGate } from "./ivermectin-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3173,6 +3177,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "kuder-richardson-kr21": { kItems: 10, meanScore: 5, totalVariance: 10 },
   "sbliss-dsb-qc": { mode: "sbl-link-mix", nSamples: 4 },
   "albendazole-pk-dosing": { mode: "alb-wt-dose", weightKg: 65 },
+  "gower-legendre-sim": { a: 18, b: 2, c: 2, d: 18, theta: 1.5 },
+  "cicchetti-feinstein-ppos": { a: 85, b: 5, c: 5, d: 5 },
+  "htgts-transloc-qc": { mode: "htg-lam-mix", nSamples: 4 },
+  "ivermectin-pk-dosing": { mode: "ivm-wt-dose", weightKg: 60, indication: "strongyloidiasis" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6900,6 +6908,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "alb-meal-qc") return computeAlbMealQc(input as never);
         if (mode === "alb-lab-gate") return computeAlbLabGate(input as never);
         return computeAlbWtDose(input as never);
+      }
+      case "gower-legendre-sim": return computeGowerLegendre(input as never);
+      case "cicchetti-feinstein-ppos": return computeCicchettiFeinstein(input as never);
+      case "htgts-transloc-qc": {
+        const mode = modeOf(input, ["htg-lam-mix", "htg-junc-qc", "htg-comp-qc"], "htg-lam-mix");
+        if (mode === "htg-junc-qc") return computeHtgJuncQc(input as never);
+        if (mode === "htg-comp-qc") return computeHtgCompQc(input as never);
+        return computeHtgLamMix(input as never);
+      }
+      case "ivermectin-pk-dosing": {
+        const mode = modeOf(input, ["ivm-wt-dose", "ivm-loa-gate", "ivm-wt-gate"], "ivm-wt-dose");
+        if (mode === "ivm-loa-gate") return computeIvmLoaGate(input as never);
+        if (mode === "ivm-wt-gate") return computeIvmWtGate(input as never);
+        return computeIvmWtDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

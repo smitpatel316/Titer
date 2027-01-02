@@ -886,6 +886,10 @@ import { RogotGoldbergAgreementPanel } from "./rogot-goldberg-agreement-panel";
 import { KuderRichardsonKr21Panel } from "./kuder-richardson-kr21-panel";
 import { SblissDsbQcDialog } from "./sbliss-dsb-qc-dialog";
 import { AlbendazolePkDosingDialog } from "./albendazole-pk-dosing-dialog";
+import { GowerLegendreSimPanel } from "./gower-legendre-sim-panel";
+import { CicchettiFeinsteinPposPanel } from "./cicchetti-feinstein-ppos-panel";
+import { HtgtsTranslocQcDialog } from "./htgts-transloc-qc-dialog";
+import { IvermectinPkDosingDialog } from "./ivermectin-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1802,6 +1806,10 @@ export function LabWorkbenchDialog({
         return <RogotGoldbergAgreementPanel onCreateTable={createTable("Rogot-Goldberg A1")} />;
       case "kuder-richardson-kr21":
         return <KuderRichardsonKr21Panel onCreateTable={createTable("KR-21")} />;
+      case "gower-legendre-sim":
+        return <GowerLegendreSimPanel onCreateTable={createTable("Gower-Legendre")} />;
+      case "cicchetti-feinstein-ppos":
+        return <CicchettiFeinsteinPposPanel onCreateTable={createTable("Cicchetti-Feinstein")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -4882,6 +4890,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "albendazole-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Albendazole PK")}
+      />
+      <HtgtsTranslocQcDialog
+        open={openDialogId === "htgts-transloc-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("LAM-HTGTS QC")}
+      />
+      <IvermectinPkDosingDialog
+        open={openDialogId === "ivermectin-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Ivermectin PK")}
       />
     </>
   );

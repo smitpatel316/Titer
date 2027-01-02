@@ -1344,6 +1344,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/kuder-richardson-kr21.ts:parseKr21SummaryText": "one pasted panel table/list",
   "src/lib/sbliss-dsb-qc-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/albendazole-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/gower-legendre-sim.ts:parseGowerLegendreText": "one pasted panel table/list",
+  "src/stats/column/cicchetti-feinstein-ppos.ts:parseCicchettiText": "one pasted panel table/list",
+  "src/lib/htgts-transloc-qc-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/ivermectin-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
