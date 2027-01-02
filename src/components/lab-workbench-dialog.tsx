@@ -854,6 +854,10 @@ import { EyraudAssocIndexPanel } from "./eyraud-assoc-index-panel";
 import { TetrachoricApproxBinaryPanel } from "./tetrachoric-approx-binary-panel";
 import { KethoxalRnaQcDialog } from "./kethoxal-rna-qc-dialog";
 import { PentamidinePkDosingDialog } from "./pentamidine-pk-dosing-dialog";
+import { HammingBinaryDistPanel } from "./hamming-binary-dist-panel";
+import { HolleyGuilfordGPanel } from "./holley-guilford-g-panel";
+import { HiclipRnaQcDialog } from "./hiclip-rna-qc-dialog";
+import { AtovaquonePkDosingDialog } from "./atovaquone-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1738,6 +1742,10 @@ export function LabWorkbenchDialog({
         return <EyraudAssocIndexPanel onCreateTable={createTable("Eyraud Index")} />;
       case "tetrachoric-approx-binary":
         return <TetrachoricApproxBinaryPanel onCreateTable={createTable("Tetrachoric Approx")} />;
+      case "hamming-binary-dist":
+        return <HammingBinaryDistPanel onCreateTable={createTable("Binary Hamming")} />;
+      case "holley-guilford-g":
+        return <HolleyGuilfordGPanel onCreateTable={createTable("Holley-Guilford G")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -4738,6 +4746,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pentamidine-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Pentamidine PK")}
+      />
+      <HiclipRnaQcDialog
+        open={openDialogId === "hiclip-rna-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("hiCLIP QC")}
+      />
+      <AtovaquonePkDosingDialog
+        open={openDialogId === "atovaquone-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Atovaquone PK")}
       />
     </>
   );

@@ -1015,6 +1015,10 @@ import { computeEyraudAssoc } from "../stats/column/eyraud-assoc-index";
 import { computeTetrachoricApprox } from "../stats/column/tetrachoric-approx-binary";
 import { computeKetProbeMix, computeKetClickQc, computeKetSsgQc } from "./kethoxal-rna-qc-calc";
 import { computePtmIvDose, computePtmRenalGate, computePtmSafetyGate } from "./pentamidine-pk-dosing-calc";
+import { computeHammingBinary } from "../stats/column/hamming-binary-dist";
+import { computeHolleyGuilford } from "../stats/column/holley-guilford-g";
+import { computeHicLigMix, computeHicHybQc, computeHicUvQc } from "./hiclip-rna-qc-calc";
+import { computeAtqIndDose, computeAtqMealGate, computeAtqDdiGate } from "./atovaquone-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3109,6 +3113,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "tetrachoric-approx-binary": { a: 9, b: 1, c: 1, d: 9 },
   "kethoxal-rna-qc": { mode: "ket-probe-mix", nSamples: 4 },
   "pentamidine-pk-dosing": { mode: "ptm-iv-dose", weightKg: 65 },
+  "hamming-binary-dist": { a: 16, b: 2, c: 2, d: 20 },
+  "holley-guilford-g": { a: 18, b: 2, c: 2, d: 18 },
+  "hiclip-rna-qc": { mode: "hic-lig-mix", nSamples: 4 },
+  "atovaquone-pk-dosing": { mode: "atq-ind-dose", indication: "pcp_tx" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6724,6 +6732,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "ptm-renal-gate") return computePtmRenalGate(input as never);
         if (mode === "ptm-safety-gate") return computePtmSafetyGate(input as never);
         return computePtmIvDose(input as never);
+      }
+      case "hamming-binary-dist": return computeHammingBinary(input as never);
+      case "holley-guilford-g": return computeHolleyGuilford(input as never);
+      case "hiclip-rna-qc": {
+        const mode = modeOf(input, ["hic-lig-mix", "hic-hyb-qc", "hic-uv-qc"], "hic-lig-mix");
+        if (mode === "hic-hyb-qc") return computeHicHybQc(input as never);
+        if (mode === "hic-uv-qc") return computeHicUvQc(input as never);
+        return computeHicLigMix(input as never);
+      }
+      case "atovaquone-pk-dosing": {
+        const mode = modeOf(input, ["atq-ind-dose", "atq-meal-gate", "atq-ddi-gate"], "atq-ind-dose");
+        if (mode === "atq-meal-gate") return computeAtqMealGate(input as never);
+        if (mode === "atq-ddi-gate") return computeAtqDdiGate(input as never);
+        return computeAtqIndDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
