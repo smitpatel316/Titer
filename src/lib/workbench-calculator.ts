@@ -1043,6 +1043,18 @@ import { computeStilesAssoc } from "../stats/column/stiles-assoc-index";
 import { computeTarwidAssoc } from "../stats/column/tarwid-binary-assoc";
 import { computeGdsOdnMix, computeGdsOntargetQc, computeGdsSpecQc } from "./guide-seq-offtarget-qc-calc";
 import { computeDapIndDose, computeDapG6pdGate, computeDapMethbGate } from "./dapsone-pk-dosing-calc";
+import { computeMcConnaughey } from "../stats/column/mcconnaughey-sim";
+import { computeAustinColwell } from "../stats/column/austin-colwell-sim";
+import { computeDigCleaveMix, computeDigDepthQc, computeDigScoreQc } from "./digenome-seq-qc-calc";
+import { computePrqIndDose, computePrqG6pdGate, computePrqMethbGate } from "./primaquine-pk-dosing-calc";
+import { computeSorgenfrei } from "../stats/column/sorgenfrei-binary-sim";
+import { computeBangdiwalaB } from "../stats/column/bangdiwala-b-agreement";
+import { computeCirLigMix, computeCirExoQc, computeCirEnrichQc } from "./circle-seq-qc-calc";
+import { computeArtWtDose, computeArtParaQc, computeArtPadhGate } from "./artesunate-pk-dosing-calc";
+import { computeLoevingerH } from "../stats/column/loevinger-h-assoc";
+import { computeFagerMcGowan } from "../stats/column/fager-mcgowan-sim";
+import { computeDisChipMix, computeDisEnrichQc, computeDisBlenderQc } from "./discover-seq-qc-calc";
+import { computeMefIndDose, computeMefNeuroGate, computeMefQtcGate } from "./mefloquine-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3165,6 +3177,18 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "tarwid-binary-assoc": { a: 18, b: 2, c: 2, d: 18 },
   "guide-seq-offtarget-qc": { mode: "gds-odn-mix", nSamples: 4 },
   "dapsone-pk-dosing": { mode: "dap-ind-dose", indication: "pcp_ppx" },
+  "mcconnaughey-sim": { a: 18, b: 2, c: 2, d: 18 },
+  "austin-colwell-sim": { a: 18, b: 2, c: 2, d: 18 },
+  "digenome-seq-qc": { mode: "dig-cleave-mix", nSamples: 4 },
+  "primaquine-pk-dosing": { mode: "prq-ind-dose", regimen: "vivax_high" },
+  "sorgenfrei-binary-sim": { a: 18, b: 2, c: 2, d: 18 },
+  "bangdiwala-b-agreement": { a: 18, b: 2, c: 2, d: 18 },
+  "circle-seq-qc": { mode: "cir-lig-mix", nSamples: 4 },
+  "artesunate-pk-dosing": { mode: "art-wt-dose", weightKg: 70 },
+  "loevinger-h-assoc": { a: 18, b: 2, c: 2, d: 18 },
+  "fager-mcgowan-sim": { a: 18, b: 2, c: 2, d: 18 },
+  "discover-seq-qc": { mode: "dis-chip-mix", nSamples: 4 },
+  "mefloquine-pk-dosing": { mode: "mef-ind-dose", indication: "ppx" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6902,6 +6926,48 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "dap-g6pd-gate") return computeDapG6pdGate(input as never);
         if (mode === "dap-methb-gate") return computeDapMethbGate(input as never);
         return computeDapIndDose(input as never);
+      }
+      case "mcconnaughey-sim": return computeMcConnaughey(input as never);
+      case "austin-colwell-sim": return computeAustinColwell(input as never);
+      case "digenome-seq-qc": {
+        const mode = modeOf(input, ["dig-cleave-mix", "dig-depth-qc", "dig-score-qc"], "dig-cleave-mix");
+        if (mode === "dig-depth-qc") return computeDigDepthQc(input as never);
+        if (mode === "dig-score-qc") return computeDigScoreQc(input as never);
+        return computeDigCleaveMix(input as never);
+      }
+      case "primaquine-pk-dosing": {
+        const mode = modeOf(input, ["prq-ind-dose", "prq-g6pd-gate", "prq-methb-gate"], "prq-ind-dose");
+        if (mode === "prq-g6pd-gate") return computePrqG6pdGate(input as never);
+        if (mode === "prq-methb-gate") return computePrqMethbGate(input as never);
+        return computePrqIndDose(input as never);
+      }
+      case "sorgenfrei-binary-sim": return computeSorgenfrei(input as never);
+      case "bangdiwala-b-agreement": return computeBangdiwalaB(input as never);
+      case "circle-seq-qc": {
+        const mode = modeOf(input, ["cir-lig-mix", "cir-exo-qc", "cir-enrich-qc"], "cir-lig-mix");
+        if (mode === "cir-exo-qc") return computeCirExoQc(input as never);
+        if (mode === "cir-enrich-qc") return computeCirEnrichQc(input as never);
+        return computeCirLigMix(input as never);
+      }
+      case "artesunate-pk-dosing": {
+        const mode = modeOf(input, ["art-wt-dose", "art-para-qc", "art-padh-gate"], "art-wt-dose");
+        if (mode === "art-para-qc") return computeArtParaQc(input as never);
+        if (mode === "art-padh-gate") return computeArtPadhGate(input as never);
+        return computeArtWtDose(input as never);
+      }
+      case "loevinger-h-assoc": return computeLoevingerH(input as never);
+      case "fager-mcgowan-sim": return computeFagerMcGowan(input as never);
+      case "discover-seq-qc": {
+        const mode = modeOf(input, ["dis-chip-mix", "dis-enrich-qc", "dis-blender-qc"], "dis-chip-mix");
+        if (mode === "dis-enrich-qc") return computeDisEnrichQc(input as never);
+        if (mode === "dis-blender-qc") return computeDisBlenderQc(input as never);
+        return computeDisChipMix(input as never);
+      }
+      case "mefloquine-pk-dosing": {
+        const mode = modeOf(input, ["mef-ind-dose", "mef-neuro-gate", "mef-qtc-gate"], "mef-ind-dose");
+        if (mode === "mef-neuro-gate") return computeMefNeuroGate(input as never);
+        if (mode === "mef-qtc-gate") return computeMefQtcGate(input as never);
+        return computeMefIndDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

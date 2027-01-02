@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeCirEnrichQc, computeCirExoQc, computeCirLigMix } from "../src/lib/circle-seq-qc-calc";
+const m = computeCirLigMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 880) < 1e-9);
+const e = computeCirExoQc({ removalPct: 95 });
+assert.equal(e.ok, true); assert.ok(e.status.startsWith("PASS"));
+const f = computeCirEnrichQc({ enrichFold: 24 });
+assert.equal(f.ok, true); assert.ok(f.status.startsWith("PASS"));
+assert.equal(computeCirEnrichQc({ enrichFold: 2000 }).ok, false);
+console.log("ok   circle-seq-qc-calc tests passed");

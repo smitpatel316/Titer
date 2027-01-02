@@ -17,17 +17,17 @@ const NEW_TOOLS = [
   "percent-change-fold-check", "zscore-reference-check",
 ];
 
-assert.equal(WORKBENCH_TOOLS.length, 1008);
-assert.equal(968 + 40, WORKBENCH_TOOLS.length);
+assert.equal(WORKBENCH_TOOLS.length, 1020);
+assert.equal(968 + 52, WORKBENCH_TOOLS.length);
 const ids = WORKBENCH_TOOLS.map((t) => t.id);
-assert.equal(new Set(ids).size, 1008);
+assert.equal(new Set(ids).size, 1020);
 const hub = readFileSync("src/components/lab-workbench-dialog.tsx", "utf8");
 const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
 const dialogMounts = [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]);
 const calc = readFileSync("src/lib/workbench-calculator.ts", "utf8");
 const mcpCases = [...calc.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
-assert.equal(mcpCases.length, 1008, "MCP adapter cases");
-assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 1008, "MCP examples");
+assert.equal(mcpCases.length, 1020, "MCP adapter cases");
+assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 1020, "MCP examples");
 const panelIds = WORKBENCH_TOOLS.filter((t) => t.kind === "panel").map((t) => t.id);
 const dialogIds = WORKBENCH_TOOLS.filter((t) => t.kind === "dialog").map((t) => t.id);
 assert.deepEqual([...panelCases].sort(), [...panelIds].sort(), "hub panels set-equal registry panels");
@@ -50,4 +50,4 @@ for (const id of NEW_TOOLS) {
   const aria = [...dialog.matchAll(/aria-label=/g)].length;
   assert.ok(inputs > 0 && labels >= inputs && aria >= inputs, `${id} every input visibly labeled (${labels}/${inputs})`);
 }
-console.log("ok   batch218 wiring tests passed (1008 tools)");
+console.log("ok   batch218 wiring tests passed (1020 tools)");
