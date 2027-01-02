@@ -1304,6 +1304,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/dennis-assoc-index.ts:parseDennisAssocText": "one pasted panel table/list",
   "src/lib/dms-mapseq-qc-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/cefoxitin-ntm-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/fossum-assoc-index.ts:parseFossumAssocText": "one pasted panel table/list",
+  "src/stats/column/digby-tet-assoc.ts:parseDigbyTetText": "one pasted panel table/list",
+  "src/lib/paris-duplex-qc-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/ceftaroline-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

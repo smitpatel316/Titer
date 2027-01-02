@@ -846,6 +846,10 @@ import { FaithBinarySimPanel } from "./faith-binary-sim-panel";
 import { DennisAssocIndexPanel } from "./dennis-assoc-index-panel";
 import { DmsMapseqQcDialog } from "./dms-mapseq-qc-dialog";
 import { CefoxitinNtmPkDosingDialog } from "./cefoxitin-ntm-pk-dosing-dialog";
+import { FossumAssocIndexPanel } from "./fossum-assoc-index-panel";
+import { DigbyTetAssocPanel } from "./digby-tet-assoc-panel";
+import { ParisDuplexQcDialog } from "./paris-duplex-qc-dialog";
+import { CeftarolinePkDosingDialog } from "./ceftaroline-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1722,6 +1726,10 @@ export function LabWorkbenchDialog({
         return <FaithBinarySimPanel onCreateTable={createTable("Faith Binary")} />;
       case "dennis-assoc-index":
         return <DennisAssocIndexPanel onCreateTable={createTable("Dennis Index")} />;
+      case "fossum-assoc-index":
+        return <FossumAssocIndexPanel onCreateTable={createTable("Fossum Index")} />;
+      case "digby-tet-assoc":
+        return <DigbyTetAssocPanel onCreateTable={createTable("Digby H")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -4702,6 +4710,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "cefoxitin-ntm-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Cefoxitin NTM PK")}
+      />
+      <ParisDuplexQcDialog
+        open={openDialogId === "paris-duplex-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("PARIS Duplex QC")}
+      />
+      <CeftarolinePkDosingDialog
+        open={openDialogId === "ceftaroline-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Ceftaroline PK")}
       />
     </>
   );
