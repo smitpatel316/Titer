@@ -8882,6 +8882,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "WHO IV quinine dihydrochloride loading/maintenance severe malaria dosing, oral quinine sulfate, and hypoglycemia/QTc/blackwater gate.",
     keywords: ["quinine", "malaria", "dihydrochloride", "sulfate", "hypoglycemia", "qtc", "cinchonism", "pk", "dosing"],
   },
+  {
+    id: "dunn-cluster-index",
+    title: "Dunn Cluster Validity Index (D)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Dunn (1974) cluster validity index (D) comparing minimum single-linkage or centroid separation to maximum intra-cluster diameter.",
+    keywords: ["dunn-cluster", "cluster-validation", "diameter", "separation", "clustering", "compactness"],
+  },
+  {
+    id: "clark-evans-nn-index",
+    title: "Clark-Evans Nearest-Neighbor Index (R)",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Clark-Evans spatial nearest-neighbor dispersion index (R) with optional Donnelly (1978) edge correction and two-sided z-test.",
+    keywords: ["clark-evans", "nearest-neighbor", "spatial", "csr", "donnelly", "clustering", "dispersion"],
+  },
+  {
+    id: "gam-3d-cryosection-qc",
+    title: "GAM 3D Cryosection & Co-Segregation QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Genome Architecture Mapping (GAM) nuclear-profile (NP) cryosection planner, window detection/orphan QC, and co-segregation D' QC.",
+    keywords: ["gam-3d", "cryosection", "nuclear-profile", "co-segregation", "3d-genome", "chromatin", "qc"],
+  },
+  {
+    id: "amodiaquine-pk-dosing",
+    title: "Artesunate-Amodiaquine (ASAQ) PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "WHO fixed-dose artesunate-amodiaquine (ASAQ) 3-day weight-band dosing, tablet supply planner, and agranulocytosis/hepatotoxicity gate.",
+    keywords: ["amodiaquine", "asaq", "artesunate", "malaria", "act", "efavirenz", "neutropenia", "pk", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(

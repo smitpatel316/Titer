@@ -978,6 +978,10 @@ import { SilhouetteClusterScorePanel } from "./silhouette-cluster-score-panel";
 import { CopheneticCorrTreePanel } from "./cophenetic-corr-tree-panel";
 import { ThreeCQpcrLoopQcDialog } from "./three-c-qpcr-loop-qc-dialog";
 import { QuininePkDosingDialog } from "./quinine-pk-dosing-dialog";
+import { DunnClusterIndexPanel } from "./dunn-cluster-index-panel";
+import { ClarkEvansNnIndexPanel } from "./clark-evans-nn-index-panel";
+import { Gam3dCryosectionQcDialog } from "./gam-3d-cryosection-qc-dialog";
+import { AmodiaquinePkDosingDialog } from "./amodiaquine-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1986,6 +1990,10 @@ export function LabWorkbenchDialog({
         return <SilhouetteClusterScorePanel onCreateTable={createTable("Cluster Silhouette")} />;
       case "cophenetic-corr-tree":
         return <CopheneticCorrTreePanel onCreateTable={createTable("Cophenetic Correlation")} />;
+      case "dunn-cluster-index":
+        return <DunnClusterIndexPanel onCreateTable={createTable("Dunn Cluster Index")} />;
+      case "clark-evans-nn-index":
+        return <ClarkEvansNnIndexPanel onCreateTable={createTable("Clark-Evans NN Index")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -5296,6 +5304,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "quinine-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Quinine PK")}
+      />
+      <Gam3dCryosectionQcDialog
+        open={openDialogId === "gam-3d-cryosection-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("GAM 3D QC")}
+      />
+      <AmodiaquinePkDosingDialog
+        open={openDialogId === "amodiaquine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Amodiaquine PK")}
       />
     </>
   );
