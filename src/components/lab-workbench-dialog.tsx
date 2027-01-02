@@ -842,6 +842,22 @@ import { MeanFromTotalCheckDialog } from "./mean-from-total-check-dialog";
 import { ConfidenceIntervalWidthCheckDialog } from "./confidence-interval-width-check-dialog";
 import { ResidualValueCheckDialog } from "./residual-value-check-dialog";
 import { SlopeRiseRunCheckDialog } from "./slope-rise-run-check-dialog";
+import { PrimerMassPerReactionCheckDialog } from "./primer-mass-per-reaction-check-dialog";
+import { CentrifugeTubeCountCheckDialog } from "./centrifuge-tube-count-check-dialog";
+import { SequencingTotalBasesCheckDialog } from "./sequencing-total-bases-check-dialog";
+import { BufferSaltMassCheckDialog } from "./buffer-salt-mass-check-dialog";
+import { InfusionDurationCheckDialog } from "./infusion-duration-check-dialog";
+import { TabletTotalStrengthCheckDialog } from "./tablet-total-strength-check-dialog";
+import { DoseIntervalCountCheckDialog } from "./dose-interval-count-check-dialog";
+import { BioavailabilityAbsorbedDoseCheckDialog } from "./bioavailability-absorbed-dose-check-dialog";
+import { LeanMassFromFatCheckDialog } from "./lean-mass-from-fat-check-dialog";
+import { StepTotalDistanceCheckDialog } from "./step-total-distance-check-dialog";
+import { SleepTotalMinutesCheckDialog } from "./sleep-total-minutes-check-dialog";
+import { FluidIntakePerKgCheckDialog } from "./fluid-intake-per-kg-check-dialog";
+import { VarianceFromStandardDeviationCheckDialog } from "./variance-from-standard-deviation-check-dialog";
+import { RangeFromExtremesCheckDialog } from "./range-from-extremes-check-dialog";
+import { StandardErrorFromSdCheckDialog } from "./standard-error-from-sd-check-dialog";
+import { ZScoreValueCheckDialog } from "./z-score-value-check-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -4684,6 +4700,86 @@ export function LabWorkbenchDialog({
         open={openDialogId === "slope-rise-run-check"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Slope from Rise and Run")}
+      />
+      <PrimerMassPerReactionCheckDialog
+        open={openDialogId === "primer-mass-per-reaction-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Primer Mass per Reaction")}
+      />
+      <CentrifugeTubeCountCheckDialog
+        open={openDialogId === "centrifuge-tube-count-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Centrifuge Tube Count")}
+      />
+      <SequencingTotalBasesCheckDialog
+        open={openDialogId === "sequencing-total-bases-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Sequencing Total Bases")}
+      />
+      <BufferSaltMassCheckDialog
+        open={openDialogId === "buffer-salt-mass-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Buffer Salt Mass")}
+      />
+      <InfusionDurationCheckDialog
+        open={openDialogId === "infusion-duration-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Infusion Duration")}
+      />
+      <TabletTotalStrengthCheckDialog
+        open={openDialogId === "tablet-total-strength-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Tablet Total Strength")}
+      />
+      <DoseIntervalCountCheckDialog
+        open={openDialogId === "dose-interval-count-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Dose Interval Count")}
+      />
+      <BioavailabilityAbsorbedDoseCheckDialog
+        open={openDialogId === "bioavailability-absorbed-dose-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Bioavailability Absorbed Dose")}
+      />
+      <LeanMassFromFatCheckDialog
+        open={openDialogId === "lean-mass-from-fat-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Lean Mass from Fat")}
+      />
+      <StepTotalDistanceCheckDialog
+        open={openDialogId === "step-total-distance-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Step Total Distance")}
+      />
+      <SleepTotalMinutesCheckDialog
+        open={openDialogId === "sleep-total-minutes-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Sleep Total Minutes")}
+      />
+      <FluidIntakePerKgCheckDialog
+        open={openDialogId === "fluid-intake-per-kg-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Fluid Intake per kg")}
+      />
+      <VarianceFromStandardDeviationCheckDialog
+        open={openDialogId === "variance-from-standard-deviation-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Variance from Standard Deviation")}
+      />
+      <RangeFromExtremesCheckDialog
+        open={openDialogId === "range-from-extremes-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Range from Extremes")}
+      />
+      <StandardErrorFromSdCheckDialog
+        open={openDialogId === "standard-error-from-sd-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Standard Error from SD")}
+      />
+      <ZScoreValueCheckDialog
+        open={openDialogId === "z-score-value-check"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Z Score Value")}
       />
     </>
   );

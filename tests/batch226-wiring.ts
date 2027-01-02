@@ -4,7 +4,7 @@
 // engines return through finiteOk, and whole-count outputs display
 // exactly (String(count), never 6-sig-fig rounding).
 // What's New history stays exactly as shipped (2.56.0 = 936;
-// 2.57.0 = 952 shipped; 968 unreleased, no retro claim).
+// 2.57.0 = 952, 2.58.0 = 968 shipped; Batch 227 grows the registry to 984 unreleased).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { WORKBENCH_TOOLS } from "../src/lib/lab-workbench-registry";
@@ -37,17 +37,17 @@ const WHOLE_OUTPUTS: [string, number, string][] = [
   ["exercise-session-total-duration-check", 1, "sessionCount"]
 ];
 
-assert.equal(WORKBENCH_TOOLS.length, 968);
-assert.equal(952 + 16, WORKBENCH_TOOLS.length);
+assert.equal(WORKBENCH_TOOLS.length, 984);
+assert.equal(968 + 16, WORKBENCH_TOOLS.length);
 const ids = WORKBENCH_TOOLS.map((t) => t.id);
-assert.equal(new Set(ids).size, 968);
+assert.equal(new Set(ids).size, 984);
 const hub = readFileSync("src/components/lab-workbench-dialog.tsx", "utf8");
 const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
 const dialogMounts = [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]);
 const calc = readFileSync("src/lib/workbench-calculator.ts", "utf8");
 const mcpCases = [...calc.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
-assert.equal(mcpCases.length, 968, "MCP adapter cases");
-assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 968, "MCP examples");
+assert.equal(mcpCases.length, 984, "MCP adapter cases");
+assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 984, "MCP examples");
 const panelIds = WORKBENCH_TOOLS.filter((t) => t.kind === "panel").map((t) => t.id);
 const dialogIds = WORKBENCH_TOOLS.filter((t) => t.kind === "dialog").map((t) => t.id);
 assert.deepEqual([...panelCases].sort(), [...panelIds].sort(), "hub panels set-equal registry panels");
@@ -86,4 +86,4 @@ assert.ok(whatsNew.includes('version: "2.58.0"'), "whats-new 2.58.0 entry ships 
 assert.ok(whatsNew.includes('version: "2.56.0"'), "whats-new 2.56.0 entry ships the 936 claim");
 assert.ok(whatsNew.includes('version: "2.55.0"'), "whats-new 2.55.0 entry ships the 920 claim");
 assert.ok(whatsNew.includes('version: "2.54.0"'), "whats-new 2.54.0 entry ships the 904 claim");
-console.log("ok   batch226 wiring tests passed (968 tools, adds 16)");
+console.log("ok   batch226 wiring tests passed (984 tools, adds 16)");
