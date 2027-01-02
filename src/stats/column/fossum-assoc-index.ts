@@ -18,18 +18,25 @@ export function computeFossumAssoc(input: { a: number; b: number; c: number; d: 
   if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
     return { ok: false, error: "Require non-negative integers a, b, c, d." };
   }
-  const n = a + b + c + d;
-  const r1 = a + b; const c1 = a + c;
-  if (n <= 0 || r1 <= 0 || c1 <= 0) return { ok: false, error: "Require a+b > 0 and a+c > 0." };
-  const num = a - 0.5;
-  const fossumF = (num / r1) * (num / c1) * n;
+  const s = Math.max(a, b, c, d);
+  if (s <= 0) return { ok: false, error: "Require a+b > 0 and a+c > 0." };
+  // Sweep210: F is homogeneous of degree 1 (apart from the 0.5 continuity
+  // offset, which scales to 0.5/s); compute scaled, then multiply by s so
+  // a=b=1e308 yields F ~ 1e308 instead of overflowing N.
+  const aa = a / s; const bb = b / s; const cc = c / s; const dd = d / s;
+  const nn = aa + bb + cc + dd;
+  const r1 = aa + bb; const c1 = aa + cc;
+  if (r1 <= 0 || c1 <= 0) return { ok: false, error: "Require a+b > 0 and a+c > 0." };
+  const n = nn * s;
+  const num = aa - 0.5 / s;
+  const fossumF = s * ((num / r1) * (num / c1) * nn);
   return finiteOk({
     ok: true, fossumF,
     tableData: {
       columns: ["Fossum Association Metric", "Value", "Notes"],
       rows: [
         ["Fossum index", fossumF.toFixed(4), "N*(a - 0.5)^2 / ((a+b)(a+c))"],
-        ["2x2 Counts (a,b,c,d)", `${a}, ${b}, ${c}, ${d}`, `N = ${String(n)}`],
+        ["2x2 Counts (a,b,c,d)", `${a}, ${b}, ${c}, ${d}`, Number.isFinite(n) ? `N = ${String(n)}` : "N exceeds finite range (scaled computation)"],
       ],
     },
   });

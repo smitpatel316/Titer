@@ -84,7 +84,9 @@ export function computePlacCisQc(input: PlacCisQcInput): Result<PlacCisQcResult>
     return { ok: false, error: "Pair counts must be finite and >= 0." };
   }
   if (validPairsTotal <= 0) return { ok: false, error: "validPairsTotal must be > 0." };
-  if (cisLongGt10kb + transPairs > validPairsTotal * (1 + 1e-9)) {
+  // Sweep210: scaled-ratio comparison (raw sums overflowed to Infinity
+  // on both sides and impossible totals passed); 1e-12 tolerance.
+  if (cisLongGt10kb / validPairsTotal + transPairs / validPairsTotal > 1 + 1e-12) {
     return { ok: false, error: "cisLongGt10kb + transPairs cannot exceed validPairsTotal." };
   }
   if (transPairs <= 0) return { ok: false, error: "transPairs must be > 0 to compute cis-long/trans ratio." };

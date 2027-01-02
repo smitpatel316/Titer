@@ -28,7 +28,7 @@ export function GoodmanKruskalTauNomPanel({ onCreateTable }: { onCreateTable?: (
       ) : (
         <>
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="gkt-output">
-            tau(Y|X)={result.tauColGivenRow.toFixed(4)} · tau(X|Y)={result.tauRowGivenCol.toFixed(4)} · C(Y|X)={result.margolinLightCol.toFixed(2)}
+            tau(Y|X)={result.tauColGivenRow === null ? "undefined" : result.tauColGivenRow.toFixed(4)} · tau(X|Y)={result.tauRowGivenCol === null ? "undefined" : result.tauRowGivenCol.toFixed(4)} · C(Y|X)={result.margolinLightCol === null ? "undefined" : result.margolinLightCol.toFixed(2)}
           </div>
           {onCreateTable && <Button data-testid="gkt-insert-btn" onClick={() => onCreateTable(result.tableData)}>Insert Table</Button>}
         </>

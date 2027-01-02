@@ -28,11 +28,14 @@ export function computeTverskySim(input: { a: number; b: number; c: number; alph
   const s = Math.max(a, b, c);
   if (s <= 0) return { ok: false, error: "At least one of a, b, c must be > 0." };
   const aa = a / s; const bb = b / s; const cc = c / s;
-  const denom = aa + alpha * bb + beta * cc;
-  if (!Number.isFinite(denom) || denom <= 0) {
+  // Sweep210: scale weights by max(1, alpha, beta) so alpha=beta=1.7e308
+  // yields T ~ 0 instead of an overflowing denominator error.
+  const wScale = Math.max(1, alpha, beta);
+  const denom = aa / wScale + (alpha / wScale) * bb + (beta / wScale) * cc;
+  if (denom <= 0) {
     return { ok: false, error: "Denominator a + alpha*b + beta*c must be finite and > 0." };
   }
-  const tversky = Math.max(0, Math.min(1, aa / denom));
+  const tversky = Math.max(0, Math.min(1, (aa / wScale) / denom));
   return finiteOk({
     ok: true, tversky, alpha, beta,
     tableData: {

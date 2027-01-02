@@ -43,8 +43,8 @@ export interface RosenbergFailsafeNResult {
   weightedMean: number;
   summarySe: number;
   summaryZ: number;
-  failsafeNPlusExact: number;
-  failsafeNPlusCeil: number;
+  failsafeNPlusExact: number | null;
+  failsafeNPlusCeil: number | null;
   benchmark5kPlus10: number;
   exceedsBenchmark: boolean;
   tableData: TableData;
@@ -59,30 +59,56 @@ export function computeRosenbergFailsafeN(input: RosenbergFailsafeNInput): Resul
   if (zCrit === undefined) return { ok: false, error: "alpha must be '0.05', '0.01', or '0.001'." };
 
   let minVar = Infinity;
+  let maxAbsEffect = 0;
   for (const s of studies) {
     if (!s || !Number.isFinite(s.effect) || !Number.isFinite(s.variance) || s.variance <= 0) {
       return { ok: false, error: "Every study must have finite effect and variance > 0." };
     }
     if (s.variance < minVar) minVar = s.variance;
+    if (Math.abs(s.effect) > maxAbsEffect) maxAbsEffect = Math.abs(s.effect);
   }
 
-  // Scale weights by minVar (so wScaled = minVar / variance <= 1) to prevent overflow on tiny variances
+  // Scale weights by minVar (so wScaled = minVar / variance <= 1) to
+  // prevent overflow on tiny variances, and effects by max |effect| so
+  // effect = variance = 1e308 (x2) still yields mean 1e308 instead of
+  // overflowing sum(w*y) (sweep210).
+  const effectScale = maxAbsEffect > 0 ? maxAbsEffect : 1;
   let sumWScaled = 0;
   let sumWYScaled = 0;
   for (const s of studies) {
     const ws = minVar / s.variance;
     sumWScaled += ws;
-    sumWYScaled += ws * s.effect;
+    sumWYScaled += ws * (s.effect / effectScale);
   }
-  const weightedMean = sumWYScaled / sumWScaled;
+  const weightedMean = effectScale * (sumWYScaled / sumWScaled);
   const summarySe = Math.sqrt(minVar / sumWScaled);
   const summaryZ = weightedMean / summarySe;
   const k = studies.length;
-  const ratio = (summaryZ * summaryZ) / (zCrit * zCrit);
-  const failsafeNPlusExact = ratio <= 1 ? 0 : k * (ratio - 1);
-  const failsafeNPlusCeil = failsafeNPlusExact === 0 ? 0 : Math.ceil(failsafeNPlusExact - 1e-12);
+  const zRatio = Math.abs(summaryZ) / zCrit;
+  // N+ = k*(zRatio^2 - 1); when that exceeds the finite range report
+  // null (it certainly exceeds the 5k+10 benchmark) instead of Infinity.
+  let failsafeNPlusExact: number | null;
+  let failsafeNPlusCeil: number | null;
+  if (zRatio <= 1) {
+    failsafeNPlusExact = 0;
+    failsafeNPlusCeil = 0;
+  } else if (zRatio > Math.sqrt(Number.MAX_VALUE / k)) {
+    failsafeNPlusExact = null;
+    failsafeNPlusCeil = null;
+  } else {
+    failsafeNPlusExact = k * (zRatio * zRatio - 1);
+    // Relative epsilon: a tiny positive exact N+ must ceil to 1, not 0.
+    failsafeNPlusCeil = Math.ceil(failsafeNPlusExact * (1 - 1e-12));
+  }
   const benchmark5kPlus10 = 5 * k + 10;
-  const exceedsBenchmark = failsafeNPlusCeil >= benchmark5kPlus10;
+  const exceedsBenchmark = failsafeNPlusCeil === null || failsafeNPlusCeil > benchmark5kPlus10;
+  const benchmarkLabel = failsafeNPlusCeil === null
+    ? `Exceeds 5k + 10 benchmark (${String(benchmark5kPlus10)})`
+    : failsafeNPlusCeil > benchmark5kPlus10
+      ? `Exceeds 5k + 10 benchmark (${String(benchmark5kPlus10)})`
+      : failsafeNPlusCeil === benchmark5kPlus10
+        ? `Meets 5k + 10 benchmark exactly (${String(benchmark5kPlus10)}; equal, not exceeding)`
+        : `Below 5k + 10 benchmark (${String(benchmark5kPlus10)})`;
 
   return finiteOk({
     ok: true,
@@ -101,8 +127,8 @@ export function computeRosenbergFailsafeN(input: RosenbergFailsafeNInput): Resul
         ["Studies (k) / Two-sided alpha", `${String(k)} / ${alpha}`, `z_crit = ${zCrit.toFixed(4)}`],
         ["Fixed-effects weighted mean / SE", `${weightedMean.toFixed(4)} (SE ${summarySe.toFixed(4)})`, "Inverse-variance weights w_i = 1 / v_i"],
         ["Summary Z", summaryZ.toFixed(4), "weightedMean / summarySe"],
-        ["Rosenberg N+ (exact)", failsafeNPlusExact.toFixed(2), "k * ((Z / z_crit)^2 - 1) for null avg-weight studies"],
-        ["Rosenberg N+ (ceil)", String(failsafeNPlusCeil), exceedsBenchmark ? `Exceeds 5k + 10 benchmark (${String(benchmark5kPlus10)})` : `Below 5k + 10 benchmark (${String(benchmark5kPlus10)})`],
+        ["Rosenberg N+ (exact)", failsafeNPlusExact === null ? "undefined (overflow)" : failsafeNPlusExact.toFixed(2), "k * ((Z / z_crit)^2 - 1) for null avg-weight studies"],
+        ["Rosenberg N+ (ceil)", failsafeNPlusCeil === null ? "undefined (overflow)" : String(failsafeNPlusCeil), benchmarkLabel],
       ],
     },
   });

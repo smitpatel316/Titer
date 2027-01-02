@@ -83,7 +83,7 @@ export function RhampseqEditQcDialog({ open, onClose, onCreateTable }: { open: b
           <>
             <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="rhamp-output">
               {tab === "rhamp-pcr-mix" && mixRes.ok && `Samples=${String(mixRes.sampleCount)} · Mix=${mixRes.totalMasterMixUl.toFixed(1)}uL · ${mixRes.verdict}`}
-              {tab === "rhamp-edit-qc" && edRes.ok && `Net=${edRes.netEditPct.toFixed(2)}% · SNR=${edRes.signalToBgRatio.toFixed(1)}x · ${edRes.verdict}`}
+              {tab === "rhamp-edit-qc" && edRes.ok && `Net=${edRes.netEditPct.toFixed(2)}% · SNR=${edRes.signalToBgRatio === null ? "undefined (zero background)" : `${edRes.signalToBgRatio.toFixed(1)}x`} · ${edRes.verdict}`}
               {tab === "rhamp-uniformity-qc" && unRes.ok && `Unif=${unRes.uniformityPct.toFixed(1)}% · Dropouts=${String(unRes.dropoutTargets)} · ${unRes.verdict}`}
             </div>
             {onCreateTable && <Button data-testid="rhamp-insert-btn" onClick={() => onCreateTable(active.tableData)}>Insert Table</Button>}

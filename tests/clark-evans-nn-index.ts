@@ -19,6 +19,9 @@ if (don.ok) {
   assert.ok(don.expectedCsrDist > 0.5);
 }
 
-assert.equal(computeClarkEvans({ meanObservedDist: 0, pointCount: 100, studyArea: 100, perimeter: 0 }).ok, false);
-assert.equal(computeClarkEvans({ meanObservedDist: 1, pointCount: 3, studyArea: 100, perimeter: 0 }).ok, false);
+// Sweep210: meanObservedDist=0 (R=0) and pointCount 2-3 now compute.
+const zeroDist = computeClarkEvans({ meanObservedDist: 0, pointCount: 100, studyArea: 100, perimeter: 0 });
+assert.equal(zeroDist.ok, true);
+if (zeroDist.ok) assert.equal(zeroDist.clarkEvansR, 0);
+assert.equal(computeClarkEvans({ meanObservedDist: 1, pointCount: 3, studyArea: 100, perimeter: 0 }).ok, true);
 console.log("ok   clark-evans-nn-index tests passed");

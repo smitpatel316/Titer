@@ -25,9 +25,31 @@ export function computeMosierComposite(input: {
   if (!variances.every((v) => Number.isFinite(v) && v >= 0)) return { ok: false, error: "All component variances must be finite and >= 0." };
   if (!reliabilities.every((r) => Number.isFinite(r) && r >= 0 && r <= 1)) return { ok: false, error: "All component reliabilities must be finite in [0, 1]." };
   if (!Number.isFinite(compositeVariance) || compositeVariance <= 0) return { ok: false, error: "Composite variance must be finite and > 0." };
-  let errRatio = 0;
+  // Sweep210: log-domain error ratio (w^2*v can overflow), plus
+  // consistency guards. errRatio > 1 (1e-9 tolerance) means the stated
+  // composite variance is smaller than the measurement-error variance
+  // alone (weights [10,10], var [100,100], rel [0,0], compVar 1 gave
+  // -9999); all-zero signal (every w_i^2*v_i = 0) fabricated rel=1
+  // against a positive composite variance. Both error loudly.
+  let signal = 0;
+  const logTerms: number[] = [];
   for (let i = 0; i < weights.length; i++) {
-    errRatio += (weights[i] * weights[i] * variances[i] * (1 - reliabilities[i])) / compositeVariance;
+    if (weights[i] !== 0 && variances[i] > 0) signal++;
+    if (weights[i] !== 0 && variances[i] > 0 && reliabilities[i] < 1) {
+      logTerms.push(2 * Math.log(Math.abs(weights[i])) + Math.log(variances[i]) + Math.log(1 - reliabilities[i]) - Math.log(compositeVariance));
+    }
+  }
+  if (signal === 0) {
+    return { ok: false, error: "Inconsistent inputs: every w_i^2 * Var_i is 0, so a positive composite variance cannot arise from these components." };
+  }
+  let errRatio = 0;
+  if (logTerms.length > 0) {
+    const logMax = Math.max(...logTerms);
+    const logErr = logMax + Math.log(logTerms.reduce((acc, t) => acc + Math.exp(t - logMax), 0));
+    if (logErr > Math.log1p(1e-9)) {
+      return { ok: false, error: "Inconsistent inputs: measurement-error variance exceeds compositeVariance (Mosier reliability would be negative beyond tolerance)." };
+    }
+    errRatio = Math.exp(logErr);
   }
   const mosierRel = 1 - errRatio;
   const kParts = weights.length;

@@ -7,8 +7,8 @@ const exact = computeCalinskiHarabasz({ groups: [[0, 2], [10, 12]] });
 assert.equal(exact.ok, true);
 if (exact.ok) {
   assert.ok(Math.abs(exact.chIndex - 50) < 1e-12);
-  assert.ok(Math.abs(exact.ssBetween - 100) < 1e-12);
-  assert.ok(Math.abs(exact.ssWithin - 4) < 1e-12);
+  assert.ok(Math.abs((exact.ssBetween as number) - 100) < 1e-12);
+  assert.ok(Math.abs((exact.ssWithin as number) - 4) < 1e-12);
   assert.equal(exact.k, 2);
   assert.equal(exact.totalN, 4);
   assert.equal(exact.tableData.columns.length, 3);

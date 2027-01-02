@@ -18,13 +18,23 @@ export function computeKristofThreePart(input: { c12: number; c13: number; c23: 
   if (![c12, c13, c23, varTotal].every((v) => Number.isFinite(v) && v > 0)) {
     return { ok: false, error: "All three part covariances (c12, c13, c23) and varTotal must be finite and > 0." };
   }
-  const s = Math.max(c12, c13, c23);
-  const x12 = c12 / s; const x13 = c13 / s; const x23 = c23 / s;
-  const sumSqrt =
-    Math.sqrt((x12 * x13) / x23) +
-    Math.sqrt((x12 * x23) / x13) +
-    Math.sqrt((x13 * x23) / x12);
-  const kristofRel = (s / varTotal) * sumSqrt * sumSqrt;
+  // Sweep210: log-domain form. c12=c13=1e-10, c23=1e-320, varTotal=1e300
+  // has true reliability 1.0, but the direct scaled form overflows
+  // sqrt(x12*x13/x23) to Infinity. Terms t_i = sqrt(c_ij*c_ik/c_jk);
+  // rel = (t1+t2+t3)^2 / varTotal via log-sum-exp.
+  const logTerms = [
+    0.5 * (Math.log(c12) + Math.log(c13) - Math.log(c23)),
+    0.5 * (Math.log(c12) + Math.log(c23) - Math.log(c13)),
+    0.5 * (Math.log(c13) + Math.log(c23) - Math.log(c12)),
+  ];
+  const logMax = Math.max(...logTerms);
+  const logSum = logMax + Math.log(logTerms.reduce((acc, t) => acc + Math.exp(t - logMax), 0));
+  const kristofRel = Math.exp(2 * logSum - Math.log(varTotal));
+  // Reliability above 1 (beyond 1e-9 tolerance) means the covariances and
+  // varTotal are mutually inconsistent (c=4,4,4, varTotal=10 gave 3.6).
+  if (kristofRel > 1 + 1e-9) {
+    return { ok: false, error: "Inconsistent inputs: Kristof reliability exceeds 1; part covariances are too large for varTotal." };
+  }
   const trueVarRatio = kristofRel;
   return finiteOk({
     ok: true, kristofRel, trueVarRatio,

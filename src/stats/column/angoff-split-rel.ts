@@ -12,7 +12,7 @@ export function parseAngoffSplitText(raw: string): Result<{ var1: number; var2: 
 }
 
 export function computeAngoffSplit(input: { var1: number; var2: number; cov12: number }): Result<{
-  angoffRel: number; varTotal: number; tableData: TableData;
+  angoffRel: number; varTotal: number | null; tableData: TableData;
 }> {
   const { var1, var2, cov12 } = input ?? {};
   if (!Number.isFinite(var1) || var1 <= 0 || !Number.isFinite(var2) || var2 <= 0) {
@@ -30,7 +30,16 @@ export function computeAngoffSplit(input: { var1: number; var2: number; cov12: n
   const den = vt - ((v1 - v2) * (v1 - v2)) / vt;
   if (den <= 0) return { ok: false, error: "Degenerate denominator in Angoff-Feldt formula." };
   const angoffRel = (4 * c) / den;
-  const varTotal = var1 + var2 + 2 * cov12;
+  // Sweep210: reliability outside [-1, 1] (1e-9 tolerance) is impossible
+  // (var1=var2=1, cov=-0.99 gave -198 as the total variance collapses);
+  // error loudly. Moderate negative estimates remain reportable.
+  if (angoffRel < -1 - 1e-9 || angoffRel > 1 + 1e-9) {
+    return { ok: false, error: "Inconsistent inputs: Angoff reliability falls outside [-1, 1]; half variances/covariance are incompatible." };
+  }
+  // Raw total can overflow (var=1e308) even though the scaled reliability
+  // is fine; report null instead of rejecting the whole result.
+  const varTotalRaw = vt * s;
+  const varTotal = Number.isFinite(varTotalRaw) ? varTotalRaw : null;
   return finiteOk({
     ok: true, angoffRel, varTotal,
     tableData: {
@@ -39,7 +48,7 @@ export function computeAngoffSplit(input: { var1: number; var2: number; cov12: n
         ["Angoff reliability (r_AF)", angoffRel.toFixed(4), "4*Cov / (Var_T - (Var_1 - Var_2)^2 / Var_T)"],
         ["Half variances (Var_1, Var_2)", `${var1.toFixed(3)}, ${var2.toFixed(3)}`, "Allows non-parallel halves of unequal length"],
         ["Half covariance (Cov_12)", cov12.toFixed(3), "Observed covariance between halves"],
-        ["Total variance Var(T)", varTotal.toFixed(3), "Var_1 + Var_2 + 2*Cov_12"],
+        ["Total variance Var(T)", varTotal === null ? "undefined (overflow)" : varTotal.toFixed(3), "Var_1 + Var_2 + 2*Cov_12"],
       ],
     },
   });

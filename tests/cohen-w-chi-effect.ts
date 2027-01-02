@@ -5,9 +5,9 @@ import { computeCohenWChiEffect, parseCohenWPairedText } from "../src/stats/colu
 const r = computeCohenWChiEffect({ p0: [0.25, 0.25, 0.25, 0.25], p1: [0.40, 0.25, 0.20, 0.15], sampleSizeN: 100 });
 assert.equal(r.ok, true);
 if (r.ok) {
-  assert.ok(Math.abs(r.wSquared - 0.14) < 1e-12);
+  assert.ok(Math.abs((r.wSquared as number) - 0.14) < 1e-12);
   assert.ok(Math.abs(r.cohenW - Math.sqrt(0.14)) < 1e-12);
-  assert.ok(Math.abs(r.noncentralityLambda - 14) < 1e-12);
+  assert.ok(Math.abs((r.noncentralityLambda as number) - 14) < 1e-12);
   assert.equal(r.tableData.columns.length, 3);
 }
 

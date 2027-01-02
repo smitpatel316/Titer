@@ -38,7 +38,7 @@ export function FBetaPrecisionRecallPanel({ onCreateTable }: { onCreateTable?: (
       ) : (
         <>
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="fb-output">
-            F_{res.beta.toFixed(1)}={res.fBeta.toFixed(4)} · F1={res.f1.toFixed(4)} · PPV={res.precision.toFixed(4)} · TPR={res.recall.toFixed(4)}
+            F_{res.beta.toFixed(1)}={res.fBeta.toFixed(4)} · F1={res.f1.toFixed(4)} · PPV={res.precision === null ? "undefined" : res.precision.toFixed(4)} · TPR={res.recall === null ? "undefined" : res.recall.toFixed(4)}
           </div>
           {onCreateTable && (
             <Button data-testid="fb-insert-btn" onClick={() => onCreateTable(res.tableData)}>

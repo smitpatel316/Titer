@@ -26,7 +26,12 @@ export function computeEyraudAssoc(input: { a: number; b: number; c: number; d: 
     return { ok: false, error: "All 4 marginals (a+b, a+c, b+d, c+d) must be > 0." };
   }
   const nn = aa + bb + cc + dd;
-  const eyraudE = ((aa * dd - bb * cc) / (r1 * c1)) * ((nn / c2) * (nn / r2));
+  // Sweep210: log-magnitude form. With a=1, b=c=0, d=1e200 the scaled
+  // marginals r1=c1=1e-200, so r1*c1 underflows to 0 and the direct form
+  // returns Infinity; the true E ~ 1e200 is representable.
+  const det = aa * dd - bb * cc;
+  const logMag = 2 * Math.log(nn) + Math.log(Math.abs(det)) - Math.log(r1) - Math.log(c1) - Math.log(c2) - Math.log(r2);
+  const eyraudE = det === 0 ? 0 : Math.sign(det) * Math.exp(logMag);
   return finiteOk({
     ok: true, eyraudE,
     tableData: {

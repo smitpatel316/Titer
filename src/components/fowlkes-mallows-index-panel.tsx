@@ -33,7 +33,7 @@ export function FowlkesMallowsIndexPanel({ onCreateTable }: { onCreateTable?: (t
       ) : (
         <>
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="fm-output">
-            N={String(res.totalN)} · FM={res.fowlkesMallows.toFixed(4)} · ARI={res.adjustedRandIndex.toFixed(4)} · RI={res.randIndex.toFixed(4)} · {res.band}
+            N={res.totalN === null ? "undefined (overflow)" : String(res.totalN)} · FM={res.fowlkesMallows.toFixed(4)} · ARI={res.adjustedRandIndex.toFixed(4)} · RI={res.randIndex.toFixed(4)} · {res.band}
           </div>
           {onCreateTable && (
             <Button data-testid="fm-insert-btn" onClick={() => onCreateTable(res.tableData)}>
