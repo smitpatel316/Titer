@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computePzqDdiGate, computePzqSafetyGate, computePzqWtDose } from "../src/lib/praziquantel-pk-dosing-calc";
+const w = computePzqWtDose({ weightKg: 60, species: "mansoni_haematobium" });
+assert.equal(w.ok, true); assert.equal(w.totalMg, 2400);
+assert.equal(computePzqWtDose({ weightKg: 60, species: "bad" }).ok, false);
+const d = computePzqDdiGate({ cypInducer: "none" });
+assert.equal(d.ok, true); assert.ok(d.status.startsWith("CLEAR"));
+assert.equal(computePzqDdiGate({ cypInducer: "bad" }).ok, false);
+const s = computePzqSafetyGate({ cnsStatus: "ocular" });
+assert.equal(s.ok, true); assert.ok(s.status.startsWith("CONTRAINDICATED"));
+assert.equal(computePzqSafetyGate({ cnsStatus: "bad" }).ok, false);
+console.log("ok   praziquantel-pk-dosing-calc tests passed");

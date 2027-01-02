@@ -1,0 +1,21 @@
+import { useMemo, useState } from "react";
+import { Dialog } from "../ui/dialog";
+import { Button } from "../ui/controls";
+import type { TableData } from "../store/types";
+import { computePzqDdiGate, computePzqSafetyGate, computePzqWtDose, parseStrictFinite } from "../lib/praziquantel-pk-dosing-calc";
+type Tab = "pzq-wt-dose" | "pzq-ddi-gate" | "pzq-safety-gate";
+export function PraziquantelPkDosingDialog({ open, onClose, onCreateTable }: { open: boolean; onClose: () => void; onCreateTable?: (table: TableData) => void }) {
+  const [tab, setTab] = useState<Tab>("pzq-wt-dose");
+  const [wt, setWt] = useState("60"); const [sp, setSp] = useState("mansoni_haematobium"); const [ddi, setDdi] = useState("none"); const [cns, setCns] = useState("none");
+  const wRes = useMemo(() => { const v = parseStrictFinite(wt); return v === null ? { ok: false as const, error: "Weight must be finite." } : computePzqWtDose({ weightKg: v, species: sp }); }, [wt, sp]);
+  const dRes = useMemo(() => computePzqDdiGate({ cypInducer: ddi }), [ddi]);
+  const sRes = useMemo(() => computePzqSafetyGate({ cnsStatus: cns }), [cns]);
+  const active = tab === "pzq-wt-dose" ? wRes : tab === "pzq-ddi-gate" ? dRes : sRes;
+  return (<Dialog open={open} onClose={onClose} title="Praziquantel PK Dosing"><div className="flex flex-col gap-3 text-small">
+    <div className="flex gap-1">{([["pzq-wt-dose", "Weight Dose"], ["pzq-ddi-gate", "CYP3A4 DDI"], ["pzq-safety-gate", "CNS/Ocular"]] as [Tab, string][]).map(([id, label]) => (<button key={id} type="button" data-testid={`pzq-tab-${id}`} onClick={() => setTab(id)} className={`rounded border px-2 py-1 text-xs ${tab === id ? "border-accent bg-accent text-white" : "border-separator bg-control text-secondary"}`}>{label}</button>))}</div>
+    {tab === "pzq-wt-dose" && (<div className="flex flex-col gap-2"><label className="flex flex-col gap-1 text-secondary"><span>Weight (kg)</span><input aria-label="Weight in kg" data-testid="pzq-wt" value={wt} onChange={(e) => setWt(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 font-mono text-primary" /></label><label className="flex flex-col gap-1 text-secondary"><span>Schistosoma species</span><select aria-label="Schistosoma species" data-testid="pzq-sp" value={sp} onChange={(e) => setSp(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary"><option value="mansoni_haematobium">S. mansoni / haematobium (40 mg/kg)</option><option value="japonicum_mekongi">S. japonicum / mekongi (60 mg/kg)</option></select></label></div>)}
+    {tab === "pzq-ddi-gate" && <label className="flex flex-col gap-1 text-secondary"><span>Strong CYP3A4 inducer</span><select aria-label="Strong CYP3A4 inducer" data-testid="pzq-ddi" value={ddi} onChange={(e) => setDdi(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary"><option value="none">None</option><option value="rifampin">Rifampin</option><option value="anticonvulsant">Phenytoin / Carbamazepine</option></select></label>}
+    {tab === "pzq-safety-gate" && <label className="flex flex-col gap-1 text-secondary"><span>CNS / ocular involvement</span><select aria-label="CNS or ocular involvement" data-testid="pzq-cns" value={cns} onChange={(e) => setCns(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary"><option value="none">None</option><option value="neurocysticercosis">Neurocysticercosis</option><option value="ocular">Ocular cysticercosis</option></select></label>}
+    {!active.ok ? <div role="alert" data-testid="pzq-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div> : (<><div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="pzq-output">{tab === "pzq-wt-dose" && wRes.ok && `Total=${wRes.totalMg.toFixed(0)}mg (${String(wRes.mgPerKg)}mg/kg)`}{tab === "pzq-ddi-gate" && dRes.ok && `DDI=${dRes.cypInducer} · ${dRes.status}`}{tab === "pzq-safety-gate" && sRes.ok && `CNS=${sRes.cnsStatus} · ${sRes.status}`}</div>{onCreateTable && <Button data-testid="pzq-insert-btn" onClick={() => onCreateTable(active.tableData)}>Insert Table</Button>}</>)}
+  </div></Dialog>);
+}
