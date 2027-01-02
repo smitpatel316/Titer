@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeJoreskogRho, parseJoreskogLoadingsText } from "../src/stats/column/joreskog-rho-rel";
+assert.equal(parseJoreskogLoadingsText("0.8 0.8 0.8 0.8").ok, true);
+const r = computeJoreskogRho({ loadings: [0.8, 0.8, 0.8, 0.8] });
+assert.equal(r.ok, true);
+assert.ok(Math.abs(r.rhoC - 10.24 / 11.68) < 1e-12);
+assert.ok(Math.abs(r.ave - 0.64) < 1e-12);
+assert.equal(computeJoreskogRho({ loadings: [0.8] }).ok, false);
+assert.equal(computeJoreskogRho({ loadings: [0.8, 1.2] }).ok, false);
+console.log("ok   joreskog-rho-rel tests passed");

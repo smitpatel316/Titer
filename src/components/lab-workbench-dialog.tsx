@@ -890,6 +890,10 @@ import { GowerLegendreSimPanel } from "./gower-legendre-sim-panel";
 import { CicchettiFeinsteinPposPanel } from "./cicchetti-feinstein-ppos-panel";
 import { HtgtsTranslocQcDialog } from "./htgts-transloc-qc-dialog";
 import { IvermectinPkDosingDialog } from "./ivermectin-pk-dosing-dialog";
+import { PearsonHeronCosPanel } from "./pearson-heron-cos-panel";
+import { JoreskogRhoRelPanel } from "./joreskog-rho-rel-panel";
+import { DsbcaptureSeqQcDialog } from "./dsbcapture-seq-qc-dialog";
+import { NitazoxanidePkDosingDialog } from "./nitazoxanide-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1810,6 +1814,10 @@ export function LabWorkbenchDialog({
         return <GowerLegendreSimPanel onCreateTable={createTable("Gower-Legendre")} />;
       case "cicchetti-feinstein-ppos":
         return <CicchettiFeinsteinPposPanel onCreateTable={createTable("Cicchetti-Feinstein")} />;
+      case "pearson-heron-cos":
+        return <PearsonHeronCosPanel onCreateTable={createTable("Pearson-Heron Qcos")} />;
+      case "joreskog-rho-rel":
+        return <JoreskogRhoRelPanel onCreateTable={createTable("Joreskog Rho")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -4900,6 +4908,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "ivermectin-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Ivermectin PK")}
+      />
+      <DsbcaptureSeqQcDialog
+        open={openDialogId === "dsbcapture-seq-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DSBCapture QC")}
+      />
+      <NitazoxanidePkDosingDialog
+        open={openDialogId === "nitazoxanide-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Nitazoxanide PK")}
       />
     </>
   );
