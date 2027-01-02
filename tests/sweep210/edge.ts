@@ -60,7 +60,7 @@ assert.ok(theil.ok && Math.abs(theil.uColGivenRow - 1) < 1e-9, "Theil [[1e18,0],
 const besd = computeRosenthalBesd({ inputType: "pearson-r", value: 1e-13 });
 assert.ok(besd.ok && besd.impliedNnt !== null && Math.abs((besd.impliedNnt as number) / 1e13 - 1) < 1e-9, "BESD r=1e-13 NNT=1e13");
 const besdNeg = computeRosenthalBesd({ inputType: "pearson-r", value: -0.1 });
-assert.ok(besdNeg.ok && besdNeg.tableData.rows.some((r) => r[0].includes("NNH")), "negative r labelled NNH");
+assert.ok(besdNeg.ok && besdNeg.tableData.rows.some((r) => (r[0] as string).includes("NNH")), "negative r labelled NNH");
 
 // 5. Caps + PEM sanity.
 assert.equal(computeGdsOdnMix({ nSamples: 10001, overage: 1.1 }).ok, false);
