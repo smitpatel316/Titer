@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computePemExtMix, computePemRatioQc, computePemRmbQc } from "../src/lib/pem-seq-dsb-qc-calc";
+const m = computePemExtMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 220) < 1e-9);
+const r = computePemRatioQc({ editPct: 50, translocPct: 0.5 });
+assert.equal(r.ok, true); assert.ok(Math.abs(r.translocPer100Edits - 1.0) < 1e-9);
+const b = computePemRmbQc({ rmbUniquePct: 45 });
+assert.equal(b.ok, true); assert.ok(b.status.startsWith("PASS"));
+assert.equal(computePemRatioQc({ editPct: 0, translocPct: 0.5 }).ok, false);
+console.log("ok   pem-seq-dsb-qc-calc tests passed");
