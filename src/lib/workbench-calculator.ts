@@ -1103,6 +1103,10 @@ import { computeTschuprowT } from "../stats/column/tschuprow-t-contingency";
 import { computeOrwinFailsafeN } from "../stats/column/orwin-failsafe-n";
 import { computeEndPlugMix, computeEndResectionQc, computeEndStrandQc } from "./end-seq-dsb-qc-calc";
 import { computeFexMealVomitGate, computeFexQtcCsfGate, computeFexTierDose } from "./fexinidazole-pk-dosing-calc";
+import { computeFreemanTheta } from "../stats/column/freeman-theta-ordinal";
+import { computeRosenthalBesd } from "../stats/column/rosenthal-besd-effect";
+import { computeT7e1DigestMix, computeT7e1IndelCalc, computeT7e1WtQc } from "./t7e1-mismatch-qc-calc";
+import { computeDecFilariaDose, computeDecLoaloaGate, computeDecOnchoUrineGate } from "./diethylcarbamazine-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3285,6 +3289,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "orwin-failsafe-n": { studyCount: 18, observedMeanEffect: 0.55, criterionEffect: 0.20, missingStudyEffect: 0 },
   "end-seq-dsb-qc": { mode: "end-plug-mix", plugCount: 6, cellsPerPlugMillions: 10, plugVolUl: 100, bluntingRxnUl: 150, overagePct: 10 },
   "fexinidazole-pk-dosing": { mode: "fex-tier-dose", weightKg: 55, ageYears: 24 },
+  "freeman-theta-ordinal": { counts: [[18, 8, 2], [6, 14, 10], [2, 7, 21]] },
+  "rosenthal-besd-effect": { inputType: "pearson-r", value: 0.32 },
+  "t7e1-mismatch-qc": { mode: "t7e1-indel-calc", uncutBandIntensity: 6400, cutBand1Intensity: 2200, cutBand2Intensity: 1400 },
+  "diethylcarbamazine-pk-dosing": { mode: "dec-filaria-dose", indication: "lymphatic-filariasis-12d", weightKg: 65, tabletStrengthMg: 50 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -7208,6 +7216,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "fex-meal-gate") return computeFexMealVomitGate(input as never);
         if (mode === "fex-qtc-csf-gate") return computeFexQtcCsfGate(input as never);
         return computeFexTierDose(input as never);
+      }
+      case "freeman-theta-ordinal": return computeFreemanTheta(input as never);
+      case "rosenthal-besd-effect": return computeRosenthalBesd(input as never);
+      case "t7e1-mismatch-qc": {
+        const mode = modeOf(input, ["t7e1-indel-calc", "t7e1-digest-mix", "t7e1-wt-qc"], "t7e1-indel-calc");
+        if (mode === "t7e1-digest-mix") return computeT7e1DigestMix(input as never);
+        if (mode === "t7e1-wt-qc") return computeT7e1WtQc(input as never);
+        return computeT7e1IndelCalc(input as never);
+      }
+      case "diethylcarbamazine-pk-dosing": {
+        const mode = modeOf(input, ["dec-filaria-dose", "dec-loaloa-gate", "dec-oncho-urine-gate"], "dec-filaria-dose");
+        if (mode === "dec-loaloa-gate") return computeDecLoaloaGate(input as never);
+        if (mode === "dec-oncho-urine-gate") return computeDecOnchoUrineGate(input as never);
+        return computeDecFilariaDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

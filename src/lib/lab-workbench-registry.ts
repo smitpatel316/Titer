@@ -8594,6 +8594,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Fexinidazole 10-day weight-tiered oral HAT dosing, solid-meal/emesis bioavailability gate, and QTcF/CSF-WBC/hepatic gate.",
     keywords: ["fexinidazole", "hat", "trypanosomiasis", "qtcf", "csf", "oral", "meal", "pk", "dosing"],
   },
+  {
+    id: "freeman-theta-ordinal",
+    title: "Freeman's theta Nominal-Ordinal Association",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Freeman (1965) theta coefficient measuring directional ordering of an ordinal variable across nominal groups.",
+    keywords: ["freeman", "theta", "nominal", "ordinal", "association", "nonparametric", "contingency"],
+  },
+  {
+    id: "rosenthal-besd-effect",
+    title: "Rosenthal-Rubin BESD Effect Display",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Rosenthal & Rubin (1982) Binomial Effect Size Display converting r or Cohen d to 50/50 success rates, RR, OR, and NNT.",
+    keywords: ["rosenthal", "rubin", "besd", "binomial-effect-size", "nnt", "odds-ratio", "relative-risk", "effect-size"],
+  },
+  {
+    id: "t7e1-mismatch-qc",
+    title: "T7E1 Mismatch Cleavage Assay QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "T7 Endonuclease I heteroduplex digest planner, densitometry indel % calculator, and WT background/band-separation QC.",
+    keywords: ["t7e1", "t7-endonuclease", "mismatch", "indel", "densitometry", "crispr", "heteroduplex", "qc"],
+  },
+  {
+    id: "diethylcarbamazine-pk-dosing",
+    title: "Diethylcarbamazine (DEC) Filariasis PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "DEC filariasis/TPE/loiasis weight dosing, Loa loa microfilaremia encephalopathy gate, and onchocerciasis/urinary-pH gate.",
+    keywords: ["diethylcarbamazine", "dec", "filariasis", "loiasis", "loa-loa", "onchocerciasis", "encephalopathy", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

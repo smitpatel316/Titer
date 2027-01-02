@@ -942,6 +942,10 @@ import { TschuprowTContingencyPanel } from "./tschuprow-t-contingency-panel";
 import { OrwinFailsafeNPanel } from "./orwin-failsafe-n-panel";
 import { EndSeqDsbQcDialog } from "./end-seq-dsb-qc-dialog";
 import { FexinidazolePkDosingDialog } from "./fexinidazole-pk-dosing-dialog";
+import { FreemanThetaOrdinalPanel } from "./freeman-theta-ordinal-panel";
+import { RosenthalBesdEffectPanel } from "./rosenthal-besd-effect-panel";
+import { T7e1MismatchQcDialog } from "./t7e1-mismatch-qc-dialog";
+import { DiethylcarbamazinePkDosingDialog } from "./diethylcarbamazine-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1914,6 +1918,10 @@ export function LabWorkbenchDialog({
         return <TschuprowTContingencyPanel onCreateTable={createTable("Tschuprow T Contingency")} />;
       case "orwin-failsafe-n":
         return <OrwinFailsafeNPanel onCreateTable={createTable("Orwin Fail-Safe N")} />;
+      case "freeman-theta-ordinal":
+        return <FreemanThetaOrdinalPanel onCreateTable={createTable("Freeman theta")} />;
+      case "rosenthal-besd-effect":
+        return <RosenthalBesdEffectPanel onCreateTable={createTable("Rosenthal BESD")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -5134,6 +5142,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "fexinidazole-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Fexinidazole PK")}
+      />
+      <T7e1MismatchQcDialog
+        open={openDialogId === "t7e1-mismatch-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("T7E1 QC")}
+      />
+      <DiethylcarbamazinePkDosingDialog
+        open={openDialogId === "diethylcarbamazine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DEC PK")}
       />
     </>
   );
