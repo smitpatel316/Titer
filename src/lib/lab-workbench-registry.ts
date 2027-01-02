@@ -8754,6 +8754,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Melarsoprol 10-day continuous 2.2 mg/kg/d stage-2 T. b. rhodesiense dosing, prednisolone prophylaxis, and encephalopathy gate.",
     keywords: ["melarsoprol", "hat", "rhodesiense", "encephalopathy", "prednisolone", "arsenical", "pk", "dosing"],
   },
+  {
+    id: "tucker-congruence-phi",
+    title: "Tucker Factor Congruence (phi)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Tucker's factor congruence coefficient (phi), sign-invariant |phi|, vector angle, and Lorenzo-Seva similarity band.",
+    keywords: ["tucker", "congruence", "phi", "factor-analysis", "loading-similarity", "psychometrics"],
+  },
+  {
+    id: "fowlkes-mallows-index",
+    title: "Fowlkes-Mallows & Adjusted Rand Index",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Fowlkes-Mallows index (FM), Rand Index (RI), and Hubert-Arabie Adjusted Rand Index (ARI) from an RxC clustering matrix.",
+    keywords: ["fowlkes-mallows", "adjusted-rand", "ari", "rand-index", "clustering", "partition-agreement"],
+  },
+  {
+    id: "chia-pet-loop-qc",
+    title: "ChIA-PET Chromatin Interaction QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "ChIA-PET bridge-linker ligation & ChIP mix planner, intra-long vs inter-chromosomal PET ratio QC, and anchor/cluster QC.",
+    keywords: ["chia-pet", "chromatin-loops", "bridge-linker", "pet", "frip", "3d-genome", "qc"],
+  },
+  {
+    id: "meglumine-antimoniate-pk",
+    title: "Meglumine Antimoniate (Glucantime) PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Meglumine antimoniate (81 mg SbV/mL) WHO 20 mg SbV/kg/d leishmaniasis dosing, ECG QTcF/K+/Mg2+ gate, and pancreas/LFT/renal gate.",
+    keywords: ["meglumine-antimoniate", "glucantime", "antimonial", "leishmaniasis", "sbv", "qtc", "pk", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(

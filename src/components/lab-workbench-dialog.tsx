@@ -962,6 +962,10 @@ import { MinkowskiLpDistPanel } from "./minkowski-lp-dist-panel";
 import { CohenF2LocalRegPanel } from "./cohen-f2-local-reg-panel";
 import { HiChipLoopQcDialog } from "./hi-chip-loop-qc-dialog";
 import { MelarsoprolPkDosingDialog } from "./melarsoprol-pk-dosing-dialog";
+import { TuckerCongruencePhiPanel } from "./tucker-congruence-phi-panel";
+import { FowlkesMallowsIndexPanel } from "./fowlkes-mallows-index-panel";
+import { ChiaPetLoopQcDialog } from "./chia-pet-loop-qc-dialog";
+import { MeglumineAntimoniatePkDialog } from "./meglumine-antimoniate-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1954,6 +1958,10 @@ export function LabWorkbenchDialog({
         return <MinkowskiLpDistPanel onCreateTable={createTable("Minkowski L_p Distance")} />;
       case "cohen-f2-local-reg":
         return <CohenF2LocalRegPanel onCreateTable={createTable("Cohen Local f^2")} />;
+      case "tucker-congruence-phi":
+        return <TuckerCongruencePhiPanel onCreateTable={createTable("Tucker Congruence phi")} />;
+      case "fowlkes-mallows-index":
+        return <FowlkesMallowsIndexPanel onCreateTable={createTable("Fowlkes-Mallows & ARI")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -5224,6 +5232,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "melarsoprol-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Melarsoprol PK")}
+      />
+      <ChiaPetLoopQcDialog
+        open={openDialogId === "chia-pet-loop-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ChIA-PET QC")}
+      />
+      <MeglumineAntimoniatePkDialog
+        open={openDialogId === "meglumine-antimoniate-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Meglumine Antimoniate PK")}
       />
     </>
   );
