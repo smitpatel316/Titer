@@ -950,6 +950,10 @@ import { CohenWChiEffectPanel } from "./cohen-w-chi-effect-panel";
 import { HerfindahlHhiConcPanel } from "./herfindahl-hhi-conc-panel";
 import { CutTagChromatinQcDialog } from "./cut-tag-chromatin-qc-dialog";
 import { NiclosamidePkDosingDialog } from "./niclosamide-pk-dosing-dialog";
+import { TheilUUncertaintyPanel } from "./theil-u-uncertainty-panel";
+import { CohenFAnovaEffectPanel } from "./cohen-f-anova-effect-panel";
+import { CutRunChromatinQcDialog } from "./cut-run-chromatin-qc-dialog";
+import { ArtemetherLumefantrinePkDosingDialog } from "./artemether-lumefantrine-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1930,6 +1934,10 @@ export function LabWorkbenchDialog({
         return <CohenWChiEffectPanel onCreateTable={createTable("Cohen w Effect Size")} />;
       case "herfindahl-hhi-conc":
         return <HerfindahlHhiConcPanel onCreateTable={createTable("Herfindahl HHI")} />;
+      case "theil-u-uncertainty":
+        return <TheilUUncertaintyPanel onCreateTable={createTable("Theil U Uncertainty")} />;
+      case "cohen-f-anova-effect":
+        return <CohenFAnovaEffectPanel onCreateTable={createTable("Cohen f Effect Size")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -5170,6 +5178,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "niclosamide-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Niclosamide PK")}
+      />
+      <CutRunChromatinQcDialog
+        open={openDialogId === "cut-run-chromatin-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CUT&RUN QC")}
+      />
+      <ArtemetherLumefantrinePkDosingDialog
+        open={openDialogId === "artemether-lumefantrine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Artemether-Lumefantrine PK")}
       />
     </>
   );

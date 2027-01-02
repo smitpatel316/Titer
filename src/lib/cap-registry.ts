@@ -1408,6 +1408,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/herfindahl-hhi-conc.ts:parseHhiValuesText": "one pasted panel table/list",
   "src/lib/cut-tag-chromatin-qc-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/niclosamide-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/theil-u-uncertainty.ts:parseTheilUMatrixText": "one pasted panel table/list",
+  "src/stats/column/cohen-f-anova-effect.ts:parseCohenFNum": "one panel field",
+  "src/lib/cut-run-chromatin-qc-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/artemether-lumefantrine-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

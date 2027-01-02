@@ -8658,6 +8658,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Niclosamide weight-tiered cestode dosing (Taenia, D. latum, H. nana), T. solium cysticercosis/purgative gate, and chew counseling.",
     keywords: ["niclosamide", "cestode", "taenia", "hymenolepis", "diphyllobothrium", "cysticercosis", "purgative", "pk"],
   },
+  {
+    id: "theil-u-uncertainty",
+    title: "Theil's Uncertainty Coefficient U",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Theil's asymmetric U(Y|X), U(X|Y), symmetric U, and mutual information I(X;Y) in bits for R x C contingency tables.",
+    keywords: ["theil-u", "uncertainty-coefficient", "entropy", "mutual-information", "contingency", "asymmetric"],
+  },
+  {
+    id: "cohen-f-anova-effect",
+    title: "Cohen's f & f^2 ANOVA Effect Converter",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Cohen's f, f^2, and non-centrality lambda converted from partial eta^2 or ANOVA F(df1, df2).",
+    keywords: ["cohen-f", "cohen-f2", "anova", "partial-eta-squared", "noncentrality", "effect-size", "power"],
+  },
+  {
+    id: "cut-run-chromatin-qc",
+    title: "CUT&RUN pAG-MNase Chromatin QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "CUT&RUN pAG-MNase digestion mix planner, TF/mononucleosome fragment-size & FRiP QC, and spike-in calibration QC.",
+    keywords: ["cut-run", "cut&run", "pag-mnase", "chromatin", "frip", "spike-in", "nucleosome", "epigenomics", "qc"],
+  },
+  {
+    id: "artemether-lumefantrine-pk-dosing",
+    title: "Artemether-Lumefantrine Malaria PK",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Artemether-lumefantrine WHO 6-dose weight-band malaria schedule, fatty-meal/emesis gate, and QTc/CYP3A4-inducer gate.",
+    keywords: ["artemether", "lumefantrine", "malaria", "act", "qtc", "cyp3a4", "pk", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(
