@@ -958,6 +958,10 @@ import { GoodmanKruskalTauNomPanel } from "./goodman-kruskal-tau-nom-panel";
 import { RosembergFailsafeNPanel } from "./rosemberg-failsafe-n-panel";
 import { MicroCChromatinQcDialog } from "./micro-c-chromatin-qc-dialog";
 import { StibogluconatePkDosingDialog } from "./stibogluconate-pk-dosing-dialog";
+import { MinkowskiLpDistPanel } from "./minkowski-lp-dist-panel";
+import { CohenF2LocalRegPanel } from "./cohen-f2-local-reg-panel";
+import { HiChipLoopQcDialog } from "./hi-chip-loop-qc-dialog";
+import { MelarsoprolPkDosingDialog } from "./melarsoprol-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1946,6 +1950,10 @@ export function LabWorkbenchDialog({
         return <GoodmanKruskalTauNomPanel onCreateTable={createTable("Goodman-Kruskal tau")} />;
       case "rosemberg-failsafe-n":
         return <RosembergFailsafeNPanel onCreateTable={createTable("Rosenberg Fail-Safe N+")} />;
+      case "minkowski-lp-dist":
+        return <MinkowskiLpDistPanel onCreateTable={createTable("Minkowski L_p Distance")} />;
+      case "cohen-f2-local-reg":
+        return <CohenF2LocalRegPanel onCreateTable={createTable("Cohen Local f^2")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -5206,6 +5214,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "stibogluconate-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Stibogluconate PK")}
+      />
+      <HiChipLoopQcDialog
+        open={openDialogId === "hi-chip-loop-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("HiChIP QC")}
+      />
+      <MelarsoprolPkDosingDialog
+        open={openDialogId === "melarsoprol-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Melarsoprol PK")}
       />
     </>
   );
