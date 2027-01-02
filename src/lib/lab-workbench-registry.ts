@@ -8434,6 +8434,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Tinidazole indication-specific dosing, 72h ethanol disulfiram-window & CYP3A4 gate, and hemodialysis/hepatic gate.",
     keywords: ["tinidazole", "nitroimidazole", "giardiasis", "amebiasis", "disulfiram", "hemodialysis", "pk", "dosing"],
   },
+  {
+    id: "conger-multi-kappa",
+    title: "Conger Generalized Multi-Rater Kappa",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Conger (1980) exact multi-rater generalized kappa accounting for rater-specific marginal distributions vs Fleiss kappa.",
+    keywords: ["conger", "kappa", "multi-rater", "interrater", "agreement", "marginals", "fleiss", "cohen"],
+  },
+  {
+    id: "subkoviak-single-admin",
+    title: "Subkoviak Single-Admin Mastery Consistency",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Subkoviak (1976) single-administration mastery decision consistency p_0 and chance-corrected kappa_S under binomial error.",
+    keywords: ["subkoviak", "mastery", "decision-consistency", "cut-score", "binomial", "psychometrics", "kappa"],
+  },
+  {
+    id: "change-seq-offtarget-qc",
+    title: "CHANGE-seq Off-Target Assay QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "CHANGE-seq circularized gDNA mix planner, in-vitro RNP cleavage specificity QC, and circle-junction duplication QC.",
+    keywords: ["change-seq", "circularization", "tn5", "off-target", "crispr", "cleavage", "qc"],
+  },
+  {
+    id: "mebendazole-pk-dosing",
+    title: "Mebendazole Anthelmintic PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Mebendazole indication dosing, high-fat bioavailability & metronidazole SJS/TEN gate, and high-dose hepatic/neutropenia gate.",
+    keywords: ["mebendazole", "anthelmintic", "echinococcosis", "enterobiasis", "trichuriasis", "metronidazole", "sjs", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
