@@ -7,8 +7,8 @@ const fmt = (x: number): string => String(Number(x.toPrecision(6)));
 
 export function computeEurUnits(input: { enzymeActivityUnitsPerUl?: number, enzymeVolumeUl?: number }): Result<{ enzymeUnits: number; tableData: TableData }> {
   const enzymeActivityUnitsPerUl = input?.enzymeActivityUnitsPerUl ?? 5, enzymeVolumeUl = input?.enzymeVolumeUl ?? 2;
-  if (!(enzymeActivityUnitsPerUl >= 0 && enzymeActivityUnitsPerUl <= 1000000 && enzymeVolumeUl > 0 && enzymeVolumeUl <= 1000000 && enzymeActivityUnitsPerUl * enzymeVolumeUl <= 1000000000))
-    return { ok: false, error: "Require enzyme activity in [0, 1000000] units/uL, enzyme volume in (0, 1000000] uL, and implied units per reaction <= 1000000000." };
+  if (!(enzymeActivityUnitsPerUl >= 0 && enzymeActivityUnitsPerUl <= 1000000 && enzymeVolumeUl >= 0 && enzymeVolumeUl <= 1000000 && enzymeActivityUnitsPerUl * enzymeVolumeUl <= 1000000000))
+    return { ok: false, error: "Require enzyme activity in [0, 1000000] units/uL, enzyme volume in [0, 1000000] uL, and implied units per reaction <= 1000000000." };
   const enzymeUnits = enzymeActivityUnitsPerUl * enzymeVolumeUl;
   return finiteOk({ ok: true, enzymeUnits, tableData: { columns: ["Enzyme Units per Reaction", "Value"], rows: [["Enzyme units per reaction", fmt(enzymeUnits)]] } });
 }

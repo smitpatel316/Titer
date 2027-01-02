@@ -14,8 +14,8 @@ export function computeSrrSlope(input: { riseValue?: number, runValue?: number }
 }
 export function computeSrrRise(input: { slopeValue?: number, runValue?: number }): Result<{ riseValue: number; tableData: TableData }> {
   const slopeValue = input?.slopeValue ?? 2, runValue = input?.runValue ?? 3;
-  if (!(Math.abs(slopeValue) <= 1000000000000 && runValue !== 0 && Math.abs(runValue) <= 1000000000000 && Math.abs(slopeValue * runValue) <= 1000000000000))
-    return { ok: false, error: "Require slope in [-1000000000000, 1000000000000], a nonzero run in [-1000000000000, 1000000000000], and an implied rise in [-1000000000000, 1000000000000]." };
+  if (!(Math.abs(slopeValue) <= 1000000000000 && Math.abs(runValue) <= 1000000000000 && Math.abs(slopeValue * runValue) <= 1000000000000))
+    return { ok: false, error: "Require slope in [-1000000000000, 1000000000000], a run in [-1000000000000, 1000000000000], and an implied rise in [-1000000000000, 1000000000000]." };
   const riseValue = slopeValue * runValue;
   return finiteOk({ ok: true, riseValue, tableData: { columns: ["Slope from Rise and Run", "Value"], rows: [["Rise (y change)", fmt(riseValue)]] } });
 }
