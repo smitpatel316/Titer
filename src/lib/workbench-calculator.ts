@@ -1035,6 +1035,10 @@ import { computeSorgenfrei } from "../stats/column/sorgenfrei-binary-sim";
 import { computeBangdiwalaB } from "../stats/column/bangdiwala-b-agreement";
 import { computeCirLigMix, computeCirExoQc, computeCirEnrichQc } from "./circle-seq-qc-calc";
 import { computeArtWtDose, computeArtParaQc, computeArtPadhGate } from "./artesunate-pk-dosing-calc";
+import { computeLoevingerH } from "../stats/column/loevinger-h-assoc";
+import { computeFagerMcGowan } from "../stats/column/fager-mcgowan-sim";
+import { computeDisChipMix, computeDisEnrichQc, computeDisBlenderQc } from "./discover-seq-qc-calc";
+import { computeMefIndDose, computeMefNeuroGate, computeMefQtcGate } from "./mefloquine-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3149,6 +3153,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "bangdiwala-b-agreement": { a: 18, b: 2, c: 2, d: 18 },
   "circle-seq-qc": { mode: "cir-lig-mix", nSamples: 4 },
   "artesunate-pk-dosing": { mode: "art-wt-dose", weightKg: 70 },
+  "loevinger-h-assoc": { a: 18, b: 2, c: 2, d: 18 },
+  "fager-mcgowan-sim": { a: 18, b: 2, c: 2, d: 18 },
+  "discover-seq-qc": { mode: "dis-chip-mix", nSamples: 4 },
+  "mefloquine-pk-dosing": { mode: "mef-ind-dose", indication: "ppx" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6834,6 +6842,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "art-para-qc") return computeArtParaQc(input as never);
         if (mode === "art-padh-gate") return computeArtPadhGate(input as never);
         return computeArtWtDose(input as never);
+      }
+      case "loevinger-h-assoc": return computeLoevingerH(input as never);
+      case "fager-mcgowan-sim": return computeFagerMcGowan(input as never);
+      case "discover-seq-qc": {
+        const mode = modeOf(input, ["dis-chip-mix", "dis-enrich-qc", "dis-blender-qc"], "dis-chip-mix");
+        if (mode === "dis-enrich-qc") return computeDisEnrichQc(input as never);
+        if (mode === "dis-blender-qc") return computeDisBlenderQc(input as never);
+        return computeDisChipMix(input as never);
+      }
+      case "mefloquine-pk-dosing": {
+        const mode = modeOf(input, ["mef-ind-dose", "mef-neuro-gate", "mef-qtc-gate"], "mef-ind-dose");
+        if (mode === "mef-neuro-gate") return computeMefNeuroGate(input as never);
+        if (mode === "mef-qtc-gate") return computeMefQtcGate(input as never);
+        return computeMefIndDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

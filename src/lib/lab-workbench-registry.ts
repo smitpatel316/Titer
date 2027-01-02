@@ -8050,6 +8050,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "IV Artesunate severe malaria weight-tiered dosing, parasitemia step-down QC, and PADH gate.",
     keywords: ["artesunate", "malaria", "severe", "padh", "hemolysis", "pk"],
   },
+  {
+    id: "loevinger-h-assoc",
+    title: "Loevinger H Scalability Index",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Loevinger (1947) / Mokken scalability coefficient H = 1 - E_obs/E_exp for 2x2 binary items.",
+    keywords: ["loevinger", "mokken", "scalability", "guttman", "binary", "2x2"],
+  },
+  {
+    id: "fager-mcgowan-sim",
+    title: "Fager-McGowan Affinity Index",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Fager & McGowan (1963) sample-size-adjusted affinity index a/sqrt((a+b)(a+c)) - 1/(2*sqrt(max)).",
+    keywords: ["fager", "mcgowan", "affinity", "co-occurrence", "binary", "2x2"],
+  },
+  {
+    id: "discover-seq-qc",
+    title: "DISCOVER-seq MRE11 QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "DISCOVER-seq MRE11 ChIP-seq immunoprecipitation mix, peak enrichment QC, and BLENDER score QC.",
+    keywords: ["discover-seq", "mre11", "chip-seq", "blender", "crispr", "qc"],
+  },
+  {
+    id: "mefloquine-pk-dosing",
+    title: "Mefloquine PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Mefloquine malaria prophylaxis/treatment dosing, neuropsychiatric contraindication gate, and QTc gate.",
+    keywords: ["mefloquine", "malaria", "neuropsychiatric", "qtc", "prophylaxis", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

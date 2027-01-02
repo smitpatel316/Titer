@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeMefIndDose, computeMefNeuroGate, computeMefQtcGate } from "../src/lib/mefloquine-pk-dosing-calc";
+const d = computeMefIndDose({ indication: "ppx" });
+assert.equal(d.ok, true); assert.equal(d.saltMg, 250);
+assert.equal(computeMefIndDose({ indication: "bad" }).ok, false);
+const n = computeMefNeuroGate({ neuroHistory: "none" });
+assert.equal(n.ok, true); assert.ok(n.status.startsWith("ELIGIBLE"));
+assert.equal(computeMefNeuroGate({ neuroHistory: "invalid" }).ok, false);
+const q = computeMefQtcGate({ qtcMs: 420 });
+assert.equal(q.ok, true); assert.ok(q.status.startsWith("PROCEED"));
+assert.equal(computeMefQtcGate({ qtcMs: 900 }).ok, false);
+console.log("ok   mefloquine-pk-dosing-calc tests passed");
