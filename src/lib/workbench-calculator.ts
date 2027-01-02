@@ -1079,6 +1079,10 @@ import { computeJamesDemareeRwg } from "../stats/column/james-demaree-rwg";
 import { computeBrownHauensteinAwg } from "../stats/column/brown-hauenstein-awg";
 import { computeIdlvClisQc, computeIdlvLampcrQc, computeIdlvTransduction } from "./idlv-capture-qc-calc";
 import { computeSurOnchoGate, computeSurRenalGate, computeSurStage1Dose } from "./suramin-pk-dosing-calc";
+import { computeKelleyTrueScore } from "../stats/column/kelley-true-score";
+import { computeLordBinomialSem } from "../stats/column/lord-binomial-sem";
+import { computeTagNucleofection, computeTagSpecQc, computeTagStrandQc } from "./tag-seq-offtarget-qc-calc";
+import { computeTnzAlcoholGate, computeTnzIndicationDose, computeTnzOrganGate } from "./tinidazole-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3237,6 +3241,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "brown-hauenstein-awg": { ratings: [4, 4, 5, 4, 3, 4], scaleMin: 1, scaleMax: 5 },
   "idlv-capture-qc": { mode: "idlv-transduction", cellCount: 200000, targetMoi: 10, stockTiterTuPerMl: 50000000, reactionVolUl: 500, replicates: 3, overagePct: 10 },
   "suramin-pk-dosing": { mode: "sur-stage1-dose", weightKg: 65, patientGroup: "adult", vialStrengthMg: 1000 },
+  "kelley-true-score": { observedScore: 118, groupMean: 100, groupSd: 15, reliability: 0.88, confidenceLevel: "0.95" },
+  "lord-binomial-sem": { rawScore: 38, itemCount: 50, confidenceLevel: "0.95" },
+  "tag-seq-offtarget-qc": { mode: "tag-nucleofection", cas9Pmol: 20, sgrnaToCas9Ratio: 1.5, dsodnPmol: 10, replicates: 3, overagePct: 10 },
+  "tinidazole-pk-dosing": { mode: "tnz-indication-dose", indication: "giardiasis", patientGroup: "adult", tabletStrengthMg: 500 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -7076,6 +7084,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "sur-renal-gate") return computeSurRenalGate(input as never);
         if (mode === "sur-oncho-gate") return computeSurOnchoGate(input as never);
         return computeSurStage1Dose(input as never);
+      }
+      case "kelley-true-score": return computeKelleyTrueScore(input as never);
+      case "lord-binomial-sem": return computeLordBinomialSem(input as never);
+      case "tag-seq-offtarget-qc": {
+        const mode = modeOf(input, ["tag-nucleofection", "tag-spec-qc", "tag-strand-qc"], "tag-nucleofection");
+        if (mode === "tag-spec-qc") return computeTagSpecQc(input as never);
+        if (mode === "tag-strand-qc") return computeTagStrandQc(input as never);
+        return computeTagNucleofection(input as never);
+      }
+      case "tinidazole-pk-dosing": {
+        const mode = modeOf(input, ["tnz-indication-dose", "tnz-alcohol-gate", "tnz-organ-gate"], "tnz-indication-dose");
+        if (mode === "tnz-alcohol-gate") return computeTnzAlcoholGate(input as never);
+        if (mode === "tnz-organ-gate") return computeTnzOrganGate(input as never);
+        return computeTnzIndicationDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

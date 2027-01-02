@@ -918,6 +918,10 @@ import { JamesDemareeRwgPanel } from "./james-demaree-rwg-panel";
 import { BrownHauensteinAwgPanel } from "./brown-hauenstein-awg-panel";
 import { IdlvCaptureQcDialog } from "./idlv-capture-qc-dialog";
 import { SuraminPkDosingDialog } from "./suramin-pk-dosing-dialog";
+import { KelleyTrueScorePanel } from "./kelley-true-score-panel";
+import { LordBinomialSemPanel } from "./lord-binomial-sem-panel";
+import { TagSeqOfftargetQcDialog } from "./tag-seq-offtarget-qc-dialog";
+import { TinidazolePkDosingDialog } from "./tinidazole-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1866,6 +1870,10 @@ export function LabWorkbenchDialog({
         return <JamesDemareeRwgPanel onCreateTable={createTable("James-Demaree r_WG")} />;
       case "brown-hauenstein-awg":
         return <BrownHauensteinAwgPanel onCreateTable={createTable("Brown-Hauenstein a_WG")} />;
+      case "kelley-true-score":
+        return <KelleyTrueScorePanel onCreateTable={createTable("Kelley True Score")} />;
+      case "lord-binomial-sem":
+        return <LordBinomialSemPanel onCreateTable={createTable("Lord Binomial SEM")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -5026,6 +5034,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "suramin-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Suramin PK")}
+      />
+      <TagSeqOfftargetQcDialog
+        open={openDialogId === "tag-seq-offtarget-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("TAG-seq QC")}
+      />
+      <TinidazolePkDosingDialog
+        open={openDialogId === "tinidazole-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Tinidazole PK")}
       />
     </>
   );
