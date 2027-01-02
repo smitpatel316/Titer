@@ -914,6 +914,10 @@ import { AngoffSplitRelPanel } from "./angoff-split-rel-panel";
 import { GilmerFeldtRelPanel } from "./gilmer-feldt-rel-panel";
 import { PemSeqDsbQcDialog } from "./pem-seq-dsb-qc-dialog";
 import { ParomomycinPkDosingDialog } from "./paromomycin-pk-dosing-dialog";
+import { JamesDemareeRwgPanel } from "./james-demaree-rwg-panel";
+import { BrownHauensteinAwgPanel } from "./brown-hauenstein-awg-panel";
+import { IdlvCaptureQcDialog } from "./idlv-capture-qc-dialog";
+import { SuraminPkDosingDialog } from "./suramin-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1858,6 +1862,10 @@ export function LabWorkbenchDialog({
         return <AngoffSplitRelPanel onCreateTable={createTable("Angoff Split-Half")} />;
       case "gilmer-feldt-rel":
         return <GilmerFeldtRelPanel onCreateTable={createTable("Gilmer-Feldt")} />;
+      case "james-demaree-rwg":
+        return <JamesDemareeRwgPanel onCreateTable={createTable("James-Demaree r_WG")} />;
+      case "brown-hauenstein-awg":
+        return <BrownHauensteinAwgPanel onCreateTable={createTable("Brown-Hauenstein a_WG")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -5008,6 +5016,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "paromomycin-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Paromomycin PK")}
+      />
+      <IdlvCaptureQcDialog
+        open={openDialogId === "idlv-capture-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("IDLV Capture QC")}
+      />
+      <SuraminPkDosingDialog
+        open={openDialogId === "suramin-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Suramin PK")}
       />
     </>
   );

@@ -8370,6 +8370,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Paromomycin luminal amebiasis/giardiasis dosing, intestinal ulceration gate, and renal/ototoxicity gate.",
     keywords: ["paromomycin", "amebiasis", "giardiasis", "aminoglycoside", "luminal", "pk"],
   },
+  {
+    id: "james-demaree-rwg",
+    title: "James-Demaree r_WG Agreement",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "James, Demaree & Wolf (1984) within-group interrater agreement r_WG and multi-item r_WG(J) against discrete uniform null variance.",
+    keywords: ["james", "demaree", "wolf", "rwg", "rwgj", "interrater", "within-group", "agreement", "likert"],
+  },
+  {
+    id: "brown-hauenstein-awg",
+    title: "Brown-Hauenstein a_WG Agreement",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Brown & Hauenstein (2005) scale-invariant interrater agreement a_WG with feasible-mean range check.",
+    keywords: ["brown", "hauenstein", "awg", "interrater", "agreement", "scale-invariant", "feasible-mean"],
+  },
+  {
+    id: "idlv-capture-qc",
+    title: "IDLV Capture Off-Target QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "IDLV capture co-transduction mix planner, CLIS off-target specificity QC, and LAM-PCR junction complexity QC.",
+    keywords: ["idlv", "lentiviral", "clis", "lam-pcr", "off-target", "crispr", "dsb", "capture", "qc"],
+  },
+  {
+    id: "suramin-pk-dosing",
+    title: "Suramin Stage-1 HAT PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Suramin stage-1 HAT test-dose & weekly dosing schedule, urinalysis proteinuria/cast renal gate, and onchocerciasis/optic-adrenal gate.",
+    keywords: ["suramin", "hat", "trypanosomiasis", "rhodesiense", "proteinuria", "mazzotti", "onchocerciasis", "adrenal", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

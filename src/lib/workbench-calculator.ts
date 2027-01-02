@@ -1075,6 +1075,10 @@ import { computeAngoffSplit } from "../stats/column/angoff-split-rel";
 import { computeGilmerFeldt } from "../stats/column/gilmer-feldt-rel";
 import { computePemExtMix, computePemRatioQc, computePemRmbQc } from "./pem-seq-dsb-qc-calc";
 import { computePrmWtDose, computePrmUlcerGate, computePrmRenalGate } from "./paromomycin-pk-dosing-calc";
+import { computeJamesDemareeRwg } from "../stats/column/james-demaree-rwg";
+import { computeBrownHauensteinAwg } from "../stats/column/brown-hauenstein-awg";
+import { computeIdlvClisQc, computeIdlvLampcrQc, computeIdlvTransduction } from "./idlv-capture-qc-calc";
+import { computeSurOnchoGate, computeSurRenalGate, computeSurStage1Dose } from "./suramin-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3229,6 +3233,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "gilmer-feldt-rel": { covMatrix: [[2, 2, 3], [2, 6, 6], [3, 6, 10]] },
   "pem-seq-dsb-qc": { mode: "pem-ext-mix", nSamples: 4 },
   "paromomycin-pk-dosing": { mode: "prm-wt-dose", weightKg: 60, mgPerKgDay: 30 },
+  "james-demaree-rwg": { itemVariances: [0.45, 0.52, 0.38, 0.41], scalePoints: 5 },
+  "brown-hauenstein-awg": { ratings: [4, 4, 5, 4, 3, 4], scaleMin: 1, scaleMax: 5 },
+  "idlv-capture-qc": { mode: "idlv-transduction", cellCount: 200000, targetMoi: 10, stockTiterTuPerMl: 50000000, reactionVolUl: 500, replicates: 3, overagePct: 10 },
+  "suramin-pk-dosing": { mode: "sur-stage1-dose", weightKg: 65, patientGroup: "adult", vialStrengthMg: 1000 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -7054,6 +7062,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "prm-ulcer-gate") return computePrmUlcerGate(input as never);
         if (mode === "prm-renal-gate") return computePrmRenalGate(input as never);
         return computePrmWtDose(input as never);
+      }
+      case "james-demaree-rwg": return computeJamesDemareeRwg(input as never);
+      case "brown-hauenstein-awg": return computeBrownHauensteinAwg(input as never);
+      case "idlv-capture-qc": {
+        const mode = modeOf(input, ["idlv-transduction", "idlv-clis-qc", "idlv-lampcr-qc"], "idlv-transduction");
+        if (mode === "idlv-clis-qc") return computeIdlvClisQc(input as never);
+        if (mode === "idlv-lampcr-qc") return computeIdlvLampcrQc(input as never);
+        return computeIdlvTransduction(input as never);
+      }
+      case "suramin-pk-dosing": {
+        const mode = modeOf(input, ["sur-stage1-dose", "sur-renal-gate", "sur-oncho-gate"], "sur-stage1-dose");
+        if (mode === "sur-renal-gate") return computeSurRenalGate(input as never);
+        if (mode === "sur-oncho-gate") return computeSurOnchoGate(input as never);
+        return computeSurStage1Dose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
