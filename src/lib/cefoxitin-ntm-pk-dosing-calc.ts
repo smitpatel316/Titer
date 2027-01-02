@@ -4,14 +4,16 @@ import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 
-export function computeCfxNtmDose(input: { weightKg?: number; divider?: string }): Result<{ dailyMg: number; perDoseMg: number; divider: string; tableData: TableData }> {
+export function computeCfxNtmDose(input: { weightKg?: number; divider?: string }): Result<{ dailyMg: number; perDoseMg: number; dosesPerDay: number; deliveredDailyMg: number; divider: string; tableData: TableData }> {
   const wt = input?.weightKg ?? 60;
   const div = input?.divider ?? "q8h";
   if (!Number.isFinite(wt) || wt < 20 || wt > 200) return { ok: false, error: "Weight must be finite in [20, 200] kg." };
   if (div !== "q8h" && div !== "q6h") return { ok: false, error: "Unknown divider: must be 'q8h' or 'q6h'." };
-  const dailyMg = Math.min(12000, Math.round((wt * 200) / 1000) * 1000);
-  const perDoseMg = div === "q8h" ? Math.round(dailyMg / 3) : Math.round(dailyMg / 4);
-  return finiteOk({ ok: true, dailyMg, perDoseMg, divider: div, tableData: { columns: ["Cefoxitin NTM Dosing", "Value"], rows: [["Weight (kg)", wt.toFixed(1)], ["Schedule", div], ["Daily total (cap 12 g)", `${String(dailyMg)} mg/day`], ["Per dose", `${String(perDoseMg)} mg ${div}`]] } });
+  const dailyMg = Math.min(12000, wt * 200);
+  const dosesPerDay = div === "q8h" ? 3 : 4;
+  const perDoseMg = Math.round(dailyMg / dosesPerDay);
+  const deliveredDailyMg = perDoseMg * dosesPerDay;
+  return finiteOk({ ok: true, dailyMg, perDoseMg, dosesPerDay, deliveredDailyMg, divider: div, tableData: { columns: ["Cefoxitin NTM Dosing", "Value"], rows: [["Weight (kg)", wt.toFixed(1)], ["Schedule", div], ["Daily total (200 mg/kg/day, cap 12 g, exact)", `${String(Number(dailyMg.toFixed(2)))} mg/day`], ["Per dose (nearest mg)", `${String(perDoseMg)} mg ${div} x ${String(dosesPerDay)} = ${String(deliveredDailyMg)} mg/day delivered vs ${String(Number(dailyMg.toFixed(2)))} mg/day exact target`]] } });
 }
 
 export function computeCfxRenalGate(input: { crClMlMin?: number }): Result<{ crClMlMin: number; schedule: string; tableData: TableData }> {

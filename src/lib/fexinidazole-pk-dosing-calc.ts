@@ -80,6 +80,9 @@ export function computeFexMealVomitGate(input: FexMealVomitGateInput): Result<Fe
     action = hoursAfterDoseVomited <= 2
       ? "DO NOT RE-DOSE SAME DAY — resume next scheduled dose tomorrow with food; if repeated vomiting occurs, switch to IV NECT"
       : "DOSE LIKELY ABSORBED (>2h post-dose) — continue scheduled regimen with antiemetic support";
+    if (takenWithSolidMeal === "no") {
+      action += " — WARNING: this dose was taken FASTED, so absorbed exposure may still be SUBTHERAPEUTIC (fasted administration cuts fexinidazole/M2 exposure ~60-70%); ensure all remaining doses are taken with a solid meal and monitor closely / seek specialist review.";
+    }
   }
   return finiteOk({
     ok: true, action, bioavailabilityNote,

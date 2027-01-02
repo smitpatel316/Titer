@@ -22,6 +22,7 @@ export interface CqMalariaDoseResult {
   totalBaseMg: number;
   totalPhosphateSaltMg: number;
   tablets150MgBaseTotal: number;
+  tablets150MgBaseTotalCeil: number;
   capHit: boolean;
   note: string;
   tableData: TableData;
@@ -45,16 +46,18 @@ export function computeCqMalariaDose(input: CqMalariaDoseInput): Result<CqMalari
   // 150 mg chloroquine base = 250 mg chloroquine phosphate salt (exact 5/3 ratio)
   const totalPhosphateSaltMg = (totalBaseMg * 250) / 150;
   const tablets150MgBaseTotal = totalBaseMg / 150;
-  const note = "WHO 25 mg base/kg over 3 days (10/10/5 mg base/kg; adult cap 600/600/300 = 1,500 mg base) for chloroquine-sensitive P. vivax/P. ovale/P. malariae/P. knowlesi. NEVER confuse mg base with mg phosphate salt (150 mg base = 250 mg salt).";
+  const tablets150MgBaseTotalCeil = Math.ceil(tablets150MgBaseTotal - 1e-12);
+  const note = "WHO 25 mg base/kg over 3 days (10/10/5 mg base/kg; adult cap 600/600/300 = 1,500 mg base) for chloroquine-sensitive P. vivax/P. ovale/P. malariae/P. knowlesi. NEVER confuse mg base with mg phosphate salt (150 mg base = 250 mg salt)."
+    + (Number.isInteger(tablets150MgBaseTotal) ? "" : ` Tablet total is fractional (${tablets150MgBaseTotal.toFixed(2)} tablets) and is NOT an exact supply count — dispense ${String(tablets150MgBaseTotalCeil)} whole tablets and split/round per local protocol.`);
   return finiteOk({
-    ok: true, day1BaseMg, day2BaseMg, day3BaseMg, totalBaseMg, totalPhosphateSaltMg, tablets150MgBaseTotal, capHit, note,
+    ok: true, day1BaseMg, day2BaseMg, day3BaseMg, totalBaseMg, totalPhosphateSaltMg, tablets150MgBaseTotal, tablets150MgBaseTotalCeil, capHit, note,
     tableData: {
       columns: ["Chloroquine 3-Day Regimen", "Value", "Notes"],
       rows: [
         ["Day 1 / Day 2 / Day 3 (mg base)", `${day1BaseMg.toFixed(0)} / ${day2BaseMg.toFixed(0)} / ${day3BaseMg.toFixed(0)}`, capHit ? "Adult cap 600/600/300 mg base applied" : "10 / 10 / 5 mg base/kg"],
         ["Total course (mg base)", totalBaseMg.toFixed(0), "Target 25 mg base/kg (max 1,500 mg base)"],
         ["Equivalent phosphate salt (mg)", totalPhosphateSaltMg.toFixed(0), "250 mg phosphate salt = 150 mg base"],
-        ["150 mg base (250 mg salt) tablets", tablets150MgBaseTotal.toFixed(2), note],
+        ["150 mg base (250 mg salt) tablets (exact / dispense whole)", `${tablets150MgBaseTotal.toFixed(2)} / ${String(tablets150MgBaseTotalCeil)}`, note],
       ],
     },
   });

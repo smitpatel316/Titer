@@ -78,22 +78,22 @@ export function computeSsgEcgGate(input: SsgEcgGateInput): Result<SsgEcgGateResu
   if (!Number.isFinite(qtcMs) || qtcMs < 250 || qtcMs > 700) return { ok: false, error: "qtcMs must be 250-700 ms." };
   if (tWaveInversionOrStChange !== "no" && tWaveInversionOrStChange !== "yes") return { ok: false, error: "tWaveInversionOrStChange must be 'no' or 'yes'." };
   if (arrhythmiaPresent !== "no" && arrhythmiaPresent !== "yes") return { ok: false, error: "arrhythmiaPresent must be 'no' or 'yes'." };
-  if (qtcMs > 500 || arrhythmiaPresent === "yes") {
+  if (qtcMs >= 500 || arrhythmiaPresent === "yes") {
     return finiteOk({
       ok: true,
       action: "HOLD IMMEDIATELY — SWITCH TO LIPOSOMAL AMPHOTERICIN B",
-      rationale: "QTc > 500 ms or ventricular arrhythmia carries high risk of sudden cardiac death from pentavalent antimonials.",
+      rationale: "QTc >= 500 ms or ventricular arrhythmia carries high risk of sudden cardiac death from pentavalent antimonials.",
       tableData: {
         columns: ["SSG Cardiac ECG Gate", "Value", "Notes"],
         rows: [
-          ["Action", "HOLD IMMEDIATELY", "QTc > 500 ms or arrhythmia"],
+          ["Action", "HOLD IMMEDIATELY", "QTc >= 500 ms or arrhythmia"],
           ["QTc (ms)", qtcMs.toFixed(0), `T-wave/ST change: ${tWaveInversionOrStChange}, Arrhythmia: ${arrhythmiaPresent}`],
         ],
       },
     });
   }
   const action = qtcMs >= 470
-    ? "DAILY ECG & K+/Mg2+ CHECK (borderline QTc 470-500 ms)"
+    ? "DAILY ECG & K+/Mg2+ CHECK (borderline QTc 470-499 ms)"
     : tWaveInversionOrStChange === "yes"
       ? "CONTINUE WITH WEEKLY ECG (isolated benign T-wave flattening/inversion common on SSG)"
       : "PROCEED WITH WEEKLY ECG MONITORING";
@@ -104,7 +104,7 @@ export function computeSsgEcgGate(input: SsgEcgGateInput): Result<SsgEcgGateResu
       columns: ["SSG Cardiac ECG Gate", "Value", "Notes"],
       rows: [
         ["Action", action, rationale],
-        ["QTc (ms)", qtcMs.toFixed(0), "Hold threshold > 500 ms"],
+        ["QTc (ms)", qtcMs.toFixed(0), "Hold threshold >= 500 ms"],
       ],
     },
   });

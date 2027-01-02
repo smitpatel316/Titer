@@ -4,7 +4,7 @@ import type { TableData } from "../store/types";
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 export function parseStrictFinite(raw: string): number | null { const s = raw.trim(); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; }
 
-export function computeBnzWtDose(input: { weightKg?: number; mgPerKgDay?: number }): Result<{ dailyMg: number; bidMg: number; capHit: boolean; tableData: TableData }> {
+export function computeBnzWtDose(input: { weightKg?: number; mgPerKgDay?: number }): Result<{ dailyMg: number; bidMg: number; capHit: boolean; deliveredMgPerKg: number; warning: string; tableData: TableData }> {
   const wt = input?.weightKg ?? 60;
   const target = input?.mgPerKgDay ?? 5;
   if (!Number.isFinite(wt) || wt < 10 || wt > 200) return { ok: false, error: "Weight must be finite in [10, 200] kg." };
@@ -13,7 +13,11 @@ export function computeBnzWtDose(input: { weightKg?: number; mgPerKgDay?: number
   const capHit = rawDaily > 400;
   const dailyMg = Math.min(400, rawDaily);
   const bidMg = dailyMg / 2;
-  return finiteOk({ ok: true, dailyMg, bidMg, capHit, tableData: { columns: ["Benznidazole Dosing", "Value"], rows: [["Weight (kg)", wt.toFixed(1)], ["Target (mg/kg/day)", target.toFixed(1)], ["Daily total (cap 400 mg)", `${dailyMg.toFixed(0)} mg/day${capHit ? " (400 mg adult cap reached)" : ""}`], ["Divided q12h x 60 days", `${bidMg.toFixed(0)} mg PO BID`]] } });
+  const deliveredMgPerKg = dailyMg / wt;
+  const warning = deliveredMgPerKg < 5
+    ? `WARNING: the 400 mg cap delivers only ${deliveredMgPerKg.toFixed(2)} mg/kg/day, BELOW the 5 mg/kg/day floor (target ${target.toFixed(1)} mg/kg/day) — specialist review; efficacy at this delivered dose is not established.`
+    : "";
+  return finiteOk({ ok: true, dailyMg, bidMg, capHit, deliveredMgPerKg, warning, tableData: { columns: ["Benznidazole Dosing", "Value"], rows: [["Weight (kg)", wt.toFixed(1)], ["Target (mg/kg/day)", target.toFixed(1)], ["Daily total (cap 400 mg)", `${dailyMg.toFixed(0)} mg/day${capHit ? " (400 mg adult cap reached)" : ""}`], ["Delivered (mg/kg/day)", `${deliveredMgPerKg.toFixed(2)} mg/kg/day${warning ? ` — ${warning}` : ""}`], ["Divided q12h x 60 days", `${bidMg.toFixed(0)} mg PO BID`]] } });
 }
 
 export function computeBnzToxGate(input: { toxGrade?: string }): Result<{ toxGrade: string; status: string; tableData: TableData }> {
