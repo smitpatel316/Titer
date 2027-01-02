@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computePtmIvDose, computePtmRenalGate, computePtmSafetyGate } from "../src/lib/pentamidine-pk-dosing-calc";
+const d = computePtmIvDose({ weightKg: 65 });
+assert.equal(d.ok, true); assert.equal(d.doseMg, 260);
+const r = computePtmRenalGate({ crClMlMin: 8 });
+assert.equal(r.ok, true); assert.ok(r.schedule.includes("q48h"));
+const s = computePtmSafetyGate({ glucoseMgDl: 98, qtcMs: 430 });
+assert.equal(s.ok, true); assert.ok(s.status.startsWith("CONTINUE"));
+assert.equal(computePtmSafetyGate({ glucoseMgDl: 900 }).ok, false);
+console.log("ok   pentamidine-pk-dosing-calc tests passed");

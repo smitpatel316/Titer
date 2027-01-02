@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeKetClickQc, computeKetProbeMix, computeKetSsgQc } from "../src/lib/kethoxal-rna-qc-calc";
+const m = computeKetProbeMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 440) < 1e-9);
+const c = computeKetClickQc({ capturedNg: 12, inputNg: 100 });
+assert.equal(c.ok, true); assert.ok(c.status.startsWith("PASS"));
+const g = computeKetSsgQc({ gEnrichFold: 3.5 });
+assert.equal(g.ok, true); assert.ok(g.status.startsWith("PASS"));
+assert.equal(computeKetSsgQc({ gEnrichFold: 250 }).ok, false);
+console.log("ok   kethoxal-rna-qc-calc tests passed");
