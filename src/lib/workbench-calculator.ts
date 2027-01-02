@@ -1019,6 +1019,26 @@ import { computeVsdVariance, computeVsdSd } from "./variance-from-standard-devia
 import { computeRfeRange, computeRfeMaximum } from "./range-from-extremes-check-calc";
 import { computeSesSe, computeSesSd } from "./standard-error-from-sd-check-calc";
 import { computeZsvZ, computeZsvValue } from "./z-score-value-check-calc";
+import { computeFaithBinary } from "../stats/column/faith-binary-sim";
+import { computeDennisAssoc } from "../stats/column/dennis-assoc-index";
+import { computeDmsProbeMix, computeDmsAcQc, computeDmsGuQc } from "./dms-mapseq-qc-calc";
+import { computeCfxNtmDose, computeCfxRenalGate, computeCfxSafetyGate } from "./cefoxitin-ntm-pk-dosing-calc";
+import { computeFossumAssoc } from "../stats/column/fossum-assoc-index";
+import { computeDigbyTet } from "../stats/column/digby-tet-assoc";
+import { computeParAmtMix, computeParGelQc, computeParChimQc } from "./paris-duplex-qc-calc";
+import { computeCptIndDose, computeCptRenalGate, computeCptSafetyGate } from "./ceftaroline-pk-dosing-calc";
+import { computeEyraudAssoc } from "../stats/column/eyraud-assoc-index";
+import { computeTetrachoricApprox } from "../stats/column/tetrachoric-approx-binary";
+import { computeKetProbeMix, computeKetClickQc, computeKetSsgQc } from "./kethoxal-rna-qc-calc";
+import { computePtmIvDose, computePtmRenalGate, computePtmSafetyGate } from "./pentamidine-pk-dosing-calc";
+import { computeHammingBinary } from "../stats/column/hamming-binary-dist";
+import { computeHolleyGuilford } from "../stats/column/holley-guilford-g";
+import { computeHicLigMix, computeHicHybQc, computeHicUvQc } from "./hiclip-rna-qc-calc";
+import { computeAtqIndDose, computeAtqMealGate, computeAtqDdiGate } from "./atovaquone-pk-dosing-calc";
+import { computeScottPi } from "../stats/column/scott-pi-binary";
+import { computeBennettS } from "../stats/column/bennett-s-agreement";
+import { computeBlsBluntMix, computeBlsCapQc, computeBlsSnrQc } from "./bless-dsb-qc-calc";
+import { computePyrWeightDose, computePyrLeucoCheck, computePyrCbcGate } from "./pyrimethamine-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3117,6 +3137,26 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "range-from-extremes-check": { mode: "rfe-range", maximumValue: 20, minimumValue: 5 },
   "standard-error-from-sd-check": { mode: "ses-se", standardDeviation: 12, sampleCount: 36 },
   "z-score-value-check": { mode: "zsv-z", observedValue: 85, meanValue: 70, standardDeviation: 10 },
+  "faith-binary-sim": { a: 12, b: 4, c: 4, d: 12 },
+  "dennis-assoc-index": { a: 12, b: 4, c: 4, d: 16 },
+  "dms-mapseq-qc": { mode: "dms-probe-mix", nSamples: 4 },
+  "cefoxitin-ntm-pk-dosing": { mode: "cfx-ntm-dose", weightKg: 60 },
+  "fossum-assoc-index": { a: 8, b: 2, c: 2, d: 8 },
+  "digby-tet-assoc": { a: 16, b: 1, c: 1, d: 16 },
+  "paris-duplex-qc": { mode: "par-amt-mix", nSamples: 4 },
+  "ceftaroline-pk-dosing": { mode: "cpt-ind-dose", indication: "absssi_cap" },
+  "eyraud-assoc-index": { a: 9, b: 1, c: 1, d: 9 },
+  "tetrachoric-approx-binary": { a: 9, b: 1, c: 1, d: 9 },
+  "kethoxal-rna-qc": { mode: "ket-probe-mix", nSamples: 4 },
+  "pentamidine-pk-dosing": { mode: "ptm-iv-dose", weightKg: 65 },
+  "hamming-binary-dist": { a: 16, b: 2, c: 2, d: 20 },
+  "holley-guilford-g": { a: 18, b: 2, c: 2, d: 18 },
+  "hiclip-rna-qc": { mode: "hic-lig-mix", nSamples: 4 },
+  "atovaquone-pk-dosing": { mode: "atq-ind-dose", indication: "pcp_tx" },
+  "scott-pi-binary": { a: 18, b: 2, c: 2, d: 18 },
+  "bennett-s-agreement": { matches: 36, total: 40, categories: 2 },
+  "bless-dsb-qc": { mode: "bls-blunt-mix", nSamples: 4 },
+  "pyrimethamine-pk-dosing": { mode: "pyr-weight-dose", weightKg: 65 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6770,6 +6810,76 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         const mode = modeOf(input, ["zsv-z", "zsv-value"], "zsv-z");
         if (mode === "zsv-value") return computeZsvValue(input as never);
         return computeZsvZ(input as never);
+      }
+      case "faith-binary-sim": return computeFaithBinary(input as never);
+      case "dennis-assoc-index": return computeDennisAssoc(input as never);
+      case "dms-mapseq-qc": {
+        const mode = modeOf(input, ["dms-probe-mix", "dms-ac-qc", "dms-gu-qc"], "dms-probe-mix");
+        if (mode === "dms-ac-qc") return computeDmsAcQc(input as never);
+        if (mode === "dms-gu-qc") return computeDmsGuQc(input as never);
+        return computeDmsProbeMix(input as never);
+      }
+      case "cefoxitin-ntm-pk-dosing": {
+        const mode = modeOf(input, ["cfx-ntm-dose", "cfx-renal-gate", "cfx-safety-gate"], "cfx-ntm-dose");
+        if (mode === "cfx-renal-gate") return computeCfxRenalGate(input as never);
+        if (mode === "cfx-safety-gate") return computeCfxSafetyGate(input as never);
+        return computeCfxNtmDose(input as never);
+      }
+      case "fossum-assoc-index": return computeFossumAssoc(input as never);
+      case "digby-tet-assoc": return computeDigbyTet(input as never);
+      case "paris-duplex-qc": {
+        const mode = modeOf(input, ["par-amt-mix", "par-gel-qc", "par-chim-qc"], "par-amt-mix");
+        if (mode === "par-gel-qc") return computeParGelQc(input as never);
+        if (mode === "par-chim-qc") return computeParChimQc(input as never);
+        return computeParAmtMix(input as never);
+      }
+      case "ceftaroline-pk-dosing": {
+        const mode = modeOf(input, ["cpt-ind-dose", "cpt-renal-gate", "cpt-safety-gate"], "cpt-ind-dose");
+        if (mode === "cpt-renal-gate") return computeCptRenalGate(input as never);
+        if (mode === "cpt-safety-gate") return computeCptSafetyGate(input as never);
+        return computeCptIndDose(input as never);
+      }
+      case "eyraud-assoc-index": return computeEyraudAssoc(input as never);
+      case "tetrachoric-approx-binary": return computeTetrachoricApprox(input as never);
+      case "kethoxal-rna-qc": {
+        const mode = modeOf(input, ["ket-probe-mix", "ket-click-qc", "ket-ssg-qc"], "ket-probe-mix");
+        if (mode === "ket-click-qc") return computeKetClickQc(input as never);
+        if (mode === "ket-ssg-qc") return computeKetSsgQc(input as never);
+        return computeKetProbeMix(input as never);
+      }
+      case "pentamidine-pk-dosing": {
+        const mode = modeOf(input, ["ptm-iv-dose", "ptm-renal-gate", "ptm-safety-gate"], "ptm-iv-dose");
+        if (mode === "ptm-renal-gate") return computePtmRenalGate(input as never);
+        if (mode === "ptm-safety-gate") return computePtmSafetyGate(input as never);
+        return computePtmIvDose(input as never);
+      }
+      case "hamming-binary-dist": return computeHammingBinary(input as never);
+      case "holley-guilford-g": return computeHolleyGuilford(input as never);
+      case "hiclip-rna-qc": {
+        const mode = modeOf(input, ["hic-lig-mix", "hic-hyb-qc", "hic-uv-qc"], "hic-lig-mix");
+        if (mode === "hic-hyb-qc") return computeHicHybQc(input as never);
+        if (mode === "hic-uv-qc") return computeHicUvQc(input as never);
+        return computeHicLigMix(input as never);
+      }
+      case "atovaquone-pk-dosing": {
+        const mode = modeOf(input, ["atq-ind-dose", "atq-meal-gate", "atq-ddi-gate"], "atq-ind-dose");
+        if (mode === "atq-meal-gate") return computeAtqMealGate(input as never);
+        if (mode === "atq-ddi-gate") return computeAtqDdiGate(input as never);
+        return computeAtqIndDose(input as never);
+      }
+      case "scott-pi-binary": return computeScottPi(input as never);
+      case "bennett-s-agreement": return computeBennettS(input as never);
+      case "bless-dsb-qc": {
+        const mode = modeOf(input, ["bls-blunt-mix", "bls-cap-qc", "bls-snr-qc"], "bls-blunt-mix");
+        if (mode === "bls-cap-qc") return computeBlsCapQc(input as never);
+        if (mode === "bls-snr-qc") return computeBlsSnrQc(input as never);
+        return computeBlsBluntMix(input as never);
+      }
+      case "pyrimethamine-pk-dosing": {
+        const mode = modeOf(input, ["pyr-weight-dose", "pyr-leuco-check", "pyr-cbc-gate"], "pyr-weight-dose");
+        if (mode === "pyr-leuco-check") return computePyrLeucoCheck(input as never);
+        if (mode === "pyr-cbc-gate") return computePyrCbcGate(input as never);
+        return computePyrWeightDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

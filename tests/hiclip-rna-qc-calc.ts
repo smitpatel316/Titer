@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeHicHybQc, computeHicLigMix, computeHicUvQc } from "../src/lib/hiclip-rna-qc-calc";
+const m = computeHicLigMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 88) < 1e-9);
+const h = computeHicHybQc({ hybridPct: 2.8 });
+assert.equal(h.ok, true); assert.ok(h.status.startsWith("PASS"));
+const u = computeHicUvQc({ uvEnrichFold: 12 });
+assert.equal(u.ok, true); assert.ok(u.status.startsWith("PASS"));
+assert.equal(computeHicUvQc({ uvEnrichFold: 5000 }).ok, false);
+console.log("ok   hiclip-rna-qc-calc tests passed");

@@ -858,6 +858,26 @@ import { VarianceFromStandardDeviationCheckDialog } from "./variance-from-standa
 import { RangeFromExtremesCheckDialog } from "./range-from-extremes-check-dialog";
 import { StandardErrorFromSdCheckDialog } from "./standard-error-from-sd-check-dialog";
 import { ZScoreValueCheckDialog } from "./z-score-value-check-dialog";
+import { FaithBinarySimPanel } from "./faith-binary-sim-panel";
+import { DennisAssocIndexPanel } from "./dennis-assoc-index-panel";
+import { DmsMapseqQcDialog } from "./dms-mapseq-qc-dialog";
+import { CefoxitinNtmPkDosingDialog } from "./cefoxitin-ntm-pk-dosing-dialog";
+import { FossumAssocIndexPanel } from "./fossum-assoc-index-panel";
+import { DigbyTetAssocPanel } from "./digby-tet-assoc-panel";
+import { ParisDuplexQcDialog } from "./paris-duplex-qc-dialog";
+import { CeftarolinePkDosingDialog } from "./ceftaroline-pk-dosing-dialog";
+import { EyraudAssocIndexPanel } from "./eyraud-assoc-index-panel";
+import { TetrachoricApproxBinaryPanel } from "./tetrachoric-approx-binary-panel";
+import { KethoxalRnaQcDialog } from "./kethoxal-rna-qc-dialog";
+import { PentamidinePkDosingDialog } from "./pentamidine-pk-dosing-dialog";
+import { HammingBinaryDistPanel } from "./hamming-binary-dist-panel";
+import { HolleyGuilfordGPanel } from "./holley-guilford-g-panel";
+import { HiclipRnaQcDialog } from "./hiclip-rna-qc-dialog";
+import { AtovaquonePkDosingDialog } from "./atovaquone-pk-dosing-dialog";
+import { ScottPiBinaryPanel } from "./scott-pi-binary-panel";
+import { BennettSAgreementPanel } from "./bennett-s-agreement-panel";
+import { BlessDsbQcDialog } from "./bless-dsb-qc-dialog";
+import { PyrimethaminePkDosingDialog } from "./pyrimethamine-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1730,6 +1750,26 @@ export function LabWorkbenchDialog({
         return <DoolittleSkillIndexPanel onCreateTable={createTable("Doolittle Skill")} />;
       case "sokal-sneath3-sim":
         return <SokalSneath3SimPanel onCreateTable={createTable("Sokal-Sneath-3")} />;
+      case "faith-binary-sim":
+        return <FaithBinarySimPanel onCreateTable={createTable("Faith Binary")} />;
+      case "dennis-assoc-index":
+        return <DennisAssocIndexPanel onCreateTable={createTable("Dennis Index")} />;
+      case "fossum-assoc-index":
+        return <FossumAssocIndexPanel onCreateTable={createTable("Fossum Index")} />;
+      case "digby-tet-assoc":
+        return <DigbyTetAssocPanel onCreateTable={createTable("Digby H")} />;
+      case "eyraud-assoc-index":
+        return <EyraudAssocIndexPanel onCreateTable={createTable("Eyraud Index")} />;
+      case "tetrachoric-approx-binary":
+        return <TetrachoricApproxBinaryPanel onCreateTable={createTable("Tetrachoric Approx")} />;
+      case "hamming-binary-dist":
+        return <HammingBinaryDistPanel onCreateTable={createTable("Binary Hamming")} />;
+      case "holley-guilford-g":
+        return <HolleyGuilfordGPanel onCreateTable={createTable("Holley-Guilford G")} />;
+      case "scott-pi-binary":
+        return <ScottPiBinaryPanel onCreateTable={createTable("Scott's Pi")} />;
+      case "bennett-s-agreement":
+        return <BennettSAgreementPanel onCreateTable={createTable("Bennett S")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -4780,6 +4820,56 @@ export function LabWorkbenchDialog({
         open={openDialogId === "z-score-value-check"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Z Score Value")}
+      />
+      <DmsMapseqQcDialog
+        open={openDialogId === "dms-mapseq-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DMS-MaPseq QC")}
+      />
+      <CefoxitinNtmPkDosingDialog
+        open={openDialogId === "cefoxitin-ntm-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cefoxitin NTM PK")}
+      />
+      <ParisDuplexQcDialog
+        open={openDialogId === "paris-duplex-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("PARIS Duplex QC")}
+      />
+      <CeftarolinePkDosingDialog
+        open={openDialogId === "ceftaroline-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Ceftaroline PK")}
+      />
+      <KethoxalRnaQcDialog
+        open={openDialogId === "kethoxal-rna-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Kethoxal-seq QC")}
+      />
+      <PentamidinePkDosingDialog
+        open={openDialogId === "pentamidine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Pentamidine PK")}
+      />
+      <HiclipRnaQcDialog
+        open={openDialogId === "hiclip-rna-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("hiCLIP QC")}
+      />
+      <AtovaquonePkDosingDialog
+        open={openDialogId === "atovaquone-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Atovaquone PK")}
+      />
+      <BlessDsbQcDialog
+        open={openDialogId === "bless-dsb-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("BLESS DSB QC")}
+      />
+      <PyrimethaminePkDosingDialog
+        open={openDialogId === "pyrimethamine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Pyrimethamine PK")}
       />
     </>
   );

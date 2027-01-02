@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeCptIndDose, computeCptRenalGate, computeCptSafetyGate } from "../src/lib/ceftaroline-pk-dosing-calc";
+const d = computeCptIndDose({ indication: "absssi_cap" });
+assert.equal(d.ok, true); assert.equal(d.dailyMg, 1200);
+assert.equal(computeCptIndDose({ indication: "bad" }).ok, false);
+const r = computeCptRenalGate({ crClMlMin: 25 });
+assert.equal(r.ok, true); assert.ok(r.regimen.includes("300 mg"));
+const s = computeCptSafetyGate({ durationDays: 7, ancKUl: 3.2 });
+assert.equal(s.ok, true); assert.ok(s.status.startsWith("CONTINUE"));
+assert.equal(computeCptSafetyGate({ durationDays: 500 }).ok, false);
+console.log("ok   ceftaroline-pk-dosing-calc tests passed");
