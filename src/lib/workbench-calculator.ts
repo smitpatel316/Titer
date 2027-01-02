@@ -1087,6 +1087,10 @@ import { computeCongerMultiKappa } from "../stats/column/conger-multi-kappa";
 import { computeSubkoviakSingleAdmin } from "../stats/column/subkoviak-single-admin";
 import { computeChgCircleMix, computeChgCleavageQc, computeChgJunctionQc } from "./change-seq-offtarget-qc-calc";
 import { computeMbzFoodDdiGate, computeMbzHemeHepGate, computeMbzIndicationDose } from "./mebendazole-pk-dosing-calc";
+import { computeLindellRwgStar } from "../stats/column/lindell-rwg-star";
+import { computeFinnRAgreement } from "../stats/column/finn-r-agreement";
+import { computeOneCleavageMix, computeOneLibraryQc, computeOneScoreQc } from "./one-seq-offtarget-qc-calc";
+import { computeSecSafetyDdiGate, computeSecSingleDose, computeSecWindowGate } from "./secnidazole-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3253,6 +3257,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "subkoviak-single-admin": { scores: [14, 18, 22, 25, 27, 19, 16, 24], itemCount: 30, cutScore: 21, reliability: 0.82 },
   "change-seq-offtarget-qc": { mode: "chg-circle-mix", gdnaNgPerRxn: 1000, tn5UlPerRxn: 5, ligaseMixUlPerRxn: 50, replicates: 4, overagePct: 10 },
   "mebendazole-pk-dosing": { mode: "mbz-indication-dose", indication: "trichuriasis", tabletStrengthMg: 100 },
+  "lindell-rwg-star": { itemVariances: [0.42, 0.55, 0.39, 0.48], scalePoints: 5 },
+  "finn-r-agreement": { ratings: [[4, 4, 5, 4], [4, 5, 4, 4], [4, 4, 4, 5]], scalePoints: 5 },
+  "one-seq-offtarget-qc": { mode: "one-cleavage-mix", oligoPoolNgPerRxn: 30, rnpNmFinal: 200, rxnVolUl: 50, replicates: 3, overagePct: 10 },
+  "secnidazole-pk-dosing": { mode: "sec-single-dose", indication: "bacterial-vaginosis", patientAgeYears: 28, partnerTreatmentCount: 1 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -7120,6 +7128,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "mbz-food-ddi-gate") return computeMbzFoodDdiGate(input as never);
         if (mode === "mbz-heme-hep-gate") return computeMbzHemeHepGate(input as never);
         return computeMbzIndicationDose(input as never);
+      }
+      case "lindell-rwg-star": return computeLindellRwgStar(input as never);
+      case "finn-r-agreement": return computeFinnRAgreement(input as never);
+      case "one-seq-offtarget-qc": {
+        const mode = modeOf(input, ["one-cleavage-mix", "one-score-qc", "one-library-qc"], "one-cleavage-mix");
+        if (mode === "one-score-qc") return computeOneScoreQc(input as never);
+        if (mode === "one-library-qc") return computeOneLibraryQc(input as never);
+        return computeOneCleavageMix(input as never);
+      }
+      case "secnidazole-pk-dosing": {
+        const mode = modeOf(input, ["sec-single-dose", "sec-window-gate", "sec-safety-gate"], "sec-single-dose");
+        if (mode === "sec-window-gate") return computeSecWindowGate(input as never);
+        if (mode === "sec-safety-gate") return computeSecSafetyDdiGate(input as never);
+        return computeSecSingleDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

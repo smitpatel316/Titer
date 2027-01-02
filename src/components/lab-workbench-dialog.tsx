@@ -926,6 +926,10 @@ import { CongerMultiKappaPanel } from "./conger-multi-kappa-panel";
 import { SubkoviakSingleAdminPanel } from "./subkoviak-single-admin-panel";
 import { ChangeSeqOfftargetQcDialog } from "./change-seq-offtarget-qc-dialog";
 import { MebendazolePkDosingDialog } from "./mebendazole-pk-dosing-dialog";
+import { LindellRwgStarPanel } from "./lindell-rwg-star-panel";
+import { FinnRAgreementPanel } from "./finn-r-agreement-panel";
+import { OneSeqOfftargetQcDialog } from "./one-seq-offtarget-qc-dialog";
+import { SecnidazolePkDosingDialog } from "./secnidazole-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1882,6 +1886,10 @@ export function LabWorkbenchDialog({
         return <CongerMultiKappaPanel onCreateTable={createTable("Conger Multi-Rater Kappa")} />;
       case "subkoviak-single-admin":
         return <SubkoviakSingleAdminPanel onCreateTable={createTable("Subkoviak Consistency")} />;
+      case "lindell-rwg-star":
+        return <LindellRwgStarPanel onCreateTable={createTable("Lindell r*_WG(J)")} />;
+      case "finn-r-agreement":
+        return <FinnRAgreementPanel onCreateTable={createTable("Finn r_F Agreement")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -5062,6 +5070,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "mebendazole-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Mebendazole PK")}
+      />
+      <OneSeqOfftargetQcDialog
+        open={openDialogId === "one-seq-offtarget-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ONE-seq QC")}
+      />
+      <SecnidazolePkDosingDialog
+        open={openDialogId === "secnidazole-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Secnidazole PK")}
       />
     </>
   );
