@@ -31,19 +31,19 @@ const NEW_TOOLS = [
   "acetaminophen-rumack-matthew", "abcd2-hasbled-caprini",
 ];
 
-check("registry = hub dispatch = MCP cases/examples (1048, kind-consistent)", () => {
+check("registry = hub dispatch = MCP cases/examples (1052, kind-consistent)", () => {
   const ids = WORKBENCH_TOOLS.map((t) => t.id);
-  assert.equal(ids.length, 1048);
-  assert.equal(new Set(ids).size, 1048);
+  assert.equal(ids.length, 1052);
+  assert.equal(new Set(ids).size, 1052);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
   const dialogMounts = [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(panelCases.length, 481, "hub panel cases");
-  assert.equal(dialogMounts.length, 567, "hub dialog mounts");
+  assert.equal(panelCases.length, 483, "hub panel cases");
+  assert.equal(dialogMounts.length, 569, "hub dialog mounts");
   const calc = src("src/lib/workbench-calculator.ts");
   const mcpCases = [...calc.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
-  assert.equal(mcpCases.length, 1048, "MCP adapter cases");
-  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 1048, "MCP examples");
+  assert.equal(mcpCases.length, 1052, "MCP adapter cases");
+  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 1052, "MCP examples");
   const panelIds = WORKBENCH_TOOLS.filter((t) => t.kind === "panel").map((t) => t.id);
   const dialogIds = WORKBENCH_TOOLS.filter((t) => t.kind === "dialog").map((t) => t.id);
   assert.deepEqual([...panelCases].sort(), [...panelIds].sort(), "hub panel cases set-equal registry panels");

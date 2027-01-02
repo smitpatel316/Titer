@@ -1083,6 +1083,10 @@ import { computeKelleyTrueScore } from "../stats/column/kelley-true-score";
 import { computeLordBinomialSem } from "../stats/column/lord-binomial-sem";
 import { computeTagNucleofection, computeTagSpecQc, computeTagStrandQc } from "./tag-seq-offtarget-qc-calc";
 import { computeTnzAlcoholGate, computeTnzIndicationDose, computeTnzOrganGate } from "./tinidazole-pk-dosing-calc";
+import { computeCongerMultiKappa } from "../stats/column/conger-multi-kappa";
+import { computeSubkoviakSingleAdmin } from "../stats/column/subkoviak-single-admin";
+import { computeChgCircleMix, computeChgCleavageQc, computeChgJunctionQc } from "./change-seq-offtarget-qc-calc";
+import { computeMbzFoodDdiGate, computeMbzHemeHepGate, computeMbzIndicationDose } from "./mebendazole-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3245,6 +3249,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "lord-binomial-sem": { rawScore: 38, itemCount: 50, confidenceLevel: "0.95" },
   "tag-seq-offtarget-qc": { mode: "tag-nucleofection", cas9Pmol: 20, sgrnaToCas9Ratio: 1.5, dsodnPmol: 10, replicates: 3, overagePct: 10 },
   "tinidazole-pk-dosing": { mode: "tnz-indication-dose", indication: "giardiasis", patientGroup: "adult", tabletStrengthMg: 500 },
+  "conger-multi-kappa": { ratings: [["A", "A", "A"], ["A", "A", "B"], ["B", "B", "B"], ["C", "C", "C"]] },
+  "subkoviak-single-admin": { scores: [14, 18, 22, 25, 27, 19, 16, 24], itemCount: 30, cutScore: 21, reliability: 0.82 },
+  "change-seq-offtarget-qc": { mode: "chg-circle-mix", gdnaNgPerRxn: 1000, tn5UlPerRxn: 5, ligaseMixUlPerRxn: 50, replicates: 4, overagePct: 10 },
+  "mebendazole-pk-dosing": { mode: "mbz-indication-dose", indication: "trichuriasis", tabletStrengthMg: 100 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -7098,6 +7106,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "tnz-alcohol-gate") return computeTnzAlcoholGate(input as never);
         if (mode === "tnz-organ-gate") return computeTnzOrganGate(input as never);
         return computeTnzIndicationDose(input as never);
+      }
+      case "conger-multi-kappa": return computeCongerMultiKappa(input as never);
+      case "subkoviak-single-admin": return computeSubkoviakSingleAdmin(input as never);
+      case "change-seq-offtarget-qc": {
+        const mode = modeOf(input, ["chg-circle-mix", "chg-cleavage-qc", "chg-junction-qc"], "chg-circle-mix");
+        if (mode === "chg-cleavage-qc") return computeChgCleavageQc(input as never);
+        if (mode === "chg-junction-qc") return computeChgJunctionQc(input as never);
+        return computeChgCircleMix(input as never);
+      }
+      case "mebendazole-pk-dosing": {
+        const mode = modeOf(input, ["mbz-indication-dose", "mbz-food-ddi-gate", "mbz-heme-hep-gate"], "mbz-indication-dose");
+        if (mode === "mbz-food-ddi-gate") return computeMbzFoodDdiGate(input as never);
+        if (mode === "mbz-heme-hep-gate") return computeMbzHemeHepGate(input as never);
+        return computeMbzIndicationDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

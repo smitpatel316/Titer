@@ -922,6 +922,10 @@ import { KelleyTrueScorePanel } from "./kelley-true-score-panel";
 import { LordBinomialSemPanel } from "./lord-binomial-sem-panel";
 import { TagSeqOfftargetQcDialog } from "./tag-seq-offtarget-qc-dialog";
 import { TinidazolePkDosingDialog } from "./tinidazole-pk-dosing-dialog";
+import { CongerMultiKappaPanel } from "./conger-multi-kappa-panel";
+import { SubkoviakSingleAdminPanel } from "./subkoviak-single-admin-panel";
+import { ChangeSeqOfftargetQcDialog } from "./change-seq-offtarget-qc-dialog";
+import { MebendazolePkDosingDialog } from "./mebendazole-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1874,6 +1878,10 @@ export function LabWorkbenchDialog({
         return <KelleyTrueScorePanel onCreateTable={createTable("Kelley True Score")} />;
       case "lord-binomial-sem":
         return <LordBinomialSemPanel onCreateTable={createTable("Lord Binomial SEM")} />;
+      case "conger-multi-kappa":
+        return <CongerMultiKappaPanel onCreateTable={createTable("Conger Multi-Rater Kappa")} />;
+      case "subkoviak-single-admin":
+        return <SubkoviakSingleAdminPanel onCreateTable={createTable("Subkoviak Consistency")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -5044,6 +5052,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "tinidazole-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Tinidazole PK")}
+      />
+      <ChangeSeqOfftargetQcDialog
+        open={openDialogId === "change-seq-offtarget-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CHANGE-seq QC")}
+      />
+      <MebendazolePkDosingDialog
+        open={openDialogId === "mebendazole-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Mebendazole PK")}
       />
     </>
   );

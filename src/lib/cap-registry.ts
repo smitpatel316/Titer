@@ -1380,6 +1380,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/lord-binomial-sem.ts:parseLordBinomialText": "one pasted panel table/list",
   "src/lib/tag-seq-offtarget-qc-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/tinidazole-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/conger-multi-kappa.ts:parseCongerMatrixText": "one pasted panel table/list",
+  "src/stats/column/subkoviak-single-admin.ts:parseSubkoviakScoresText": "one pasted panel table/list",
+  "src/lib/change-seq-offtarget-qc-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/mebendazole-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
