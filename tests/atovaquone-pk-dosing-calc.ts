@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { computeAtqDdiGate, computeAtqIndDose, computeAtqMealGate } from "../src/lib/atovaquone-pk-dosing-calc";
+const d = computeAtqIndDose({ indication: "pcp_tx" });
+assert.equal(d.ok, true); assert.equal(d.dailyMg, 1500);
+assert.equal(computeAtqIndDose({ indication: "bad" }).ok, false);
+const m = computeAtqMealGate({ meal: "high_fat" });
+assert.equal(m.ok, true); assert.ok(m.relBioavail >= 2);
+assert.equal(computeAtqMealGate({ meal: "bad" }).ok, false);
+const g = computeAtqDdiGate({ coMed: "none", altUln: 1.2 });
+assert.equal(g.ok, true); assert.ok(g.status.startsWith("PROCEED"));
+assert.equal(computeAtqDdiGate({ coMed: "bad" }).ok, false);
+assert.equal(computeAtqDdiGate({ altUln: 100 }).ok, false);
+console.log("ok   atovaquone-pk-dosing-calc tests passed");

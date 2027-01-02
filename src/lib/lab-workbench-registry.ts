@@ -7890,6 +7890,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Pentamidine IV 4 mg/kg/day PCP dosing, CrCl renal interval gate, and glucose/QTc gate.",
     keywords: ["pentamidine", "pcp", "pjp", "hypoglycemia", "qtc", "renal", "pk"],
   },
+  {
+    id: "hamming-binary-dist",
+    title: "Binary Hamming Distance",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Normalized binary Hamming distance (b+c)/(a+b+c+d) and raw mismatch count.",
+    keywords: ["hamming", "binary", "distance", "mismatch", "matching", "2x2"],
+  },
+  {
+    id: "holley-guilford-g",
+    title: "Holley-Guilford G Agreement",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Holley-Guilford G agreement index ((a+d)-(b+c))/(a+b+c+d) and observed agreement.",
+    keywords: ["holley", "guilford", "agreement", "inter-rater", "qc", "2x2"],
+  },
+  {
+    id: "hiclip-rna-qc",
+    title: "hiCLIP RBP-RNA Duplex QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "hiCLIP proximity ligation mix, hybrid chimeric read % QC, and UV enrichment QC.",
+    keywords: ["hiclip", "rbp", "rna-duplex", "crosslink", "chimeric", "qc"],
+  },
+  {
+    id: "atovaquone-pk-dosing",
+    title: "Atovaquone PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Atovaquone PCP/babesiosis suspension dosing, high-fat meal check, and DDI/LFT gate.",
+    keywords: ["atovaquone", "pcp", "pjp", "babesiosis", "rifampin", "meal", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
