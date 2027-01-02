@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeHtgCompQc, computeHtgJuncQc, computeHtgLamMix } from "../src/lib/htgts-transloc-qc-calc";
+const m = computeHtgLamMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 220) < 1e-9);
+const j = computeHtgJuncQc({ junctionPct: 18 });
+assert.equal(j.ok, true); assert.ok(j.status.startsWith("PASS"));
+const c = computeHtgCompQc({ uniqueJunctions: 12500 });
+assert.equal(c.ok, true); assert.ok(c.status.startsWith("PASS"));
+assert.equal(computeHtgCompQc({ uniqueJunctions: -5 }).ok, false);
+console.log("ok   htgts-transloc-qc-calc tests passed");

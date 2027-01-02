@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeIvmLoaGate, computeIvmWtDose, computeIvmWtGate } from "../src/lib/ivermectin-pk-dosing-calc";
+const d = computeIvmWtDose({ weightKg: 60, indication: "strongyloidiasis" });
+assert.equal(d.ok, true); assert.ok(Math.abs(d.doseMg - 12) < 1e-9); assert.equal(d.tablets3Mg, 4);
+assert.equal(computeIvmWtDose({ weightKg: 60, indication: "bad" }).ok, false);
+const l = computeIvmLoaGate({ loaMfPerMl: 0 });
+assert.equal(l.ok, true); assert.ok(l.status.startsWith("ELIGIBLE"));
+const g = computeIvmWtGate({ weightKg: 60, pregnant: "no" });
+assert.equal(g.ok, true); assert.ok(g.status.startsWith("ELIGIBLE"));
+assert.equal(computeIvmWtGate({ weightKg: 60, pregnant: "bad" }).ok, false);
+console.log("ok   ivermectin-pk-dosing-calc tests passed");
