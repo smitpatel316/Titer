@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeCfxNtmDose, computeCfxRenalGate, computeCfxSafetyGate } from "../src/lib/cefoxitin-ntm-pk-dosing-calc";
+const d = computeCfxNtmDose({ weightKg: 60, divider: "q8h" });
+assert.equal(d.ok, true); assert.equal(d.dailyMg, 12000); assert.equal(d.perDoseMg, 4000);
+assert.equal(computeCfxNtmDose({ weightKg: 60, divider: "bad" }).ok, false);
+const r = computeCfxRenalGate({ crClMlMin: 25 });
+assert.equal(r.ok, true); assert.ok(r.schedule.includes("q12-24h"));
+const s = computeCfxSafetyGate({ ancKUl: 2.8, altUln: 1.1 });
+assert.equal(s.ok, true); assert.ok(s.status.startsWith("CONTINUE"));
+assert.equal(computeCfxSafetyGate({ ancKUl: 100 }).ok, false);
+console.log("ok   cefoxitin-ntm-pk-dosing-calc tests passed");

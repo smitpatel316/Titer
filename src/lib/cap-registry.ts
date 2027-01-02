@@ -1300,6 +1300,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/lib/confidence-interval-width-check-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/residual-value-check-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/slope-rise-run-check-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/faith-binary-sim.ts:parseFaithBinaryText": "one pasted panel table/list",
+  "src/stats/column/dennis-assoc-index.ts:parseDennisAssocText": "one pasted panel table/list",
+  "src/lib/dms-mapseq-qc-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/cefoxitin-ntm-pk-dosing-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

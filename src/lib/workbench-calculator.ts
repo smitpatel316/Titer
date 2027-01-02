@@ -1003,6 +1003,10 @@ import { computeMftMean, computeMftTotal } from "./mean-from-total-check-calc";
 import { computeCiwWidth, computeCiwUpper } from "./confidence-interval-width-check-calc";
 import { computeRvcResidual, computeRvcObserved } from "./residual-value-check-calc";
 import { computeSrrSlope, computeSrrRise } from "./slope-rise-run-check-calc";
+import { computeFaithBinary } from "../stats/column/faith-binary-sim";
+import { computeDennisAssoc } from "../stats/column/dennis-assoc-index";
+import { computeDmsProbeMix, computeDmsAcQc, computeDmsGuQc } from "./dms-mapseq-qc-calc";
+import { computeCfxNtmDose, computeCfxRenalGate, computeCfxSafetyGate } from "./cefoxitin-ntm-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3085,6 +3089,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "confidence-interval-width-check": { mode: "ciw-width", upperBound: 12, lowerBound: 7 },
   "residual-value-check": { mode: "rvc-residual", observedValue: 12, predictedValue: 10 },
   "slope-rise-run-check": { mode: "srr-slope", riseValue: 6, runValue: 3 },
+  "faith-binary-sim": { a: 12, b: 4, c: 4, d: 12 },
+  "dennis-assoc-index": { a: 12, b: 4, c: 4, d: 16 },
+  "dms-mapseq-qc": { mode: "dms-probe-mix", nSamples: 4 },
+  "cefoxitin-ntm-pk-dosing": { mode: "cfx-ntm-dose", weightKg: 60 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6658,6 +6666,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         const mode = modeOf(input, ["srr-slope", "srr-rise"], "srr-slope");
         if (mode === "srr-rise") return computeSrrRise(input as never);
         return computeSrrSlope(input as never);
+      }
+      case "faith-binary-sim": return computeFaithBinary(input as never);
+      case "dennis-assoc-index": return computeDennisAssoc(input as never);
+      case "dms-mapseq-qc": {
+        const mode = modeOf(input, ["dms-probe-mix", "dms-ac-qc", "dms-gu-qc"], "dms-probe-mix");
+        if (mode === "dms-ac-qc") return computeDmsAcQc(input as never);
+        if (mode === "dms-gu-qc") return computeDmsGuQc(input as never);
+        return computeDmsProbeMix(input as never);
+      }
+      case "cefoxitin-ntm-pk-dosing": {
+        const mode = modeOf(input, ["cfx-ntm-dose", "cfx-renal-gate", "cfx-safety-gate"], "cfx-ntm-dose");
+        if (mode === "cfx-renal-gate") return computeCfxRenalGate(input as never);
+        if (mode === "cfx-safety-gate") return computeCfxSafetyGate(input as never);
+        return computeCfxNtmDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

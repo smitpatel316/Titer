@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeDmsAcQc, computeDmsGuQc, computeDmsProbeMix } from "../src/lib/dms-mapseq-qc-calc";
+const m = computeDmsProbeMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 440) < 1e-9);
+const a = computeDmsAcQc({ acMutPct: 2.4 });
+assert.equal(a.ok, true); assert.ok(a.status.startsWith("PASS"));
+const g = computeDmsGuQc({ guBgPct: 0.15 });
+assert.equal(g.ok, true); assert.ok(g.status.startsWith("PASS"));
+assert.equal(computeDmsGuQc({ guBgPct: 50 }).ok, false);
+console.log("ok   dms-mapseq-qc-calc tests passed");
