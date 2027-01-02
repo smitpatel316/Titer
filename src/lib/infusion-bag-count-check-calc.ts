@@ -19,7 +19,7 @@ export function computeIbcCount(input: { totalInfusionVolumeMl?: number, volumeP
 }
 export function computeIbcTotal(input: { bagCount?: number, volumePerBagMl?: number }): Result<{ totalInfusionVolumeMl: number; tableData: TableData }> {
   const bagCount = input?.bagCount ?? 3, volumePerBagMl = input?.volumePerBagMl ?? 1000;
-  if (!(Number.isInteger(bagCount) && bagCount >= 0 && bagCount <= 10000000 && volumePerBagMl >= 0 && volumePerBagMl <= 1000000 && bagCount * volumePerBagMl <= 1000000000000))
+  if (!(Number.isInteger(bagCount) && bagCount >= 0 && bagCount <= 10000000 && typeof volumePerBagMl === "number" && volumePerBagMl >= 0 && volumePerBagMl <= 1000000 && bagCount * volumePerBagMl <= 1000000000000))
     return { ok: false, error: "Require a whole bag count in [0, 10000000], volume per bag in [0, 1000000] mL, and an implied total infusion volume <= 1000000000000 mL." };
   const totalInfusionVolumeMl = bagCount * volumePerBagMl;
   return finiteOk({ ok: true, totalInfusionVolumeMl, tableData: { columns: ["Infusion Bag Count", "Value"], rows: [["Total infusion volume (mL)", fmt(totalInfusionVolumeMl)]] } });

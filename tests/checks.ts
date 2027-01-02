@@ -28089,6 +28089,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     sweep205: "test:sweep205",
     sweep206: "test:sweep206",
     sweep207: "test:sweep207",
+    sweep208: "test:sweep208",
     "mantel-matrix-test": "test:mantel-matrix-test",
     "empirical-bayes-shrinkage": "test:empirical-bayes-shrinkage",
     "transfection-ddct-calc": "test:transfection-ddct-calc",

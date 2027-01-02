@@ -12,7 +12,7 @@ const isWhole = (x: number): boolean => Math.abs(x - Math.round(x)) <= Math.max(
 
 export function computeEstTotal(input: { sessionCount?: number, minutesPerSession?: number }): Result<{ totalDurationMinutes: number; tableData: TableData }> {
   const sessionCount = input?.sessionCount ?? 12, minutesPerSession = input?.minutesPerSession ?? 45;
-  if (!(Number.isInteger(sessionCount) && sessionCount >= 0 && sessionCount <= 10000000 && minutesPerSession >= 0 && minutesPerSession <= 100000 && sessionCount * minutesPerSession <= 1000000000000))
+  if (!(Number.isInteger(sessionCount) && sessionCount >= 0 && sessionCount <= 10000000 && typeof minutesPerSession === "number" && minutesPerSession >= 0 && minutesPerSession <= 100000 && sessionCount * minutesPerSession <= 1000000000000))
     return { ok: false, error: "Require a whole session count in [0, 10000000], minutes per session in [0, 100000], and an implied total duration <= 1000000000000 minutes." };
   const totalDurationMinutes = sessionCount * minutesPerSession;
   return finiteOk({ ok: true, totalDurationMinutes, tableData: { columns: ["Exercise Session Total Duration", "Value"], rows: [["Total exercise duration (minutes)", fmt(totalDurationMinutes)]] } });
