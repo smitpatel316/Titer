@@ -1063,6 +1063,10 @@ import { computeLivingstonK2 } from "../stats/column/livingston-k2-rel";
 import { computeHolstiAgree } from "../stats/column/holsti-coder-agree";
 import { computeGotInjMix, computeGotFacsQc, computeGotSnvQc } from "./gotis-offtarget-qc-calc";
 import { computeBnzWtDose, computeBnzToxGate, computeBnzEtohGate } from "./benznidazole-pk-dosing-calc";
+import { computeRajuBeta } from "../stats/column/raju-beta-rel";
+import { computePerreaultLeigh } from "../stats/column/perreault-leigh-ir";
+import { computeUdiTn5Mix, computeUdiSvQc, computeUdiUmiQc } from "./uditas-edit-qc-calc";
+import { computeNfxWtDose, computeNfxNeuroGate, computeNfxContraGate } from "./nifurtimox-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3205,6 +3209,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "holsti-coder-agree": { matches: 40, n1: 45, n2: 55 },
   "gotis-offtarget-qc": { mode: "got-inj-mix", nSamples: 4 },
   "benznidazole-pk-dosing": { mode: "bnz-wt-dose", weightKg: 60, mgPerKgDay: 5 },
+  "raju-beta-rel": { subtestLengths: [10, 20, 30], subtestVariances: [2, 6, 10], varTotal: 40 },
+  "perreault-leigh-ir": { matches: 36, total: 40, categories: 2 },
+  "uditas-edit-qc": { mode: "udi-tn5-mix", nSamples: 4 },
+  "nifurtimox-pk-dosing": { mode: "nfx-wt-dose", weightKg: 50 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6988,6 +6996,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "bnz-tox-gate") return computeBnzToxGate(input as never);
         if (mode === "bnz-etoh-gate") return computeBnzEtohGate(input as never);
         return computeBnzWtDose(input as never);
+      }
+      case "raju-beta-rel": return computeRajuBeta(input as never);
+      case "perreault-leigh-ir": return computePerreaultLeigh(input as never);
+      case "uditas-edit-qc": {
+        const mode = modeOf(input, ["udi-tn5-mix", "udi-sv-qc", "udi-umi-qc"], "udi-tn5-mix");
+        if (mode === "udi-sv-qc") return computeUdiSvQc(input as never);
+        if (mode === "udi-umi-qc") return computeUdiUmiQc(input as never);
+        return computeUdiTn5Mix(input as never);
+      }
+      case "nifurtimox-pk-dosing": {
+        const mode = modeOf(input, ["nfx-wt-dose", "nfx-neuro-gate", "nfx-contra-gate"], "nfx-wt-dose");
+        if (mode === "nfx-neuro-gate") return computeNfxNeuroGate(input as never);
+        if (mode === "nfx-contra-gate") return computeNfxContraGate(input as never);
+        return computeNfxWtDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
