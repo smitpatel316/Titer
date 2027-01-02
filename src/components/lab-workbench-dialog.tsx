@@ -902,6 +902,10 @@ import { LivingstonK2RelPanel } from "./livingston-k2-rel-panel";
 import { HolstiCoderAgreePanel } from "./holsti-coder-agree-panel";
 import { GotisOfftargetQcDialog } from "./gotis-offtarget-qc-dialog";
 import { BenznidazolePkDosingDialog } from "./benznidazole-pk-dosing-dialog";
+import { RajuBetaRelPanel } from "./raju-beta-rel-panel";
+import { PerreaultLeighIrPanel } from "./perreault-leigh-ir-panel";
+import { UditasEditQcDialog } from "./uditas-edit-qc-dialog";
+import { NifurtimoxPkDosingDialog } from "./nifurtimox-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1834,6 +1838,10 @@ export function LabWorkbenchDialog({
         return <LivingstonK2RelPanel onCreateTable={createTable("Livingston k^2")} />;
       case "holsti-coder-agree":
         return <HolstiCoderAgreePanel onCreateTable={createTable("Holsti CR")} />;
+      case "raju-beta-rel":
+        return <RajuBetaRelPanel onCreateTable={createTable("Raju Beta")} />;
+      case "perreault-leigh-ir":
+        return <PerreaultLeighIrPanel onCreateTable={createTable("Perreault-Leigh Ir")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -4954,6 +4962,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "benznidazole-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Benznidazole PK")}
+      />
+      <UditasEditQcDialog
+        open={openDialogId === "uditas-edit-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("UDiTaS QC")}
+      />
+      <NifurtimoxPkDosingDialog
+        open={openDialogId === "nifurtimox-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Nifurtimox PK")}
       />
     </>
   );

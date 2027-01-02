@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeUdiSvQc, computeUdiTn5Mix, computeUdiUmiQc } from "../src/lib/uditas-edit-qc-calc";
+const m = computeUdiTn5Mix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 88) < 1e-9);
+const s = computeUdiSvQc({ svJunctionPct: 14 });
+assert.equal(s.ok, true); assert.ok(s.status.startsWith("DETECTED"));
+const u = computeUdiUmiQc({ umiUniquePct: 48 });
+assert.equal(u.ok, true); assert.ok(u.status.startsWith("PASS"));
+assert.equal(computeUdiUmiQc({ umiUniquePct: 120 }).ok, false);
+console.log("ok   uditas-edit-qc-calc tests passed");

@@ -8274,6 +8274,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Benznidazole Chagas disease weight-based dosing, dermatologic/neuropathy gate, and alcohol/disulfiram gate.",
     keywords: ["benznidazole", "chagas", "trypanosoma", "neuropathy", "disulfiram", "pk"],
   },
+  {
+    id: "raju-beta-rel",
+    title: "Raju Beta Subtest Reliability",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Raju (1977) beta reliability coefficient for unequal-length subtests generalizing Cronbach alpha.",
+    keywords: ["raju", "beta", "subtest", "reliability", "psychometrics"],
+  },
+  {
+    id: "perreault-leigh-ir",
+    title: "Perreault-Leigh Nominal Reliability (I_r)",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Perreault & Leigh (1989) nominal inter-coder reliability index I_r for k >= 2 categories.",
+    keywords: ["perreault", "nominal", "inter-coder", "agreement", "reliability"],
+  },
+  {
+    id: "uditas-edit-qc",
+    title: "UDiTaS Structural-Variant QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "UDiTaS Tn5 tagmentation mix, structural-variant junction capture % QC, and UMI deduplication QC.",
+    keywords: ["uditas", "tn5", "crispr", "structural-variant", "umi", "qc"],
+  },
+  {
+    id: "nifurtimox-pk-dosing",
+    title: "Nifurtimox PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Nifurtimox Chagas disease weight-tiered dosing, CNS/neuropathy gate, and alcohol/porphyria gate.",
+    keywords: ["nifurtimox", "chagas", "trypanosoma", "porphyria", "neuropathy", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
