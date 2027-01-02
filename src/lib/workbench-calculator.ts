@@ -1071,6 +1071,10 @@ import { computeMosierComposite } from "../stats/column/mosier-composite-rel";
 import { computeSwaminathanK } from "../stats/column/swaminathan-hambleton-k";
 import { computeCstLmpcrMix, computeCstHotQc, computeCstSensQc } from "./cast-seq-offtarget-qc-calc";
 import { computeTcbWtDose, computeTcbQtcGate, computeTcbBiliaryGate } from "./triclabendazole-pk-dosing-calc";
+import { computeAngoffSplit } from "../stats/column/angoff-split-rel";
+import { computeGilmerFeldt } from "../stats/column/gilmer-feldt-rel";
+import { computePemExtMix, computePemRatioQc, computePemRmbQc } from "./pem-seq-dsb-qc-calc";
+import { computePrmWtDose, computePrmUlcerGate, computePrmRenalGate } from "./paromomycin-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3221,6 +3225,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "swaminathan-hambleton-k": { mm: 70, mn: 5, nm: 5, nn: 20 },
   "cast-seq-offtarget-qc": { mode: "cst-lmpcr-mix", nSamples: 4 },
   "triclabendazole-pk-dosing": { mode: "tcb-wt-dose", weightKg: 62.5 },
+  "angoff-split-rel": { var1: 9, var2: 16, cov12: 10 },
+  "gilmer-feldt-rel": { covMatrix: [[2, 2, 3], [2, 6, 6], [3, 6, 10]] },
+  "pem-seq-dsb-qc": { mode: "pem-ext-mix", nSamples: 4 },
+  "paromomycin-pk-dosing": { mode: "prm-wt-dose", weightKg: 60, mgPerKgDay: 30 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -7032,6 +7040,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "tcb-qtc-gate") return computeTcbQtcGate(input as never);
         if (mode === "tcb-biliary-gate") return computeTcbBiliaryGate(input as never);
         return computeTcbWtDose(input as never);
+      }
+      case "angoff-split-rel": return computeAngoffSplit(input as never);
+      case "gilmer-feldt-rel": return computeGilmerFeldt(input as never);
+      case "pem-seq-dsb-qc": {
+        const mode = modeOf(input, ["pem-ext-mix", "pem-ratio-qc", "pem-rmb-qc"], "pem-ext-mix");
+        if (mode === "pem-ratio-qc") return computePemRatioQc(input as never);
+        if (mode === "pem-rmb-qc") return computePemRmbQc(input as never);
+        return computePemExtMix(input as never);
+      }
+      case "paromomycin-pk-dosing": {
+        const mode = modeOf(input, ["prm-wt-dose", "prm-ulcer-gate", "prm-renal-gate"], "prm-wt-dose");
+        if (mode === "prm-ulcer-gate") return computePrmUlcerGate(input as never);
+        if (mode === "prm-renal-gate") return computePrmRenalGate(input as never);
+        return computePrmWtDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

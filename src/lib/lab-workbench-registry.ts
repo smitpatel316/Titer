@@ -8338,6 +8338,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Triclabendazole fascioliasis weight-based dosing, QTc prolongation gate, and biliary/LFT gate.",
     keywords: ["triclabendazole", "fascioliasis", "fluke", "qtc", "biliary", "pk"],
   },
+  {
+    id: "angoff-split-rel",
+    title: "Angoff Non-Parallel Split-Half Reliability",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Angoff (1953) non-parallel split-half reliability 4*Cov/(Var_T - (Var_1 - Var_2)^2/Var_T).",
+    keywords: ["angoff", "split-half", "non-parallel", "reliability", "psychometrics"],
+  },
+  {
+    id: "gilmer-feldt-rel",
+    title: "Gilmer-Feldt Congeneric Reliability",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Gilmer & Feldt (1983) congeneric multi-part reliability coefficient for K >= 3 parts of unknown lengths.",
+    keywords: ["gilmer", "congeneric", "multi-part", "covariance", "reliability"],
+  },
+  {
+    id: "pem-seq-dsb-qc",
+    title: "PEM-seq Editing & Translocation QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "PEM-seq biotinylated primer-extension mix, editing/translocation ratio QC, and RMB deduplication QC.",
+    keywords: ["pem-seq", "crispr", "dsb", "translocation", "rmb", "qc"],
+  },
+  {
+    id: "paromomycin-pk-dosing",
+    title: "Paromomycin PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Paromomycin luminal amebiasis/giardiasis dosing, intestinal ulceration gate, and renal/ototoxicity gate.",
+    keywords: ["paromomycin", "amebiasis", "giardiasis", "aminoglycoside", "luminal", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
