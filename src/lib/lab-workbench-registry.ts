@@ -8018,6 +8018,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Primaquine P. vivax radical-cure dosing, quantitative G6PD activity gate, and MetHb gate.",
     keywords: ["primaquine", "vivax", "malaria", "g6pd", "methemoglobin", "pk"],
   },
+  {
+    id: "sorgenfrei-binary-sim",
+    title: "Sorgenfrei Binary Similarity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Sorgenfrei (1959) squared-overlap binary similarity a^2/((a+b)(a+c)) in [0, 1].",
+    keywords: ["sorgenfrei", "binary", "similarity", "overlap", "2x2"],
+  },
+  {
+    id: "bangdiwala-b-agreement",
+    title: "Bangdiwala B-Statistic Agreement",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Bangdiwala (1985) B-statistic (a^2 + d^2)/((a+b)(a+c) + (c+d)(b+d)) for 2x2 observer agreement.",
+    keywords: ["bangdiwala", "b-statistic", "agreement", "inter-rater", "2x2"],
+  },
+  {
+    id: "circle-seq-qc",
+    title: "CIRCLE-seq Off-Target QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "CIRCLE-seq circularization ligation mix, Plasmid-Safe exonuclease QC, and cleavage enrichment QC.",
+    keywords: ["circle-seq", "crispr", "circularization", "exonuclease", "off-target", "qc"],
+  },
+  {
+    id: "artesunate-pk-dosing",
+    title: "Artesunate IV PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "IV Artesunate severe malaria weight-tiered dosing, parasitemia step-down QC, and PADH gate.",
+    keywords: ["artesunate", "malaria", "severe", "padh", "hemolysis", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
