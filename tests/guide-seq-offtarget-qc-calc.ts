@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeGdsOdnMix, computeGdsOntargetQc, computeGdsSpecQc } from "../src/lib/guide-seq-offtarget-qc-calc";
+const m = computeGdsOdnMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 88) < 1e-9);
+const i = computeGdsOntargetQc({ integrationPct: 32 });
+assert.equal(i.ok, true); assert.ok(i.status.startsWith("PASS"));
+const s = computeGdsSpecQc({ onTargetReadPct: 88 });
+assert.equal(s.ok, true); assert.ok(s.status.startsWith("PASS"));
+assert.equal(computeGdsSpecQc({ onTargetReadPct: 120 }).ok, false);
+console.log("ok   guide-seq-offtarget-qc-calc tests passed");

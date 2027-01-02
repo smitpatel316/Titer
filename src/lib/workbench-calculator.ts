@@ -1039,6 +1039,10 @@ import { computeScottPi } from "../stats/column/scott-pi-binary";
 import { computeBennettS } from "../stats/column/bennett-s-agreement";
 import { computeBlsBluntMix, computeBlsCapQc, computeBlsSnrQc } from "./bless-dsb-qc-calc";
 import { computePyrWeightDose, computePyrLeucoCheck, computePyrCbcGate } from "./pyrimethamine-pk-dosing-calc";
+import { computeStilesAssoc } from "../stats/column/stiles-assoc-index";
+import { computeTarwidAssoc } from "../stats/column/tarwid-binary-assoc";
+import { computeGdsOdnMix, computeGdsOntargetQc, computeGdsSpecQc } from "./guide-seq-offtarget-qc-calc";
+import { computeDapIndDose, computeDapG6pdGate, computeDapMethbGate } from "./dapsone-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3157,6 +3161,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "bennett-s-agreement": { matches: 36, total: 40, categories: 2 },
   "bless-dsb-qc": { mode: "bls-blunt-mix", nSamples: 4 },
   "pyrimethamine-pk-dosing": { mode: "pyr-weight-dose", weightKg: 65 },
+  "stiles-assoc-index": { a: 18, b: 2, c: 2, d: 18 },
+  "tarwid-binary-assoc": { a: 18, b: 2, c: 2, d: 18 },
+  "guide-seq-offtarget-qc": { mode: "gds-odn-mix", nSamples: 4 },
+  "dapsone-pk-dosing": { mode: "dap-ind-dose", indication: "pcp_ppx" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6880,6 +6888,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "pyr-leuco-check") return computePyrLeucoCheck(input as never);
         if (mode === "pyr-cbc-gate") return computePyrCbcGate(input as never);
         return computePyrWeightDose(input as never);
+      }
+      case "stiles-assoc-index": return computeStilesAssoc(input as never);
+      case "tarwid-binary-assoc": return computeTarwidAssoc(input as never);
+      case "guide-seq-offtarget-qc": {
+        const mode = modeOf(input, ["gds-odn-mix", "gds-ontarget-qc", "gds-spec-qc"], "gds-odn-mix");
+        if (mode === "gds-ontarget-qc") return computeGdsOntargetQc(input as never);
+        if (mode === "gds-spec-qc") return computeGdsSpecQc(input as never);
+        return computeGdsOdnMix(input as never);
+      }
+      case "dapsone-pk-dosing": {
+        const mode = modeOf(input, ["dap-ind-dose", "dap-g6pd-gate", "dap-methb-gate"], "dap-ind-dose");
+        if (mode === "dap-g6pd-gate") return computeDapG6pdGate(input as never);
+        if (mode === "dap-methb-gate") return computeDapMethbGate(input as never);
+        return computeDapIndDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

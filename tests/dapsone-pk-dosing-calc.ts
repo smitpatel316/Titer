@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeDapG6pdGate, computeDapIndDose, computeDapMethbGate } from "../src/lib/dapsone-pk-dosing-calc";
+const d = computeDapIndDose({ indication: "pcp_ppx" });
+assert.equal(d.ok, true); assert.equal(d.dailyMg, 100);
+assert.equal(computeDapIndDose({ indication: "invalid" }).ok, false);
+const g = computeDapG6pdGate({ g6pdStatus: "normal" });
+assert.equal(g.ok, true); assert.ok(g.status.startsWith("ELIGIBLE"));
+assert.equal(computeDapG6pdGate({ g6pdStatus: "unknown" }).ok, false);
+const m = computeDapMethbGate({ metHbPct: 1.5 });
+assert.equal(m.ok, true); assert.ok(m.status.startsWith("CONTINUE"));
+assert.equal(computeDapMethbGate({ metHbPct: 95 }).ok, false);
+console.log("ok   dapsone-pk-dosing-calc tests passed");

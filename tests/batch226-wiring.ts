@@ -4,7 +4,7 @@
 // engines return through finiteOk, and whole-count outputs display
 // exactly (String(count), never 6-sig-fig rounding).
 // What's New history stays exactly as shipped (2.56.0 = 936;
-// 2.57.0 = 952, 2.58.0 = 968 shipped; Batches 227-232 grow the registry to 1004).
+// 2.57.0 = 952, 2.58.0 = 968 shipped; Batches 227-233 grow the registry to 1008).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { WORKBENCH_TOOLS } from "../src/lib/lab-workbench-registry";
@@ -37,17 +37,17 @@ const WHOLE_OUTPUTS: [string, number, string][] = [
   ["exercise-session-total-duration-check", 1, "sessionCount"]
 ];
 
-assert.equal(WORKBENCH_TOOLS.length, 1004);
-assert.equal(968 + 36, WORKBENCH_TOOLS.length);
+assert.equal(WORKBENCH_TOOLS.length, 1008);
+assert.equal(968 + 40, WORKBENCH_TOOLS.length);
 const ids = WORKBENCH_TOOLS.map((t) => t.id);
-assert.equal(new Set(ids).size, 1004);
+assert.equal(new Set(ids).size, 1008);
 const hub = readFileSync("src/components/lab-workbench-dialog.tsx", "utf8");
 const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
 const dialogMounts = [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]);
 const calc = readFileSync("src/lib/workbench-calculator.ts", "utf8");
 const mcpCases = [...calc.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
-assert.equal(mcpCases.length, 1004, "MCP adapter cases");
-assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 1004, "MCP examples");
+assert.equal(mcpCases.length, 1008, "MCP adapter cases");
+assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 1008, "MCP examples");
 const panelIds = WORKBENCH_TOOLS.filter((t) => t.kind === "panel").map((t) => t.id);
 const dialogIds = WORKBENCH_TOOLS.filter((t) => t.kind === "dialog").map((t) => t.id);
 assert.deepEqual([...panelCases].sort(), [...panelIds].sort(), "hub panels set-equal registry panels");
@@ -79,12 +79,12 @@ for (const [id, modeIndex, output] of WHOLE_OUTPUTS) {
   assert.ok(dialog.includes(`String(r${modeIndex}.${output})`), `${id} dialog whole count exact`);
 }
 const whatsNew = readFileSync("src/lib/whats-new.ts", "utf8");
-for (const claim of ["grows to 716 tools", "grows to 788 tools", "grows to 824 tools", "stays at 824 tools", "grows to 840 tools", "grows to 856 tools", "grows to 872 tools", "grows to 888 tools", "grows to 904 tools", "grows to 920 tools", "grows to 936 tools", "grows to 952 tools", "grows to 968 tools", "grows to 1004 tools"])
+for (const claim of ["grows to 716 tools", "grows to 788 tools", "grows to 824 tools", "stays at 824 tools", "grows to 840 tools", "grows to 856 tools", "grows to 872 tools", "grows to 888 tools", "grows to 904 tools", "grows to 920 tools", "grows to 936 tools", "grows to 952 tools", "grows to 968 tools", "grows to 1008 tools"])
   assert.ok(whatsNew.includes(claim), `whats-new history claim missing: ${claim}`);
 assert.ok(whatsNew.includes('version: "2.57.0"'), "whats-new 2.57.0 entry ships the 952 claim");
 assert.ok(whatsNew.includes('version: "2.58.0"'), "whats-new 2.58.0 entry ships the 968 claim");
-assert.ok(whatsNew.includes('version: "2.59.0"'), "whats-new 2.59.0 entry ships the 1004 claim");
+assert.ok(whatsNew.includes('version: "2.59.0"'), "whats-new 2.59.0 entry ships the 1008 claim");
 assert.ok(whatsNew.includes('version: "2.56.0"'), "whats-new 2.56.0 entry ships the 936 claim");
 assert.ok(whatsNew.includes('version: "2.55.0"'), "whats-new 2.55.0 entry ships the 920 claim");
 assert.ok(whatsNew.includes('version: "2.54.0"'), "whats-new 2.54.0 entry ships the 904 claim");
-console.log("ok   batch226 wiring tests passed (1004 tools)");
+console.log("ok   batch226 wiring tests passed (1008 tools)");
