@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeSblIvtQc, computeSblLinkMix, computeSblUmiQc } from "../src/lib/sbliss-dsb-qc-calc";
+const m = computeSblLinkMix({ nSamples: 4, overage: 1.1 });
+assert.equal(m.ok, true); assert.ok(Math.abs(m.totalUl - 440) < 1e-9);
+const i = computeSblIvtQc({ rnaYieldNg: 1200 });
+assert.equal(i.ok, true); assert.ok(i.status.startsWith("PASS"));
+const u = computeSblUmiQc({ uniqueUmiPct: 54 });
+assert.equal(u.ok, true); assert.ok(u.status.startsWith("PASS"));
+assert.equal(computeSblUmiQc({ uniqueUmiPct: 120 }).ok, false);
+console.log("ok   sbliss-dsb-qc-calc tests passed");

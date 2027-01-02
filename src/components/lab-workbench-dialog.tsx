@@ -882,6 +882,10 @@ import { TverskyBinarySimPanel } from "./tversky-binary-sim-panel";
 import { KuderRichardsonKr20Panel } from "./kuder-richardson-kr20-panel";
 import { SiteSeqOfftargetQcDialog } from "./site-seq-offtarget-qc-dialog";
 import { PraziquantelPkDosingDialog } from "./praziquantel-pk-dosing-dialog";
+import { RogotGoldbergAgreementPanel } from "./rogot-goldberg-agreement-panel";
+import { KuderRichardsonKr21Panel } from "./kuder-richardson-kr21-panel";
+import { SblissDsbQcDialog } from "./sbliss-dsb-qc-dialog";
+import { AlbendazolePkDosingDialog } from "./albendazole-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1794,6 +1798,10 @@ export function LabWorkbenchDialog({
         return <TverskyBinarySimPanel onCreateTable={createTable("Tversky Sim")} />;
       case "kuder-richardson-kr20":
         return <KuderRichardsonKr20Panel onCreateTable={createTable("KR-20")} />;
+      case "rogot-goldberg-agreement":
+        return <RogotGoldbergAgreementPanel onCreateTable={createTable("Rogot-Goldberg A1")} />;
+      case "kuder-richardson-kr21":
+        return <KuderRichardsonKr21Panel onCreateTable={createTable("KR-21")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -4864,6 +4872,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "praziquantel-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Praziquantel PK")}
+      />
+      <SblissDsbQcDialog
+        open={openDialogId === "sbliss-dsb-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("sBLISS DSB QC")}
+      />
+      <AlbendazolePkDosingDialog
+        open={openDialogId === "albendazole-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Albendazole PK")}
       />
     </>
   );
