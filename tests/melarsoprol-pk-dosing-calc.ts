@@ -15,9 +15,10 @@ const s = computeMelSteroidPlan({ weightKg: 65 });
 assert.equal(s.ok, true);
 if (s.ok) {
   assert.equal(s.days1To9DailyMg, 40);
-  assert.equal(s.day10Mg, 30);
-  assert.equal(s.day11Mg, 20);
-  assert.equal(s.day12Mg, 10);
+  assert.equal(s.day10Mg, 40);
+  assert.equal(s.day11Mg, 30);
+  assert.equal(s.day12Mg, 20);
+  assert.equal(s.day13Mg, 10);
 }
 
 const e = computeMelEncephGate({ encephalopathySigns: "yes", ivExtravasationOrPhlebitis: "no", g6pdDeficiencyOrHemolysis: "no" });

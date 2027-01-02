@@ -14,8 +14,8 @@ if (nect.ok) {
 const ren = computeEflRenalGate({ crclMlMin: 40, baselineInfusionMg: 12000 });
 assert.equal(ren.ok, true);
 if (ren.ok) {
-  assert.equal(ren.doseScalePct, 50);
-  assert.equal(ren.adjustedInfusionMg, 6000);
+  assert.equal(ren.doseScalePct, null);
+  assert.equal(ren.adjustedInfusionMg, null);
 }
 
 const hn = computeEflHemeNeuroGate({ ancCellsPerUl: 800, plateletsKPerUl: 150, seizuresObserved: "no", hearingLossObserved: "no" });

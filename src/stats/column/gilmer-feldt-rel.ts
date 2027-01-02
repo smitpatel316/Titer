@@ -73,9 +73,9 @@ export function computeGilmerFeldt(input: { covMatrix: number[][] }): Result<{
   const w = new Array<number>(k).fill(1);
   for (let i = 0; i < k; i++) {
     if (i === ref) continue;
-    const denom = offSums[ref] - m[i][ref];
+    const denom = offSums[ref] - m[i][ref] / scale;
     if (denom <= 0) return { ok: false, error: "Reference part off-diagonal covariance sum minus C_ir must be > 0." };
-    w[i] = (offSums[i] - m[i][ref]) / denom;
+    w[i] = (offSums[i] - m[i][ref] / scale) / denom;
   }
   let sumW = 0;
   let sumW2 = 0;
