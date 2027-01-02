@@ -75,7 +75,7 @@ export function EflornithinePkDosingDialog({ open, onClose, onCreateTable }: { o
           <>
             <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="efl-output">
               {tab === "efl-hat-dose" && doseRes.ok && `Infusion=${doseRes.dosePerInfusionMg.toFixed(0)}mg x ${String(doseRes.totalInfusions)} · Total=${doseRes.cumulativeCourseGrams.toFixed(1)}g · Vials=${String(doseRes.vialsPerCourse)}`}
-              {tab === "efl-renal-gate" && renRes.ok && `Scale=${String(renRes.doseScalePct)}% · Adj=${renRes.adjustedInfusionMg.toFixed(0)}mg · ${renRes.verdict}`}
+              {tab === "efl-renal-gate" && renRes.ok && (renRes.doseScalePct === null || renRes.adjustedInfusionMg === null ? `No label renal dose · ${renRes.verdict}` : `Scale=${String(renRes.doseScalePct)}% · Adj=${renRes.adjustedInfusionMg.toFixed(0)}mg · ${renRes.verdict}`)}
               {tab === "efl-heme-neuro-gate" && hnRes.ok && `${hnRes.action} · ${hnRes.rationale}`}
             </div>
             {onCreateTable && <Button data-testid="efl-insert-btn" onClick={() => onCreateTable(active.tableData)}>Insert Table</Button>}

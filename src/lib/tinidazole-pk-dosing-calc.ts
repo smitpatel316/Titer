@@ -46,6 +46,9 @@ export function computeTnzIndicationDose(input: TnzIndicationDoseInput): Result<
   if (patientGroup !== "adult" && patientGroup !== "pediatric") {
     return { ok: false, error: "patientGroup must be 'adult' or 'pediatric'." };
   }
+  if (patientGroup === "pediatric" && indication === "trichomoniasis") {
+    return { ok: false, error: "Pediatric trichomoniasis is NOT ESTABLISHED for tinidazole — pediatric labeling covers giardiasis/amebiasis in children > 3 years only; do not extrapolate the adult trichomoniasis dose." };
+  }
   if (!Number.isFinite(tabletStrengthMg) || tabletStrengthMg <= 0) {
     return { ok: false, error: "tabletStrengthMg must be > 0." };
   }
@@ -103,8 +106,10 @@ export function computeTnzAlcoholGate(input: TnzAlcoholGateInput): Result<TnzAlc
   if (warfarinOrLithium !== "no" && warfarinOrLithium !== "yes") return { ok: false, error: "warfarinOrLithium must be 'no' or 'yes'." };
   if (strongCyp3a4Inducer !== "no" && strongCyp3a4Inducer !== "yes") return { ok: false, error: "strongCyp3a4Inducer must be 'no' or 'yes'." };
   const remainingAbstinenceHours = Math.max(0, 72 - hoursSinceLastDose);
-  const disulfiramAction = ethanolPlanned === "yes" && remainingAbstinenceHours > 0
-    ? `AVOID ETHANOL (wait ${remainingAbstinenceHours.toFixed(1)}h more to clear 72h disulfiram window)`
+  const disulfiramAction = remainingAbstinenceHours > 0
+    ? ethanolPlanned === "yes"
+      ? `AVOID ETHANOL (wait ${remainingAbstinenceHours.toFixed(1)}h more to clear 72h disulfiram window)`
+      : `STILL INSIDE 72h ETHANOL WINDOW (${remainingAbstinenceHours.toFixed(1)}h remaining — abstain; no ethanol planned)`
     : "CLEAR OF 72h ETHANOL WINDOW";
   const notes: string[] = [];
   if (warfarinOrLithium === "yes") notes.push("Monitor INR / serum lithium (potentiated toxicity)");

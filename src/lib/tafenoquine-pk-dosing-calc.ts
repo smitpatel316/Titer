@@ -26,8 +26,8 @@ export function computeTqRadicalCure(input: TqRadicalCureInput): Result<TqRadica
   const { weightKg, ageYears } = input;
   if (!Number.isFinite(weightKg) || weightKg <= 0 || weightKg > 250) return { ok: false, error: "weightKg must be > 0 and <= 250." };
   if (!Number.isFinite(ageYears) || ageYears < 0 || ageYears > 120) return { ok: false, error: "ageYears must be 0-120." };
-  if (ageYears < 2 || weightKg < 10) {
-    return { ok: false, error: "Tafenoquine radical cure is not approved for age < 2 years or weight < 10 kg." };
+  if (ageYears < 2 || weightKg <= 10) {
+    return { ok: false, error: "Tafenoquine radical cure is not approved for age < 2 years or weight <= 10 kg." };
   }
   let singleDoseMg: number;
   let formulation: string;

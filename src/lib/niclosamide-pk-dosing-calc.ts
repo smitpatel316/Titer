@@ -51,12 +51,14 @@ export function computeNicCestodeDose(input: NicCestodeDoseInput): Result<NicCes
   const isHnana = species === "hymenolepis-nana";
   const totalDays = isHnana ? 7 : 1;
   if (isHnana) {
-    followUpDailyMg = patientGroup === "adult" ? 2000 : day1DoseMg / 2;
+    // Explicit per-band follow-up: adult 2000, pediatric >34 kg 1000,
+    // pediatric 11-34 kg 500 mg/day on Days 2-7.
+    followUpDailyMg = patientGroup === "adult" ? 2000 : weightKg > 34 ? 1000 : 500;
   }
   const cumulativeMg = day1DoseMg + followUpDailyMg * (totalDays - 1);
   const totalTablets500Mg = cumulativeMg / 500;
   const note = isHnana
-    ? "H. nana 7-day regimen: full Day-1 dose then daily Days 2-7 (adult 2 g/d; pediatric 50% of Day-1 dose) to clear emerging cysticercoids."
+    ? "H. nana 7-day regimen: Day-1 dose then daily Days 2-7 (adult 2000 mg/d; pediatric >34 kg 1500 mg Day 1 then 1000 mg/d; pediatric 11-34 kg 1000 mg Day 1 then 500 mg/d) to clear emerging cysticercoids."
     : "Single oral dose after a light breakfast; chew 500 mg tablets thoroughly before swallowing with a small amount of water.";
   return finiteOk({
     ok: true, species, day1DoseMg, followUpDailyMg, totalDays, cumulativeMg, totalTablets500Mg, note,

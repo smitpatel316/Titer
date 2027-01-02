@@ -110,7 +110,10 @@ export interface PyrHouseholdGateInput {
 }
 export interface PyrHouseholdGateResult {
   repeatDay: number;
+  // Enterobiasis: household total (members x 2). Other indications:
+  // index-patient doses only — household members are NOT included.
   totalHouseholdDoses: number;
+  note: string;
   agePregnancyVerdict: string;
   tableData: TableData;
 }
@@ -136,13 +139,16 @@ export function computePyrHouseholdGate(input: PyrHouseholdGateInput): Result<Py
   if (patientAgeYears < 2) flags.push("Age < 2 years: consult clinician (limited pediatric safety data)");
   if (pregnant === "yes") flags.push("Pregnancy: preferred over benzimidazoles if treatment required, but confirm risk/benefit");
   const agePregnancyVerdict = flags.length > 0 ? flags.join("; ") : "Standard OTC/clinical eligibility (>=2y, non-pregnant)";
+  const note = indication === "enterobiasis"
+    ? `Total includes all ${String(householdMembersCount)} household members treated at Day 0 and Day 14.`
+    : `Total is INDEX-PATIENT doses only for ${indication}; the ${String(householdMembersCount)} household member(s) are NOT included (household treatment is not routinely indicated outside enterobiasis).`;
   return finiteOk({
-    ok: true, repeatDay, totalHouseholdDoses, agePregnancyVerdict,
+    ok: true, repeatDay, totalHouseholdDoses, note, agePregnancyVerdict,
     tableData: {
       columns: ["Pyrantel Household/Age Gate", "Value", "Notes"],
       rows: [
         ["Pinworm 2-week repeat day", repeatDay === 14 ? "Day 14" : "Not routinely required", indication === "enterobiasis" ? "Treat household contacts concurrently at Day 0 & Day 14" : "Index patient regimen"],
-        ["Total doses to plan", String(totalHouseholdDoses), `Household members: ${String(householdMembersCount)}`],
+        [indication === "enterobiasis" ? "Total household doses to plan" : "Index-patient doses to plan (household NOT included)", String(totalHouseholdDoses), note],
         ["Age / pregnancy screen", agePregnancyVerdict, `Age ${patientAgeYears.toFixed(1)}y`],
       ],
     },

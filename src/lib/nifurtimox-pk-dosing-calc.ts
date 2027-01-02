@@ -7,10 +7,10 @@ export function parseStrictFinite(raw: string): number | null { const s = raw.tr
 export function computeNfxWtDose(input: { weightKg?: number }): Result<{ dailyMinMg: number; dailyMaxMg: number; tier: string; tableData: TableData }> {
   const wt = input?.weightKg ?? 50;
   if (!Number.isFinite(wt) || wt < 2.5 || wt > 200) return { ok: false, error: "Weight must be finite in [2.5, 200] kg (FDA labeled >= 2.5 kg)." };
-  const isChildBand = wt < 40;
+  const isChildBand = wt < 41;
   const dailyMinMg = wt * (isChildBand ? 10 : 8);
   const dailyMaxMg = wt * (isChildBand ? 20 : 10);
-  const tier = isChildBand ? "10-20 mg/kg/day PO divided TID with food x 60d (< 40 kg)" : "8-10 mg/kg/day PO divided TID with food x 60d (>= 40 kg)";
+  const tier = isChildBand ? "10-20 mg/kg/day PO divided TID with food x 60d (< 41 kg)" : "8-10 mg/kg/day PO divided TID with food x 60d (>= 41 kg)";
   return finiteOk({ ok: true, dailyMinMg, dailyMaxMg, tier, tableData: { columns: ["Nifurtimox Dosing", "Value"], rows: [["Weight (kg)", wt.toFixed(1)], ["Daily total range", `${dailyMinMg.toFixed(0)}-${dailyMaxMg.toFixed(0)} mg/day`], ["Schedule", tier]] } });
 }
 

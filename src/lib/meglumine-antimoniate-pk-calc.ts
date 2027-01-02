@@ -87,9 +87,11 @@ export function computeMaQtcGate(input: MaQtcGateInput): Result<MaQtcGateResult>
   if (magnesiumMgDl < 1.8) flags.push(`Hypomagnesemia Mg2+ ${magnesiumMgDl.toFixed(1)} mg/dL: replete before dosing`);
   const action = qtcfMs >= 500
     ? "HOLD — SEVERE QTc PROLONGATION"
-    : flags.length > 0
+    : potassiumMmolL < 3.5 || magnesiumMgDl < 1.8
       ? "REPLETION / CLOSE ECG MONITORING"
-      : "PROCEED WITH WEEKLY ECG";
+      : qtcfMs >= 470
+        ? "CLOSE ECG MONITORING (borderline QTcF 470-499 ms — repeat ECG, avoid QT-prolonging drugs)"
+        : "PROCEED WITH WEEKLY ECG";
   const rationale = flags.length > 0 ? flags.join("; ") : "QTcF and serum K+/Mg2+ within safe range for pentavalent antimonial therapy.";
   return finiteOk({
     ok: true, action, rationale,
@@ -118,11 +120,11 @@ export function computeMaOrganGate(input: MaOrganGateInput): Result<MaOrganGateR
   const { lipaseXuln, altXuln, crclMlMin } = input;
   if (!Number.isFinite(lipaseXuln) || lipaseXuln < 0 || lipaseXuln > 100) return { ok: false, error: "lipaseXuln must be 0-100." };
   if (!Number.isFinite(altXuln) || altXuln < 0 || altXuln > 100) return { ok: false, error: "altXuln must be 0-100." };
-  if (!Number.isFinite(crclMlMin) || crclMlMin <= 0 || crclMlMin > 300) return { ok: false, error: "crclMlMin must be > 0 and <= 300." };
+  if (!Number.isFinite(crclMlMin) || crclMlMin < 0 || crclMlMin > 300) return { ok: false, error: "crclMlMin must be >= 0 and <= 300." };
   const flags: string[] = [];
   if (lipaseXuln >= 4) flags.push(`Lipase ${lipaseXuln.toFixed(1)}x ULN (>= 4x): HOLD for chemical/clinical pancreatitis`);
   if (altXuln >= 5) flags.push(`ALT ${altXuln.toFixed(1)}x ULN (>= 5x): HOLD for antimonial hepatotoxicity`);
-  if (crclMlMin < 30) flags.push(`CrCl ${crclMlMin.toFixed(0)} mL/min (< 30): avoid pentavalent antimony (renal accumulation); consider liposomal amphotericin B`);
+  if (crclMlMin < 30) flags.push(`CrCl ${crclMlMin.toFixed(0)} mL/min${crclMlMin === 0 ? " (anuric)" : ""} (< 30): avoid pentavalent antimony (renal accumulation); consider liposomal amphotericin B`);
   const action = flags.length > 0 ? "HOLD OR SWITCH AGENT" : "PROCEED WITH WEEKLY LABS";
   const rationale = flags.length > 0 ? flags.join("; ") : "Pancreatic, hepatic, and renal parameters acceptable for continued dosing.";
   return finiteOk({
