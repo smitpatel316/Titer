@@ -946,6 +946,10 @@ import { FreemanThetaOrdinalPanel } from "./freeman-theta-ordinal-panel";
 import { RosenthalBesdEffectPanel } from "./rosenthal-besd-effect-panel";
 import { T7e1MismatchQcDialog } from "./t7e1-mismatch-qc-dialog";
 import { DiethylcarbamazinePkDosingDialog } from "./diethylcarbamazine-pk-dosing-dialog";
+import { CohenWChiEffectPanel } from "./cohen-w-chi-effect-panel";
+import { HerfindahlHhiConcPanel } from "./herfindahl-hhi-conc-panel";
+import { CutTagChromatinQcDialog } from "./cut-tag-chromatin-qc-dialog";
+import { NiclosamidePkDosingDialog } from "./niclosamide-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1922,6 +1926,10 @@ export function LabWorkbenchDialog({
         return <FreemanThetaOrdinalPanel onCreateTable={createTable("Freeman theta")} />;
       case "rosenthal-besd-effect":
         return <RosenthalBesdEffectPanel onCreateTable={createTable("Rosenthal BESD")} />;
+      case "cohen-w-chi-effect":
+        return <CohenWChiEffectPanel onCreateTable={createTable("Cohen w Effect Size")} />;
+      case "herfindahl-hhi-conc":
+        return <HerfindahlHhiConcPanel onCreateTable={createTable("Herfindahl HHI")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -5152,6 +5160,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "diethylcarbamazine-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("DEC PK")}
+      />
+      <CutTagChromatinQcDialog
+        open={openDialogId === "cut-tag-chromatin-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CUT&Tag QC")}
+      />
+      <NiclosamidePkDosingDialog
+        open={openDialogId === "niclosamide-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Niclosamide PK")}
       />
     </>
   );
