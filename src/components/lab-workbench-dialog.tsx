@@ -850,6 +850,10 @@ import { FossumAssocIndexPanel } from "./fossum-assoc-index-panel";
 import { DigbyTetAssocPanel } from "./digby-tet-assoc-panel";
 import { ParisDuplexQcDialog } from "./paris-duplex-qc-dialog";
 import { CeftarolinePkDosingDialog } from "./ceftaroline-pk-dosing-dialog";
+import { EyraudAssocIndexPanel } from "./eyraud-assoc-index-panel";
+import { TetrachoricApproxBinaryPanel } from "./tetrachoric-approx-binary-panel";
+import { KethoxalRnaQcDialog } from "./kethoxal-rna-qc-dialog";
+import { PentamidinePkDosingDialog } from "./pentamidine-pk-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -1730,6 +1734,10 @@ export function LabWorkbenchDialog({
         return <FossumAssocIndexPanel onCreateTable={createTable("Fossum Index")} />;
       case "digby-tet-assoc":
         return <DigbyTetAssocPanel onCreateTable={createTable("Digby H")} />;
+      case "eyraud-assoc-index":
+        return <EyraudAssocIndexPanel onCreateTable={createTable("Eyraud Index")} />;
+      case "tetrachoric-approx-binary":
+        return <TetrachoricApproxBinaryPanel onCreateTable={createTable("Tetrachoric Approx")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -4720,6 +4728,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "ceftaroline-pk-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Ceftaroline PK")}
+      />
+      <KethoxalRnaQcDialog
+        open={openDialogId === "kethoxal-rna-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Kethoxal-seq QC")}
+      />
+      <PentamidinePkDosingDialog
+        open={openDialogId === "pentamidine-pk-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Pentamidine PK")}
       />
     </>
   );

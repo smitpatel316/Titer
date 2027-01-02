@@ -1011,6 +1011,10 @@ import { computeFossumAssoc } from "../stats/column/fossum-assoc-index";
 import { computeDigbyTet } from "../stats/column/digby-tet-assoc";
 import { computeParAmtMix, computeParGelQc, computeParChimQc } from "./paris-duplex-qc-calc";
 import { computeCptIndDose, computeCptRenalGate, computeCptSafetyGate } from "./ceftaroline-pk-dosing-calc";
+import { computeEyraudAssoc } from "../stats/column/eyraud-assoc-index";
+import { computeTetrachoricApprox } from "../stats/column/tetrachoric-approx-binary";
+import { computeKetProbeMix, computeKetClickQc, computeKetSsgQc } from "./kethoxal-rna-qc-calc";
+import { computePtmIvDose, computePtmRenalGate, computePtmSafetyGate } from "./pentamidine-pk-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -3101,6 +3105,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "digby-tet-assoc": { a: 16, b: 1, c: 1, d: 16 },
   "paris-duplex-qc": { mode: "par-amt-mix", nSamples: 4 },
   "ceftaroline-pk-dosing": { mode: "cpt-ind-dose", indication: "absssi_cap" },
+  "eyraud-assoc-index": { a: 9, b: 1, c: 1, d: 9 },
+  "tetrachoric-approx-binary": { a: 9, b: 1, c: 1, d: 9 },
+  "kethoxal-rna-qc": { mode: "ket-probe-mix", nSamples: 4 },
+  "pentamidine-pk-dosing": { mode: "ptm-iv-dose", weightKg: 65 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -6702,6 +6710,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "cpt-renal-gate") return computeCptRenalGate(input as never);
         if (mode === "cpt-safety-gate") return computeCptSafetyGate(input as never);
         return computeCptIndDose(input as never);
+      }
+      case "eyraud-assoc-index": return computeEyraudAssoc(input as never);
+      case "tetrachoric-approx-binary": return computeTetrachoricApprox(input as never);
+      case "kethoxal-rna-qc": {
+        const mode = modeOf(input, ["ket-probe-mix", "ket-click-qc", "ket-ssg-qc"], "ket-probe-mix");
+        if (mode === "ket-click-qc") return computeKetClickQc(input as never);
+        if (mode === "ket-ssg-qc") return computeKetSsgQc(input as never);
+        return computeKetProbeMix(input as never);
+      }
+      case "pentamidine-pk-dosing": {
+        const mode = modeOf(input, ["ptm-iv-dose", "ptm-renal-gate", "ptm-safety-gate"], "ptm-iv-dose");
+        if (mode === "ptm-renal-gate") return computePtmRenalGate(input as never);
+        if (mode === "ptm-safety-gate") return computePtmSafetyGate(input as never);
+        return computePtmIvDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

@@ -7858,6 +7858,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Ceftaroline 600 mg q12h/q8h dosing, CrCl renal adjustment gate, and neutropenia/Coombs gate.",
     keywords: ["ceftaroline", "cephalosporin", "mrsa", "renal", "neutropenia", "pk"],
   },
+  {
+    id: "eyraud-assoc-index",
+    title: "Eyraud Association Index",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Eyraud (1936) binary association N^2*(ad - bc)/((a+b)(a+c)(b+d)(c+d)) from 2x2 counts.",
+    keywords: ["eyraud", "association", "binary", "contingency", "2x2"],
+  },
+  {
+    id: "tetrachoric-approx-binary",
+    title: "Cosine-Pi Tetrachoric Approx",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Pearson cosine-pi tetrachoric correlation cos(pi/(1+sqrt(ad/bc))) from 2x2 counts.",
+    keywords: ["tetrachoric", "cosine-pi", "pearson", "correlation", "agreement", "2x2"],
+  },
+  {
+    id: "kethoxal-rna-qc",
+    title: "Kethoxal-seq RNA Probing QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Kethoxal-seq N3-kethoxal probing mix, DBCO-biotin capture %, and ssG enrichment QC.",
+    keywords: ["kethoxal", "keth-seq", "rna-structure", "ssg", "click", "qc"],
+  },
+  {
+    id: "pentamidine-pk-dosing",
+    title: "Pentamidine IV PK Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Pentamidine IV 4 mg/kg/day PCP dosing, CrCl renal interval gate, and glucose/QTc gate.",
+    keywords: ["pentamidine", "pcp", "pjp", "hypoglycemia", "qtc", "renal", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

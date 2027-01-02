@@ -1,0 +1,40 @@
+// Eyraud (1936) binary association N^2*(ad - bc)/((a+b)(a+c)(b+d)(c+d)) (Roadmap S2-453).
+import { finiteOk } from "../../lib/finite-result";
+import type { TableData } from "../../store/types";
+export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+
+export function parseEyraudAssocText(raw: string): Result<{ a: number; b: number; c: number; d: number }> {
+  const tokens = raw.split(/[\s,;]+/).filter(Boolean);
+  if (tokens.length !== 4) return { ok: false, error: "Enter 4 non-negative integers: a b c d (2x2 table cells)." };
+  const [a, b, c, d] = tokens.map(Number);
+  if (![a, b, c, d].every((v) => Number.isInteger(v) && v >= 0)) return { ok: false, error: "a, b, c, d must be non-negative integers." };
+  return { ok: true, a, b, c, d };
+}
+
+export function computeEyraudAssoc(input: { a: number; b: number; c: number; d: number }): Result<{
+  eyraudE: number; tableData: TableData;
+}> {
+  const { a, b, c, d } = input ?? {};
+  if (![a, b, c, d].every((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0)) {
+    return { ok: false, error: "Require non-negative integers a, b, c, d." };
+  }
+  const s = Math.max(a, b, c, d);
+  if (s <= 0) return { ok: false, error: "All 4 marginals (a+b, a+c, b+d, c+d) must be > 0." };
+  const aa = a / s; const bb = b / s; const cc = c / s; const dd = d / s;
+  const r1 = aa + bb; const c1 = aa + cc; const c2 = bb + dd; const r2 = cc + dd;
+  if (r1 <= 0 || c1 <= 0 || c2 <= 0 || r2 <= 0) {
+    return { ok: false, error: "All 4 marginals (a+b, a+c, b+d, c+d) must be > 0." };
+  }
+  const nn = aa + bb + cc + dd;
+  const eyraudE = ((aa * dd - bb * cc) / (r1 * c1)) * ((nn / c2) * (nn / r2));
+  return finiteOk({
+    ok: true, eyraudE,
+    tableData: {
+      columns: ["Eyraud Association Metric", "Value", "Notes"],
+      rows: [
+        ["Eyraud index (E)", eyraudE.toFixed(4), "N^2*(ad - bc) / ((a+b)(a+c)(b+d)(c+d))"],
+        ["2x2 Counts (a,b,c,d)", `${a}, ${b}, ${c}, ${d}`, "All 4 marginals > 0"],
+      ],
+    },
+  });
+}
