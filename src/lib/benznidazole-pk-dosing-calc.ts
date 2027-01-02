@@ -21,7 +21,7 @@ export function computeBnzWtDose(input: { weightKg?: number; mgPerKgDay?: number
 }
 
 export function computeBnzToxGate(input: { toxGrade?: string }): Result<{ toxGrade: string; status: string; tableData: TableData }> {
-  const g = input?.toxGrade ?? "none";
+  const g = input?.toxGrade ?? "";
   if (g !== "none" && g !== "mild_rash" && g !== "severe_rash_or_neuropathy") {
     return { ok: false, error: "Toxicity grade must be 'none', 'mild_rash', or 'severe_rash_or_neuropathy'." };
   }
@@ -30,7 +30,7 @@ export function computeBnzToxGate(input: { toxGrade?: string }): Result<{ toxGra
 }
 
 export function computeBnzEtohGate(input: { alcoholOrDisulfiram?: string }): Result<{ alcoholOrDisulfiram: string; status: string; tableData: TableData }> {
-  const exp = input?.alcoholOrDisulfiram ?? "no";
+  const exp = input?.alcoholOrDisulfiram ?? "";
   if (exp !== "no" && exp !== "yes") return { ok: false, error: "Exposure must be 'no' or 'yes'." };
   const status = exp === "yes" ? "CONTRAINDICATED (disulfiram-like reaction with alcohol; acute psychosis risk with disulfiram within 2 wks)" : "CLEAR (counsel strict alcohol avoidance during therapy + 3 days post)";
   return finiteOk({ ok: true, alcoholOrDisulfiram: exp, status, tableData: { columns: ["Benznidazole Alcohol/Disulfiram Gate", "Value"], rows: [["Alcohol or recent disulfiram", exp], ["Verdict", status]] } });

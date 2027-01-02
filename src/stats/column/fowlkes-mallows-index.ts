@@ -165,7 +165,7 @@ export function computeFowlkesMallows(input: FowlkesMallowsInput): FowlkesMallow
         ["Fowlkes-Mallows (FM)", fowlkesMallows.toFixed(6), "Geometric mean of pairwise precision & recall"],
         ["Adjusted Rand Index (ARI)", adjustedRandIndex.toFixed(6), band],
         ["Unadjusted Rand Index (RI)", randIndex.toFixed(6), "(TP + TN) / C(N, 2)"],
-        ["Pair counts (TP / FP / FN / TN)", [tpPairs, fpPairs, fnPairs, tnPairs].map((v) => (v === null ? "undefined (overflow)" : String(v))).join(" / "), "Exact pairwise co-clustering counts"],
+        ["Pair counts (TP / FP / FN / TN)", [tpPairs, fpPairs, fnPairs, tnPairs].map((v) => (v === null ? "undefined (overflow)" : String(v))).join(" / "), totalN > 134217728 ? "Approximate pairwise co-clustering counts (beyond 2^53)" : "Exact pairwise co-clustering counts"],
       ],
     },
   });

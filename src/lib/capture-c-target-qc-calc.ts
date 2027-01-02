@@ -143,7 +143,7 @@ export function computeCaptureCDupQc(input: CaptureCDupQcInput): Result<CaptureC
     tableData: {
       columns: ["Capture-C Enrichment & Dup QC", "Value", "Notes"],
       rows: [
-        ["Target fold-enrichment", `${foldEnrichment.toFixed(0)}x`, `Threshold >= ${minFoldEnrichment.toFixed(0)}x`],
+        ["Target fold-enrichment", `${foldEnrichment.toFixed(2)}x`, `Threshold >= ${minFoldEnrichment.toFixed(2)}x`],
         ["PCR duplication (%)", pcrDupPct.toFixed(1), "Double-capture target <= 60%"],
         ["Uninformative / self-ligation (%)", uninformativePct.toFixed(1), verdict],
       ],

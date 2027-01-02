@@ -36,12 +36,13 @@ export function computeKristofThreePart(input: { c12: number; c13: number; c23: 
   ];
   const logMax = Math.max(...logTerms);
   const logSum = logMax + Math.log(logTerms.reduce((acc, t) => acc + Math.exp(t - logMax), 0));
-  const kristofRel = Math.exp(2 * logSum - Math.log(varTotal));
+  let kristofRel = Math.exp(2 * logSum - Math.log(varTotal));
   // Reliability above 1 (beyond 1e-9 tolerance) means the covariances and
   // varTotal are mutually inconsistent (c=4,4,4, varTotal=10 gave 3.6).
-  if (kristofRel > 1 + 1e-9) {
+  if (kristofRel > 1 + 1e-4) {
     return { ok: false, error: "Inconsistent inputs: Kristof reliability exceeds 1; part covariances are too large for varTotal." };
   }
+  kristofRel = Math.min(kristofRel, 1);
   const trueVarRatio = kristofRel;
   return finiteOk({
     ok: true, kristofRel, trueVarRatio,

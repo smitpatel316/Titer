@@ -22,14 +22,14 @@ export function computePrmWtDose(input: { weightKg?: number; mgPerKgDay?: number
 }
 
 export function computePrmUlcerGate(input: { bowelStatus?: string }): Result<{ bowelStatus: string; status: string; tableData: TableData }> {
-  const st = input?.bowelStatus ?? "intact";
+  const st = input?.bowelStatus ?? "";
   if (st !== "intact" && st !== "ulcerated_or_ibd") return { ok: false, error: "Bowel status must be 'intact' or 'ulcerated_or_ibd'." };
   const status = st === "ulcerated_or_ibd" ? "CAUTION (ulcerated bowel increases systemic aminoglycoside absorption — monitor renal & auditory function)" : "STANDARD LUMINAL THERAPY (minimal systemic absorption across intact GI mucosa)";
   return finiteOk({ ok: true, bowelStatus: st, status, tableData: { columns: ["Paromomycin Mucosal Gate", "Value"], rows: [["GI mucosal integrity", st], ["Verdict", status]] } });
 }
 
 export function computePrmRenalGate(input: { crclMlMin?: number }): Result<{ crclMlMin: number; status: string; tableData: TableData }> {
-  const crcl = input?.crclMlMin ?? 85;
+  const crcl = input?.crclMlMin ?? NaN;
   if (!Number.isFinite(crcl) || crcl < 5 || crcl > 200) return { ok: false, error: "CrCl must be finite in [5, 200] mL/min." };
   const status = crcl < 30 ? "HIGH NEPHRO/OTOTOXICITY RISK IF ABSORBED (avoid prolonged courses or mucosal ulceration)" : crcl < 60 ? "MONITOR SCr & HEARING IF ULCERATED BOWEL" : "STANDARD LUMINAL REGIMEN";
   return finiteOk({ ok: true, crclMlMin: crcl, status, tableData: { columns: ["Paromomycin Renal/Oto Gate", "Value"], rows: [["CrCl (mL/min)", crcl.toFixed(0)], ["Status", status]] } });

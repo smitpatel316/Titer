@@ -55,7 +55,7 @@ export function computeRosenbergFailsafeN(input: RosenbergFailsafeNInput): Resul
   if (!Array.isArray(studies) || studies.length < 2 || studies.length > 2000) {
     return { ok: false, error: "studies must contain 2 to 2000 { effect, variance } items." };
   }
-  const zCrit = Z_BY_ALPHA[alpha];
+  const zCrit = Object.hasOwn(Z_BY_ALPHA, alpha) ? Z_BY_ALPHA[alpha] : undefined;
   if (zCrit === undefined) return { ok: false, error: "alpha must be '0.05', '0.01', or '0.001'." };
 
   let minVar = Infinity;

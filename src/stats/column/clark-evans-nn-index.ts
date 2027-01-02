@@ -62,7 +62,7 @@ export function computeClarkEvans(input: ClarkEvansInput): ClarkEvansOutput {
   // Density can overflow (n=4, A=1e-320) while R/z/p stay finite; null it.
   const densityRaw = pointCount / studyArea;
   const density = Number.isFinite(densityRaw) ? densityRaw : null;
-  const sqrtAreaOverN = Math.sqrt(studyArea / pointCount);
+  const sqrtAreaOverN = Math.sqrt(studyArea) / Math.sqrt(pointCount);
   const edgeCorrected = perimeter > 0;
 
   let expectedCsrDist: number;

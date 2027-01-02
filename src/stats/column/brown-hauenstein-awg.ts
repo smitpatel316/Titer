@@ -62,7 +62,7 @@ export function computeBrownHauensteinAwg(input: BrownHauensteinAwgInput): Resul
     if (!Number.isFinite(x) || x < scaleMin || x > scaleMax) {
       return { ok: false, error: `Rating ${x} lies outside [scaleMin, scaleMax] = [${scaleMin}, ${scaleMax}].` };
     }
-    const u = ((x / 2 - scaleMin / 2) / spanHalf) / 2;
+    const u = (x / 2 - scaleMin / 2) / spanHalf;
     const d1 = u - meanU;
     meanU += d1 / (i + 1);
     const d2 = u - meanU;

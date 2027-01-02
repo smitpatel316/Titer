@@ -83,7 +83,7 @@ export function computeCohenFAnova(input: CohenFAnovaInput): Result<CohenFAnovaR
       columns: ["Cohen's f ANOVA Effect Metric", "Value", "Notes"],
       rows: [
         ["Input mode", mode, mode === "from-f-stat" ? `F=${(fStat ?? 0).toFixed(3)}, df1=${df1}, df2=${df2}` : "Direct partial eta^2"],
-        ["Partial eta^2", eta2.toFixed(4), "Proportion of effect + error variance explained"],
+        ["Partial eta^2", eta2 !== 0 && Math.abs(eta2) < 0.00005 ? eta2.toExponential(3) : eta2.toFixed(6), "Proportion of effect + error variance explained"],
         ["Cohen's f", cohenF === null ? "undefined (overflow)" : cohenF.toFixed(4), benchmarkBand],
         ["Cohen's f^2", fSq === null ? "undefined (overflow)" : fSq.toFixed(4), "eta_p^2 / (1 - eta_p^2) = F * df1 / df2"],
         ["Total N / Non-centrality lambda", `${String(totalN)} / ${noncentralityLambda === null ? "undefined (overflow)" : noncentralityLambda.toFixed(3)}`, "lambda = N * f^2 (G*Power convention)"],
