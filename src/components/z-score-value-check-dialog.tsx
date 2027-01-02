@@ -1,0 +1,23 @@
+import { useMemo, useState } from "react";
+import { Dialog } from "../ui/dialog";
+import { Button } from "../ui/controls";
+import type { TableData } from "../store/types";
+import { computeZsvZ, computeZsvValue, parseStrictFinite } from "../lib/z-score-value-check-calc";
+type Tab = "zsv-z" | "zsv-value";
+// Batch 227 hub calculator: every input carries a visible label.
+export function ZScoreValueCheckDialog({ open, onClose, onCreateTable }: { open: boolean; onClose: () => void; onCreateTable?: (table: TableData) => void }) {
+  const [tab, setTab] = useState<Tab>("zsv-z");
+  const [observedValue, setObservedValue] = useState("85");
+  const [meanValue, setMeanValue] = useState("70");
+  const [standardDeviation, setStandardDeviation] = useState("10");
+  const [zScore, setZScore] = useState("1.5");
+  const r0 = useMemo(() => { const v0 = parseStrictFinite(observedValue); const v1 = parseStrictFinite(meanValue); const v2 = parseStrictFinite(standardDeviation); return v0 === null || v1 === null || v2 === null ? { ok: false as const, error: "All inputs must be finite numbers." } : computeZsvZ({ observedValue: v0, meanValue: v1, standardDeviation: v2 }); }, [observedValue, meanValue, standardDeviation]);
+  const r1 = useMemo(() => { const v0 = parseStrictFinite(meanValue); const v1 = parseStrictFinite(zScore); const v2 = parseStrictFinite(standardDeviation); return v0 === null || v1 === null || v2 === null ? { ok: false as const, error: "All inputs must be finite numbers." } : computeZsvValue({ meanValue: v0, zScore: v1, standardDeviation: v2 }); }, [meanValue, zScore, standardDeviation]);
+  const active = tab === "zsv-z" ? r0 : r1;
+  return (<Dialog open={open} onClose={onClose} title="Z Score Value"><div className="flex flex-col gap-3 text-small">
+    <div className="flex gap-1">{([["zsv-z", "Z score"], ["zsv-value", "Observed value"]] as [Tab, string][]).map(([id, label]) => (<button key={id} type="button" data-testid={`zsv-tab-${id}`} onClick={() => setTab(id)} className={`rounded border px-2 py-1 text-xs ${tab === id ? "border-accent bg-accent text-white" : "border-separator bg-control text-secondary"}`}>{label}</button>))}</div>
+    {tab === "zsv-z" && <><label className="flex flex-col gap-1 text-xs text-secondary">Observed value<input data-testid="zsv-observedValue" aria-label="Observed value" value={observedValue} onChange={(e) => setObservedValue(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 font-mono text-primary" /></label><label className="flex flex-col gap-1 text-xs text-secondary">Mean value<input data-testid="zsv-meanValue" aria-label="Mean value" value={meanValue} onChange={(e) => setMeanValue(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 font-mono text-primary" /></label><label className="flex flex-col gap-1 text-xs text-secondary">Standard deviation<input data-testid="zsv-standardDeviation" aria-label="Standard deviation" value={standardDeviation} onChange={(e) => setStandardDeviation(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 font-mono text-primary" /></label></>}
+    {tab === "zsv-value" && <><label className="flex flex-col gap-1 text-xs text-secondary">Mean value<input data-testid="zsv-meanValue" aria-label="Mean value" value={meanValue} onChange={(e) => setMeanValue(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 font-mono text-primary" /></label><label className="flex flex-col gap-1 text-xs text-secondary">Z score<input data-testid="zsv-zScore" aria-label="Z score" value={zScore} onChange={(e) => setZScore(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 font-mono text-primary" /></label><label className="flex flex-col gap-1 text-xs text-secondary">Standard deviation<input data-testid="zsv-standardDeviation" aria-label="Standard deviation" value={standardDeviation} onChange={(e) => setStandardDeviation(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 font-mono text-primary" /></label></>}
+    {!active.ok ? <div role="alert" data-testid="zsv-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div> : (<><div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="zsv-output">{tab === "zsv-z" && r0.ok && `Z score=${String(Number(r0.zScore.toPrecision(6)))}`} {tab === "zsv-value" && r1.ok && `Observed value=${String(Number(r1.observedValue.toPrecision(6)))}`} </div>{onCreateTable && <Button data-testid="zsv-insert-btn" onClick={() => onCreateTable(active.tableData)}>Insert Table</Button>}</>)}
+  </div></Dialog>);
+}
